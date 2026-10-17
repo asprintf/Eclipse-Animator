@@ -736,7 +736,7 @@ local function trackballRotation(cameraCF, delta, sensitivity)
 		snapped:Dot(cameraCF.RightVector)
 end
 
-const selectionMotorMemo = { list = {} }
+local selectionMotorMemo = { list = {} }
 
 local function selectionMotors()
 	local memo = selectionMotorMemo

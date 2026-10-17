@@ -25,12 +25,12 @@ local function clean(model)
 	end
 end
 
-const MAX_ASSETS = 10
-const CLOTHING = { Shirt = "SHIRT", Pants = "PANTS", ShirtGraphic = "T-SHIRT" }
+local MAX_ASSETS = 10
+local CLOTHING = { Shirt = "SHIRT", Pants = "PANTS", ShirtGraphic = "T-SHIRT" }
 
 function Catalog.outfitId(value)
-	const text = tostring(value or ""):match("^%s*(.-)%s*$")
-	const id = tonumber(text:match("^%d+$"))
+	local text = tostring(value or ""):match("^%s*(.-)%s*$")
+	local id = tonumber(text:match("^%d+$"))
 		or tonumber(text:match("[Oo]utfits?/(%d+)"))
 		or tonumber(text:match("[?&][Oo]utfit[Ii]d=(%d+)"))
 		or tonumber(text:match("[?&]id=(%d+)"))
@@ -68,10 +68,10 @@ function Catalog.asset()
 end
 
 function Catalog.displaced(rig, item)
-	const kind = Catalog.kind(item)
-	const found = {}
+	local kind = Catalog.kind(item)
+	local found = {}
 	if kind == "CLASSIC FACE" or kind == "MAKEUP" then
-		const head = rig:FindFirstChild("Head")
+		local head = rig:FindFirstChild("Head")
 		if head then
 			for _, d in head:GetChildren() do
 				if
@@ -142,7 +142,7 @@ function Catalog.attach(rig, asset)
 		asset.Name = asset.ClassName
 		asset.Parent = rig
 	else
-		const head = rig:FindFirstChild("Head")
+		local head = rig:FindFirstChild("Head")
 		assert(head and head:IsA("BasePart"), "This rig has no head")
 		if Catalog.kind(asset) == "CLASSIC FACE" then
 			asset.Name = "face"
@@ -251,7 +251,7 @@ function Catalog.init(options)
 				model.Parent = world
 				if assets then
 					for _, item in assets do
-						const copy = item:Clone()
+						local copy = item:Clone()
 						for _, old in Catalog.displaced(model, copy) do
 							old:Destroy()
 						end
@@ -296,7 +296,7 @@ function Catalog.init(options)
 		name.Text, kind.Text, status.Text = "", "", "Loading from Roblox..."
 		show()
 		task.spawn(function()
-			const ok, loaded, failures = pcall(Catalog.asset, value, function()
+			local ok, loaded, failures = pcall(Catalog.asset, value, function()
 				return not destroyed and request == generation and active()
 			end)
 			if destroyed or request ~= generation or not active() then
@@ -312,7 +312,7 @@ function Catalog.init(options)
 			busy = false
 			if ok then
 				assets = loaded
-				const names = {}
+				local names = {}
 				for _, item in loaded do
 					table.insert(names, item.Name)
 				end
@@ -339,14 +339,14 @@ function Catalog.init(options)
 			return
 		end
 
-		const rig = target
-		const items, names = {}, {}
+		local rig = target
+		local items, names = {}, {}
 		for i, source in assets do
 			items[i] = source:Clone()
 			names[i] = source.Name
 		end
 
-		const title = table.concat(names, ", ")
+		local title = table.concat(names, ", ")
 
 		local inFile = false
 		for _, r in state.getAllRigs() do
@@ -384,7 +384,7 @@ function Catalog.init(options)
 		local function redo()
 			displaced = {}
 			for i, item in items do
-				const moved = {}
+				local moved = {}
 				displaced[i] = moved
 				for _, d in Catalog.displaced(rig, item) do
 					table.insert(moved, { d, d.Parent })
@@ -397,7 +397,7 @@ function Catalog.init(options)
 			state.currentProjectSaved = false
 		end
 
-		const ok, err = pcall(redo)
+		local ok, err = pcall(redo)
 		if not ok then
 			undo()
 			for _, item in items do
@@ -429,20 +429,20 @@ function Catalog.init(options)
 			popup:close(true)
 		end
 
-		const window =
+		local window =
 			Tool.new({ ScreenGui = gui }, "EclipseOutfits", "OUTFITS", Vector2.new(422, 288), false)
 		popup = window
-		const body = window.frame
-		const field =
+		local body = window.frame
+		local field =
 			Tool.field(body, "OutfitId", "", UDim2.fromOffset(16, 40), UDim2.fromOffset(390, 28))
 		field.PlaceholderText = "Outfit ID / link"
-		const thumbnail = Tool.make("ImageLabel", body, "Thumbnail", {
+		local thumbnail = Tool.make("ImageLabel", body, "Thumbnail", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(16, 78),
 			Size = UDim2.fromOffset(120, 120),
 			Image = "",
 		})
-		const notice = Tool.label(
+		local notice = Tool.label(
 			body,
 			"Notice",
 			"Outfits load by Outfit ID. Paste the ID or link of a saved outfit, pick R6 or R15, then insert. Browsing a user's outfit list isn't available in the plugin.",
@@ -450,14 +450,14 @@ function Catalog.init(options)
 			UDim2.fromOffset(260, 80)
 		)
 		notice.TextYAlignment = Enum.TextYAlignment.Top
-		const message =
+		local message =
 			Tool.label(body, "Status", "", UDim2.fromOffset(146, 162), UDim2.fromOffset(260, 36))
 		message.TextYAlignment = Enum.TextYAlignment.Top
-		const r6 =
+		local r6 =
 			Tool.button(body, "R6", "R6", UDim2.fromOffset(16, 208), UDim2.fromOffset(62, 28))
-		const r15 =
+		local r15 =
 			Tool.button(body, "R15", "R15", UDim2.fromOffset(86, 208), UDim2.fromOffset(62, 28))
-		const add, addText = Tool.button(
+		local add, addText = Tool.button(
 			body,
 			"Insert",
 			"INSERT OUTFIT",
@@ -476,7 +476,7 @@ function Catalog.init(options)
 		end
 
 		field:GetPropertyChangedSignal("Text"):Connect(function()
-			const ok, id = pcall(Catalog.outfitId, field.Text)
+			local ok, id = pcall(Catalog.outfitId, field.Text)
 			outfitId = ok and id or nil
 			thumbnail.Image = outfitId
 					and "rbxthumb://type=Outfit&id=" .. string.format("%.0f", outfitId) .. "&w=150&h=150"
@@ -504,9 +504,9 @@ function Catalog.init(options)
 			adding = true
 			message.Text = ""
 			refresh()
-			const id, kind = outfitId, Enum.HumanoidRigType[mode]
+			local id, kind = outfitId, Enum.HumanoidRigType[mode]
 			task.spawn(function()
-				const ok, model = pcall(options.BuildOutfit or Catalog.outfit, id, kind)
+				local ok, model = pcall(options.BuildOutfit or Catalog.outfit, id, kind)
 				if window.closed or destroyed then
 					if ok then
 						model:Destroy()
@@ -521,7 +521,7 @@ function Catalog.init(options)
 					options.PlaceModel(model, "Eclipse Insert Outfit")
 					window:close()
 				else
-					const text = tostring(model)
+					local text = tostring(model)
 					message.Text = if text:find("429", 1, true) or text:lower():find("rate limit", 1, true) or text:lower():find("too many requests", 1, true)
 						then "Roblox is rate limiting outfit requests. Try again shortly."
 						else "Couldn't load this outfit. Check the ID; the outfit must exist and be public."

@@ -1,11 +1,11 @@
 --!nocheck
 -- riftkuro
 
-const StartupGuard = {}
-const failures = {}
+local StartupGuard = {}
+local failures = {}
 
 function StartupGuard.run(name, callback, ...)
-	const result = table.pack(xpcall(callback, debug.traceback, ...))
+	local result = table.pack(xpcall(callback, debug.traceback, ...))
 	if not result[1] then
 		table.insert(failures, name)
 		warn("[Eclipse startup] " .. name .. " could not start. The rest of Eclipse keeps working.\n" .. tostring(result[2]))

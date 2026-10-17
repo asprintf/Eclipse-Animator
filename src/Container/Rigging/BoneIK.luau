@@ -1229,7 +1229,7 @@ end
 local effCache = setmetatable({}, { __mode = "k" })
 
 local function ikPoint(part)
-	const size = part.Size
+	local size = part.Size
 	local stored = part:GetAttribute("EclipseIKPoint")
 	if typeof(stored) ~= "Vector3" then
 		stored = part.PivotOffset.Position / size

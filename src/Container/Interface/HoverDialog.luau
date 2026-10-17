@@ -4,11 +4,11 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local TweenService = game:GetService("TweenService")
-const RunService = game:GetService("RunService")
-const Input = require("UserInputService")
+local RunService = game:GetService("RunService")
+local Input = require("UserInputService")
 local hover = {}
 local hoverWait = 0.1
-const CHECK_INTERVAL = 0.1
+local CHECK_INTERVAL = 0.1
 
 local function shownOn(object)
 	local current = object
@@ -115,7 +115,7 @@ function hover.initialize(ui: Frame, mouse: Mouse)
 	self:_track(ui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		if self.open and not self.destroyed then
 			self:_cancelPosition()
-			ui.Position = self:_position(Vector2.new(mouse.x, mouse.y))
+			ui.Position = self:_position(self:_pointer())
 		end
 	end))
 	self:_track(mouse.Move:Connect(function()
@@ -145,7 +145,7 @@ function hover:_hovering(owner)
 		return true
 	end
 
-	const visible, surface = shownOn(owner)
+	local visible, surface = shownOn(owner)
 	if not visible then
 		return false
 	end
@@ -154,12 +154,12 @@ function hover:_hovering(owner)
 		return not Input.pointerInWidget()
 	end
 
-	const point, size = surface:GetRelativeMousePosition(), surface.AbsoluteSize
+	local point, size = surface:GetRelativeMousePosition(), surface.AbsoluteSize
 	if point.X < 0 or point.Y < 0 or point.X >= size.X or point.Y >= size.Y then
 		return false
 	end
 
-	const start, extent = owner.AbsolutePosition, owner.AbsoluteSize
+	local start, extent = owner.AbsolutePosition, owner.AbsoluteSize
 	return point.X >= start.X - 1
 		and point.Y >= start.Y - 1
 		and point.X <= start.X + extent.X + 1
@@ -322,6 +322,14 @@ function hover:_format(options, literal)
 	label.Size = if options and options.maxWidth then UDim2.fromOffset(math.max(1, options.maxWidth), 0) else defaults.Size
 end
 
+function hover:_pointer()
+	local surface = self.ui:FindFirstAncestorWhichIsA("LayerCollector")
+	if surface and surface:IsA("PluginGui") then
+		return surface:GetRelativeMousePosition()
+	end
+	return game:GetService("UserInputService"):GetMouseLocation()
+end
+
 function hover:_position(point)
 	local parent, scale = self.ui.Parent, 1
 	local current = parent
@@ -386,11 +394,15 @@ function hover:_show(info, owner, options, literal)
 	self.generation += 1
 	self.hoverEpoch += 1
 	self:_cancelPosition()
+	local surface = typeof(owner) == "Instance" and owner:FindFirstAncestorWhichIsA("LayerCollector")
+	if surface and surface ~= self.ui:FindFirstAncestorWhichIsA("LayerCollector") then
+		self.ui.Parent = surface
+	end
 	self:_raiseAbove(owner)
 	self:_format(options, literal)
 	self:updateText(info)
 	self.causedElement = owner
-	local target = self:_position(Vector2.new(self.mouse.x, self.mouse.y))
+	local target = self:_position(self:_pointer())
 	self.ui.Position = if literal then target else target + UDim2.fromOffset(0, 5)
 	self.ui.Visible, self.open = true, true
 	self:_watch()

@@ -61,7 +61,7 @@ local ModuleInit = {}
 local Shortcuts = require("Shortcuts")
 local SavedDefaults = require("SavedDefaults")
 local KeybindsEditor = require("KeybindsEditor")
-const guard = require("StartupGuard").run
+local guard = require("StartupGuard").run
 local booted = false
 
 local function initModule(name, refs)

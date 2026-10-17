@@ -118,7 +118,7 @@ return function(Timeline)
 	end
 
 	local function selectedParentingKeys(self, motor)
-		const controls = {}
+		local controls = {}
 		for _, entry in self._parentingControls or {} do
 			if entry.rig then
 				controls[entry.motor] = entry.rig
@@ -129,12 +129,12 @@ return function(Timeline)
 			return nil
 		end
 
-		const Target = require("Target")
-		const keys = {}
+		local Target = require("Target")
+		local keys = {}
 		local includesMotor = false
 		for key in TimelineState.SelectedKeyframes or {} do
-			const keyMotor = key.Motor
-			const bucket = keyMotor and TimelineState.Keyframes[keyMotor]
+			local keyMotor = key.Motor
+			local bucket = keyMotor and TimelineState.Keyframes[keyMotor]
 			if
 				controls[keyMotor]
 				and bucket
@@ -170,9 +170,9 @@ return function(Timeline)
 			end
 		end
 
-		const parented = not allParented
-		const startTime = TimelineState.CurrentTime
-		const rigs, frames, motors, before = {}, {}, {}, {}
+		local parented = not allParented
+		local startTime = TimelineState.CurrentTime
+		local rigs, frames, motors, before = {}, {}, {}, {}
 		TimelineState.Playing = false
 		for _, key in keys do
 			rigs[controls[key.Motor]] = true
@@ -188,17 +188,17 @@ return function(Timeline)
 			self:CaptureDefaultPoseAdditive(rig)
 		end
 
-		const MasterControl = require("MasterControl")
-		const captured = {}
+		local MasterControl = require("MasterControl")
+		local captured = {}
 		for frame, list in frames do
-			const time = self:FrameToTime(frame)
+			local time = self:FrameToTime(frame)
 			TimelineState.CurrentTime = time
 			for rig in rigs do
 				self:ApplyPoseAtTime(rig, time)
 			end
 
 			for _, key in list do
-				const keyMotor = key.Motor
+				local keyMotor = key.Motor
 				captured[key] = {
 					c0 = keyMotor.C0,
 					world = Parenting.worldOf(keyMotor, TimelineState.MotorByPart),
@@ -207,20 +207,20 @@ return function(Timeline)
 			end
 		end
 
-		const sanitize = self.refs.UIHelpers.SanitizeName
-		const ok, err = pcall(function()
+		local sanitize = self.refs.UIHelpers.SanitizeName
+		local ok, err = pcall(function()
 			for frame, list in frames do
-				const time = self:FrameToTime(frame)
+				local time = self:FrameToTime(frame)
 				TimelineState.CurrentTime = time
 				for rig in rigs do
 					self:ApplyPoseAtTime(rig, time)
 				end
 
 				for _, key in list do
-					const keyMotor, capture = key.Motor, captured[key]
+					local keyMotor, capture = key.Motor, captured[key]
 					self:RecordKeyframeForMotorAtCurrentTime(keyMotor.Part1, keyMotor, capture.c0, nil, sanitize)
-					const bucket = TimelineState.Keyframes[keyMotor]
-					const current = bucket and bucket[frame]
+					local bucket = TimelineState.Keyframes[keyMotor]
+					local current = bucket and bucket[frame]
 					if current then
 						current.Parented = parented
 						current.WorldCFrame = not parented and capture.world or nil
@@ -259,7 +259,7 @@ return function(Timeline)
 			error(err, 0)
 		end
 
-		const after = {}
+		local after = {}
 		for keyMotor in motors do
 			GraphCurves.invalidate(TimelineState.Keyframes[keyMotor])
 			after[keyMotor] = self:_snapshotMotorBucket(keyMotor)
@@ -299,7 +299,7 @@ return function(Timeline)
 			return
 		end
 
-		const selectedKeys, controls = selectedParentingKeys(self, motor)
+		local selectedKeys, controls = selectedParentingKeys(self, motor)
 		if selectedKeys then
 			return self:SwitchParentingForKeys(selectedKeys, controls)
 		end

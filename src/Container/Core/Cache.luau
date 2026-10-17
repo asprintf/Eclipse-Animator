@@ -232,7 +232,7 @@ function Cache.write(sequence, rig, state, encode, pathOf)
 
 		for _, entry in clip.inert or {} do
 			if entry.rig == rig then
-				const copy = table.clone(entry.track)
+				local copy = table.clone(entry.track)
 				copy.reference = nil
 				table.insert(tracks, copy)
 			end
@@ -327,6 +327,7 @@ function Cache.read(
 			key.Motor, key.Part, key.SanitizeName = motor, part, sanitize
 			key.Frame, key.Time = frame, frame / state.FPS
 			Space.retargetKey(key, ratio, origin, target)
+			require("Target").retargetKey(key, rig, sequence)
 		end
 	end
 

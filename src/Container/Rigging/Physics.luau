@@ -18,15 +18,15 @@ local Quaternion = require("Quaternion")
 local Master = require("MasterControl")
 local Cleanup = require("KeyframeCleanup")
 local Scene = require("Scene")
-const Curves = require("GraphCurves")
+local Curves = require("GraphCurves")
 local RunService = game:GetService("RunService")
 local Physics = {}
-const MOTION_LEAD = 0.05
-const MAX_INHERITED_SPEED = 500
-const MAX_INHERITED_SPIN = 60
+local MOTION_LEAD = 0.05
+local MAX_INHERITED_SPEED = 500
+local MAX_INHERITED_SPIN = 60
 
 local function limit(vector, maximum)
-	const length = vector.Magnitude
+	local length = vector.Magnitude
 	if length ~= length or length == math.huge then
 		return Vector3.zero
 	end
@@ -162,15 +162,15 @@ end
 
 local function matchCurves(raw, clip, budget)
 	for motor, keys in clip.tracks do
-		const bucket = raw.Keyframes[motor]
-		const compiled = bucket and Curves.compile(bucket)
-		const graph = compiled and compiled.hasGraph
-		const order = graph and compiled.rotationOrder
+		local bucket = raw.Keyframes[motor]
+		local compiled = bucket and Curves.compile(bucket)
+		local graph = compiled and compiled.hasGraph
+		local order = graph and compiled.rotationOrder
 		local rotation, euler
 		for index, frame in Cleanup.frames(keys) do
-			const key = keys[frame]
-			const cf = key.C0
-			const points = key.Channels
+			local key = keys[frame]
+			local cf = key.C0
+			local points = key.Channels
 			if typeof(cf) ~= "CFrame" or not points then
 				continue
 			end
@@ -192,13 +192,13 @@ local function matchCurves(raw, clip, budget)
 			end
 
 			if graph then
-				const values = { loc_x = cf.X, loc_y = cf.Y, loc_z = cf.Z }
+				local values = { loc_x = cf.X, loc_y = cf.Y, loc_z = cf.Z }
 				if order then
 					if not euler then
-						const x, y, z = Curves.euler(cf, order)
+						local x, y, z = Curves.euler(cf, order)
 						euler = { x, y, z }
 						for i, id in { "rot_x", "rot_y", "rot_z" } do
-							const channel = compiled.channels[id]
+							local channel = compiled.channels[id]
 							if channel then
 								euler[i] = Curves.value(channel, key.Time)
 							end
@@ -211,14 +211,14 @@ local function matchCurves(raw, clip, budget)
 
 				key.GraphCurves = key.GraphCurves or {}
 				for _, id in Curves.ids do
-					const rotated = id:sub(1, 4) == "rot_"
+					local rotated = id:sub(1, 4) == "rot_"
 					if not compiled.channels[id] and not (order and rotated) then
 						continue
 					end
 
-					const value = values[id] or points[id] and points[id].Value
+					local value = values[id] or points[id] and points[id].Value
 					if type(value) == "number" then
-						const point = Curves.newPoint(key, id)
+						local point = Curves.newPoint(key, id)
 						point.Value = value
 						if order and rotated then
 							point.RotationOrder = order
@@ -279,7 +279,7 @@ local function boxesOverlap(a, sizeA, b, sizeB)
 end
 
 local function rigidNeighbors(part)
-	const result = {}
+	local result = {}
 	for _, joint in part:GetJoints() do
 		local a, b
 		if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
@@ -292,7 +292,7 @@ local function rigidNeighbors(part)
 			a, b = joint.Attachment0.Parent, joint.Attachment1.Parent
 		end
 
-		const other = if a == part then b else a
+		local other = if a == part then b else a
 		if joint.Enabled ~= false and typeof(other) == "Instance" and other:IsA("BasePart") then
 			table.insert(result, other)
 		end
@@ -302,27 +302,27 @@ local function rigidNeighbors(part)
 end
 
 local function attach(bodies, owners)
-	const claimed, blocked, attached = {}, {}, {}
+	local claimed, blocked, attached = {}, {}, {}
 	for _, body in bodies do
 		claimed[body.part] = true
-		const parent = body.motor and Parenting.realPart0(body.motor)
+		local parent = body.motor and Parenting.realPart0(body.motor)
 		if typeof(parent) == "Instance" then
 			blocked[parent] = true
 		end
 	end
 
 	for _, body in bodies do
-		const owner = owners[body.motor]
+		local owner = owners[body.motor]
 		if not body.part:IsA("BasePart") or not owner then
 			continue
 		end
 
-		const origin = body.part.CFrame
-		const queue = { body.part }
+		local origin = body.part.CFrame
+		local queue = { body.part }
 		local index = 1
 		body.attached = {}
 		while index <= #queue do
-			const current = queue[index]
+			local current = queue[index]
 			index += 1
 			for _, other in rigidNeighbors(current) do
 				if
@@ -352,7 +352,7 @@ local function attach(bodies, owners)
 end
 
 local function worn(part, owner)
-	const item = part:FindFirstAncestorWhichIsA("Accoutrement")
+	local item = part:FindFirstAncestorWhichIsA("Accoutrement")
 	return item ~= nil and owner ~= nil and item:IsDescendantOf(owner)
 end
 
@@ -468,7 +468,7 @@ function Physics.simulate(settings, checkpoint, previous)
 
 	local function approach(frame)
 		pose(frame)
-		const worlds = {}
+		local worlds = {}
 		for _, motor in motors do
 			worlds[Scene.part(motor)] = Parenting.worldOf(motor, raw.MotorByPart)
 		end
@@ -546,8 +546,8 @@ function Physics.simulate(settings, checkpoint, previous)
 			raw.Keyframes = sampling
 			local before, beforeC0, beforeKeys = sample(math.max(0, settings.first - 1))
 			local after, afterC0, afterKeys = sample(settings.last + 1)
-			const arriving = settings.first > 0 and approach(settings.first - MOTION_LEAD) or before
-			const elapsed = (if settings.first > 0 then 1 - MOTION_LEAD else 1) / raw.FPS
+			local arriving = settings.first > 0 and approach(settings.first - MOTION_LEAD) or before
+			local elapsed = (if settings.first > 0 then 1 - MOTION_LEAD else 1) / raw.FPS
 			local start, startC0 = sample(settings.first)
 			for owner in rigs do
 				for _, part in RigTraversal.rigDescendants(owner) do
@@ -559,7 +559,7 @@ function Physics.simulate(settings, checkpoint, previous)
 
 			for _, motor in motors do
 				local part = Scene.part(motor)
-				const from, to = before[part], arriving[part]
+				local from, to = before[part], arriving[part]
 				local axis, angle = from:ToObjectSpace(to):ToAxisAngle()
 				scales[motor] = timeline:EvaluateMotorScale(motor, settings.first / raw.FPS)
 				table.insert(bodies, {
@@ -582,7 +582,7 @@ function Physics.simulate(settings, checkpoint, previous)
 
 				local parent = Parenting.realPart0(motor)
 				if byPart[parent] and worn(part, owners[motor]) then
-					const holder = byPart[parent]
+					local holder = byPart[parent]
 					bodies[#bodies].group = ragdolls[holder] and owners[holder] or parent
 					table.insert(links, { a = parent, b = part, rigid = true })
 				elseif
@@ -658,10 +658,10 @@ function Physics.simulate(settings, checkpoint, previous)
 		end
 	end
 
-	const attached = attach(bodies, owners)
+	local attached = attach(bodies, owners)
 	for owner in rigs do
-		const humanoid = owner:FindFirstChildOfClass("Humanoid")
-		const root = humanoid and humanoid.RootPart
+		local humanoid = owner:FindFirstChildOfClass("Humanoid")
+		local root = humanoid and humanoid.RootPart
 		for _, part in RigTraversal.rigDescendants(owner) do
 			if not part:IsA("BasePart") or not part.CanCollide or bodyParts[part] then
 				continue
@@ -782,7 +782,7 @@ function Physics.simulate(settings, checkpoint, previous)
 		clip.guideMotors[guide.index] = entries[guide.index].motor
 	end
 
-	const masterPoses = {}
+	local masterPoses = {}
 	local function masterPose(master, time)
 		local cached = masterPoses[master]
 		if not cached then
@@ -805,7 +805,7 @@ function Physics.simulate(settings, checkpoint, previous)
 		local keys = guards[motor]
 		local samples = poses[body.part]
 		local inverse = motor.Part0.CFrame:Inverse()
-		const origin = samples[settings.first]
+		local origin = samples[settings.first]
 		for frame = settings.first, settings.last do
 			local world = samples[frame]
 			if not moved and world ~= origin then
@@ -818,7 +818,7 @@ function Physics.simulate(settings, checkpoint, previous)
 				or world ~= samples[frame - 1]
 				or world ~= samples[frame + 1]
 			then
-				const value =
+				local value =
 					key(motor, frame, raw.FPS, inverse * world * motor.C1, world, scales[motor])
 				value.MasterWorld = Master.worldDelta(motor, masterPose, frame / raw.FPS)
 				keys[frame] = value
@@ -841,7 +841,7 @@ function Physics.simulate(settings, checkpoint, previous)
 			ragdolled = ragdolled or entry.ragdoll == true
 		end
 
-		const pushed = settings.velocity.Magnitude > 0 or #(settings.forces or {}) > 0
+		local pushed = settings.velocity.Magnitude > 0 or #(settings.forces or {}) > 0
 		clip.stillReason = if report.removed > 0
 			then "removed"
 			elseif report.held > 0 then "hold"

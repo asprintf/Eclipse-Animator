@@ -1992,12 +1992,12 @@ function Preview.init(options)
 	end
 
 	viewRotate = ViewRotate.new(refs)
-	const unsubscribeMask = Preferences.subscribe(function(key)
+	local unsubscribeMask = Preferences.subscribe(function(key)
 		if key ~= "CameraPreviewMaskOpacity" or not previewMatte then
 			return
 		end
 
-		const transparency = maskTransparency()
+		local transparency = maskTransparency()
 		for _, matte in previewMatte do
 			FX.setRestingProperty(matte, "BackgroundTransparency", transparency)
 		end

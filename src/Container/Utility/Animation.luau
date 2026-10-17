@@ -797,7 +797,7 @@ function Animation.apply(data, rig, timeline, sanitize, refreshStructure)
 	return true
 end
 
-const PUBLISH_CLASSES = {
+local PUBLISH_CLASSES = {
 	KeyframeSequence = true,
 	Keyframe = true,
 	Pose = true,
@@ -833,12 +833,12 @@ local function stripForPublish(object)
 	end
 end
 
-const PUBLISH_MIN_KEY_GAP = 1 / 70 + 1e-4
+local PUBLISH_MIN_KEY_GAP = 1 / 70 + 1e-4
 
 Animation.MIN_KEY_GAP = PUBLISH_MIN_KEY_GAP
 
 function Animation.nativeSampleSpacing(fps)
-	const framesPerGap = fps * PUBLISH_MIN_KEY_GAP
+	local framesPerGap = fps * PUBLISH_MIN_KEY_GAP
 	if framesPerGap <= 1 then
 		return math.max(1, math.floor(1 / framesPerGap)), 1
 	end
@@ -857,7 +857,7 @@ local function findPose(parent, name, className)
 end
 
 local function mergePose(targetParent, pose)
-	const existing = findPose(targetParent, pose.Name, pose.ClassName)
+	local existing = findPose(targetParent, pose.Name, pose.ClassName)
 	if not existing then
 		pose:Clone().Parent = targetParent
 		return
@@ -894,8 +894,8 @@ local function mergeKeyframe(target, source)
 end
 
 function Animation.enforceKeySpacing(sequence, minimumGap)
-	const gap = minimumGap or PUBLISH_MIN_KEY_GAP
-	const keyframes = {}
+	local gap = minimumGap or PUBLISH_MIN_KEY_GAP
+	local keyframes = {}
 	for _, child in sequence:GetChildren() do
 		if child:IsA("Keyframe") then
 			table.insert(keyframes, child)
@@ -909,11 +909,11 @@ function Animation.enforceKeySpacing(sequence, minimumGap)
 	table.sort(keyframes, function(a, b)
 		return a.Time < b.Time
 	end)
-	const final = keyframes[#keyframes]
-	const kept = {}
+	local final = keyframes[#keyframes]
+	local kept = {}
 	local merged = 0
 	for _, keyframe in keyframes do
-		const previous = kept[#kept]
+		local previous = kept[#kept]
 		if not previous or keyframe.Time - previous.Time >= gap then
 			table.insert(kept, keyframe)
 		elseif keyframe == final then
@@ -934,7 +934,7 @@ function Animation.enforceKeySpacing(sequence, minimumGap)
 end
 
 function Animation.publishCopy(sequence)
-	const copy = sequence:Clone()
+	local copy = sequence:Clone()
 	stripForPublish(copy)
 	Animation.enforceKeySpacing(copy)
 	return copy
@@ -950,12 +950,12 @@ local function pivotTrack(rig, timeline)
 		return nil
 	end
 
-	const Properties = require("Properties")
+	local Properties = require("Properties")
 	if Properties.inheritedTransform(rig) then
 		return nil
 	end
 
-	const raw = timeline:GetState()
+	local raw = timeline:GetState()
 	local track
 	for _, motor in Properties.list(rig, false, true) do
 		if
@@ -971,7 +971,7 @@ local function pivotTrack(rig, timeline)
 end
 
 local function rootJoints(rig)
-	const driven, joints = {}, {}
+	local driven, joints = {}, {}
 	for _, object in require("RigTraversal").rigDescendants(rig) do
 		if
 			object:IsA("Motor6D")
@@ -985,7 +985,7 @@ local function rootJoints(rig)
 		end
 	end
 
-	const roots = {}
+	local roots = {}
 	for _, joint in joints do
 		if not driven[joint.Part0] then
 			roots[joint.Part0] = true
@@ -996,15 +996,15 @@ local function rootJoints(rig)
 end
 
 function Animation.objectMotion(rig, timeline, motorByPart1, motors)
-	const track, bucket = pivotTrack(rig, timeline)
+	local track, bucket = pivotTrack(rig, timeline)
 	if not track then
 		return nil
 	end
 
-	const Properties = require("Properties")
-	const Target = require("Target")
+	local Properties = require("Properties")
+	local Target = require("Target")
 	local function pivotAt(time)
-		const value = Target.hasChild(bucket)
+		local value = Target.hasChild(bucket)
 				and Target.childWorld(time, bucket, function(key)
 					return Properties.decode(track, key.C0, key.PropertyValue)
 				end)
@@ -1012,15 +1012,15 @@ function Animation.objectMotion(rig, timeline, motorByPart1, motors)
 		return typeof(value) == "CFrame" and value or nil
 	end
 
-	const start = pivotAt(timeline:GetPoseTime(0))
+	local start = pivotAt(timeline:GetPoseTime(0))
 	if not start then
 		return nil
 	end
 
-	const pivot = rig:GetPivot()
-	const roots, offsets = {}, {}
+	local pivot = rig:GetPivot()
+	local roots, offsets = {}, {}
 	for _, motor in motors do
-		const parent = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Part0
+		local parent = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Part0
 		if parent and motor.Part1 and not motorByPart1[parent] and parent:IsDescendantOf(rig) then
 			roots[motor] = parent
 			offsets[parent] = pivot:ToObjectSpace(parent.CFrame)
@@ -1042,8 +1042,8 @@ function Animation.objectMotion(rig, timeline, motorByPart1, motors)
 		roots = roots,
 		lastFrame = last,
 		delta = function(part, time)
-			const value = pivotAt(time)
-			const offset = offsets[part]
+			local value = pivotAt(time)
+			local offset = offsets[part]
 			if not value or not offset then
 				return CFrame.identity
 			end
@@ -1058,7 +1058,7 @@ function Animation.exportNotice(rig, timeline)
 		return nil
 	end
 
-	const roots, driven = rootJoints(rig)
+	local roots, driven = rootJoints(rig)
 	if not next(roots) then
 		return "Roblox animations can only move Motor6D joints, so this object's CFrame track will not move it in Roblox. Give it a root part joined to its parts with Motor6Ds to export the motion."
 	end
@@ -1068,7 +1068,7 @@ function Animation.exportNotice(rig, timeline)
 			continue
 		end
 
-		const a, b = object.Part0, object.Part1
+		local a, b = object.Part0, object.Part1
 		if a and b and (roots[a] and not driven[b] and not roots[b] or roots[b] and not driven[a] and not roots[a]) then
 			return "CFrame track motion was baked into the root Motor6D joints. Parts welded straight to the root part stay still in Roblox; weld them to a jointed part instead."
 		end

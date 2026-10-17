@@ -35,7 +35,7 @@ function Bake.meshes(rig)
 end
 
 local function topmost(list)
-	const chosen, taken, result = {}, {}, {}
+	local chosen, taken, result = {}, {}, {}
 	for _, object in list do
 		chosen[object] = true
 	end
@@ -61,7 +61,7 @@ local function topmost(list)
 end
 
 local function sortByPath(owner, list)
-	const keys = {}
+	local keys = {}
 	for _, object in list do
 		keys[object] = Bake.path(owner, object)
 	end
@@ -73,7 +73,7 @@ local function sortByPath(owner, list)
 end
 
 local function roots(mesh)
-	const all, named = {}, {}
+	local all, named = {}, {}
 	for _, bone in mesh:GetDescendants() do
 		if dynamicBone(bone) then
 			table.insert(all, bone)
@@ -82,8 +82,8 @@ local function roots(mesh)
 		end
 	end
 
-	const result = {}
-	const configured = mesh:GetAttribute("Roots")
+	local result = {}
+	local configured = mesh:GetAttribute("Roots")
 	if type(configured) == "string" and configured:match("%S") then
 		for name in configured:gmatch("[^,]+") do
 			for _, bone in named[name:match("^%s*(.-)%s*$")] or {} do
@@ -171,7 +171,7 @@ local function chainsOf(rig, object, motors, add)
 		return
 	end
 
-	const part = object:IsA("BasePart")
+	local part = object:IsA("BasePart")
 	for _, m in motors do
 		if m.Part1 == object or not part and m.Part1:IsDescendantOf(object) then
 			add(m)
@@ -180,7 +180,7 @@ local function chainsOf(rig, object, motors, add)
 end
 
 local function encodeSelection(rig, objects)
-	const paths = {}
+	local paths = {}
 	for _, object in topmost(objects) do
 		table.insert(paths, Bake.path(rig, object))
 	end
@@ -190,9 +190,9 @@ local function encodeSelection(rig, objects)
 end
 
 local function collector(rig)
-	const objects, seen = {}, {}
+	local objects, seen = {}, {}
 	return objects, function(m)
-		const object = typeof(m) == "table" and rawget(m, "_bone") or m
+		local object = typeof(m) == "table" and rawget(m, "_bone") or m
 		if
 			typeof(object) == "Instance"
 			and not seen[object]
@@ -210,7 +210,7 @@ function Bake.detect(rig)
 		return nil, 0
 	end
 
-	const objects, add = collector(rig)
+	local objects, add = collector(rig)
 	local motors
 	for _, object in game:GetService("Selection"):Get() do
 		if object == rig or object:IsDescendantOf(rig) then
@@ -227,7 +227,7 @@ function Bake.detect(rig)
 end
 
 function Bake.selection(rig, state)
-	const objects, add = collector(rig)
+	local objects, add = collector(rig)
 
 	for item in state.Rig and state.Rig._selectedItems or {} do
 		local row = item.parentBoneItem or item
@@ -273,7 +273,7 @@ local function selectionMask(rig, encoded)
 		end
 	end
 
-	const found, named = {}, {}
+	local found, named = {}, {}
 	for _, object in rig:GetDescendants() do
 		if dynamicBone(object) or nativeMotor(object, rig) then
 			found[Bake.path(rig, object)] = object
@@ -282,14 +282,14 @@ local function selectionMask(rig, encoded)
 		end
 	end
 
-	const selected = {}
+	local selected = {}
 	local matched = false
 	for _, path in paths do
 		if type(path) ~= "string" then
 			continue
 		end
 
-		const object = found[path]
+		local object = found[path]
 		if object then
 			selected[object] = true
 			matched = true
@@ -337,14 +337,14 @@ local function boneRoots(mesh, mask)
 end
 
 local function mirror(source, copy, map)
-	const copies = copy:GetChildren()
+	local copies = copy:GetChildren()
 	local at = 1
 	for _, child in source:GetChildren() do
 		if not child.Archivable then
 			continue
 		end
 
-		const other = copies[at]
+		local other = copies[at]
 		if not other or other.Name ~= child.Name or other.ClassName ~= child.ClassName then
 			break
 		end
@@ -734,7 +734,7 @@ function Bake.run(refs, rig, settings, checkpoint, makeKey, previous)
 			end
 
 			local clone = assert(mesh:Clone(), "The skinned mesh must be archivable")
-			const copies = mirror(mesh, clone, {})
+			local copies = mirror(mesh, clone, {})
 			local worker = { mesh = mesh, clone = clone, pairs = {} }
 			table.insert(workers, worker)
 			for _, object in clone:GetDescendants() do
@@ -748,13 +748,13 @@ function Bake.run(refs, rig, settings, checkpoint, makeKey, previous)
 			end
 
 			local function copyOf(bone)
-				const other = copies[bone]
+				local other = copies[bone]
 				return other and other:IsDescendantOf(clone) and other or nil
 			end
 
 			local cloneRoots = {}
 			for _, bone in selected do
-				const other = copyOf(bone)
+				local other = copyOf(bone)
 				if other then
 					table.insert(cloneRoots, other)
 				end

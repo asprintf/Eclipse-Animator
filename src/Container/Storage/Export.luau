@@ -578,10 +578,10 @@ local function buildKeyframeSequenceUnlayered(
 		end
 	end
 
-	const objectMotion = nativeExport
+	local objectMotion = nativeExport
 		and require("Animation").objectMotion(rig, State.Timeline, motorByPart1, allMotors)
 	if objectMotion then
-		const present = {}
+		local present = {}
 		for _, motor in animatedMotors do
 			present[motor] = true
 		end
@@ -707,7 +707,7 @@ local function buildKeyframeSequenceUnlayered(
 
 	local channelOverrides = false
 	for _, motor in animatedMotors do
-		const bucket = timelineKeyframes[motor]
+		local bucket = timelineKeyframes[motor]
 		if
 			motor:GetAttribute("EclipseChannelDisabledAny")
 			or bucket and require("GraphCurves").hasChannelEasing(bucket)
@@ -1004,8 +1004,8 @@ local function buildKeyframeSequenceUnlayered(
 
 		if nativeExport then
 			table.clear(frameSet)
-			const spacing = require("Animation")
-			const perFrame, stride = spacing.nativeSampleSpacing(timelineState.FPS)
+			local spacing = require("Animation")
+			local perFrame, stride = spacing.nativeSampleSpacing(timelineState.FPS)
 			local ticks = math.floor(maxUserFrame * perFrame / stride + 1e-6)
 			for tick = 0, ticks do frameSet[tick * stride / perFrame] = true end
 			local last = ticks * stride / perFrame
@@ -1199,7 +1199,7 @@ local function buildKeyframeSequenceUnlayered(
 
 	frameSet[0] = true
 	if restOnly then
-		const restFrame = if nativeExport
+		local restFrame = if nativeExport
 			then select(2, require("Animation").nativeSampleSpacing(timelineState.FPS))
 			else 1
 		frameSet[math.max(restFrame, maxUserFrame)] = true
@@ -1727,7 +1727,7 @@ local function animationSaveName(previous, animSaves, requested)
 			else Data.getUniqueExportName(animSaves, requested)
 	end
 
-	const rename = State.animationRename
+	local rename = State.animationRename
 	if
 		rename
 		and rename.name == requested
@@ -1741,7 +1741,7 @@ local function animationSaveName(previous, animSaves, requested)
 end
 
 local function markRenameApplied(sequence)
-	const rename = State.animationRename
+	local rename = State.animationRename
 	if rename and sequence then
 		rename.applied[sequence] = true
 	end
@@ -1955,7 +1955,7 @@ local function projectWorkActive()
 		and projectWorkOwner
 		and coroutine.status(projectWorkOwner.thread) == "dead"
 	then
-		const owner = projectWorkOwner
+		local owner = projectWorkOwner
 		projectWorkBusy, projectWorkOwner = false, nil
 		if owner.raw.Exporting == owner.token then
 			owner.raw.Exporting = nil
@@ -2160,38 +2160,38 @@ local function childFolder(parent, name, create)
 		return nil
 	end
 
-	const folder = Instance.new("Folder")
+	local folder = Instance.new("Folder")
 	folder.Name = name
 	folder.Parent = parent
 	return folder
 end
 
 local function cameraBakeOwner(folder)
-	const link = folder:FindFirstChild("Camera")
+	local link = folder:FindFirstChild("Camera")
 	return if link and link:IsA("ObjectValue") then link.Value else nil
 end
 
 local function cameraBakeFolder(rig, create)
-	const original = require("rig").original(rig) or rig
-	const root = original and require("root").get(CAMERA_BAKES_FOLDER, create)
+	local original = require("rig").original(rig) or rig
+	local root = original and require("root").get(CAMERA_BAKES_FOLDER, create)
 	if not root then
 		return nil
 	end
 
-	const id = original:GetAttribute(CAMERA_BAKE_ID)
-	const trackId = original:GetAttribute("EclipseTrackId")
+	local id = original:GetAttribute(CAMERA_BAKE_ID)
+	local trackId = original:GetAttribute("EclipseTrackId")
 	local orphan
 	for _, folder in root:GetChildren() do
 		if not folder:IsA("Folder") then
 			continue
 		end
 
-		const owner = cameraBakeOwner(folder)
+		local owner = cameraBakeOwner(folder)
 		if owner == original then
 			return folder
 		end
 
-		const linked = id ~= nil and folder:GetAttribute(CAMERA_BAKE_ID) == id
+		local linked = id ~= nil and folder:GetAttribute(CAMERA_BAKE_ID) == id
 			or trackId ~= nil and folder:GetAttribute("EclipseTrackId") == trackId
 		if linked and not orphan and not (owner and owner:IsDescendantOf(game)) then
 			orphan = folder
@@ -2224,9 +2224,9 @@ local function cameraBakeFolder(rig, create)
 end
 
 local function legacyCameraBakes(rig)
-	const original = require("rig").original(rig) or rig
-	const saves = original and original:FindFirstChild("AnimSaves")
-	const found = {}
+	local original = require("rig").original(rig) or rig
+	local saves = original and original:FindFirstChild("AnimSaves")
+	local found = {}
 	for _, sequence in saves and saves:GetChildren() or {} do
 		if
 			sequence:IsA("KeyframeSequence")
@@ -2240,27 +2240,27 @@ local function legacyCameraBakes(rig)
 end
 
 local function migrateLegacyCameraBakes(rig)
-	const legacy, original = legacyCameraBakes(rig)
+	local legacy, original = legacyCameraBakes(rig)
 	if #legacy == 0 then
 		return 0
 	end
 
-	const bakes = assert(cameraBakeFolder(rig, true), "Could not create the camera bake storage.")
-	const migrated = childFolder(bakes, CAMERA_BAKE_MIGRATED, true)
-	const fovPart = original:FindFirstChild("FovPart")
-	const fovRoot = fovPart and fovPart:FindFirstChild("FieldOfView")
-	const fovEntries = if fovRoot and fovRoot:IsA("Folder") and fovRoot:GetAttribute(FOV_MARKER) == true
+	local bakes = assert(cameraBakeFolder(rig, true), "Could not create the camera bake storage.")
+	local migrated = childFolder(bakes, CAMERA_BAKE_MIGRATED, true)
+	local fovPart = original:FindFirstChild("FovPart")
+	local fovRoot = fovPart and fovPart:FindFirstChild("FieldOfView")
+	local fovEntries = if fovRoot and fovRoot:IsA("Folder") and fovRoot:GetAttribute(FOV_MARKER) == true
 		then fovRoot:GetChildren()
 		else {}
 	for _, sequence in legacy do
-		const id = getProjectId(sequence)
+		local id = getProjectId(sequence)
 		for _, entry in fovEntries do
-			const matches = entry.Parent == fovRoot
+			local matches = entry.Parent == fovRoot
 				and entry:IsA("Folder")
 				and entry:GetAttribute(FOV_MARKER) == true
 				and (if id then entry:GetAttribute("ProjectId") == id else entry.Name == sequence.Name)
 			if matches then
-				const target = childFolder(migrated, "FieldOfView", true)
+				local target = childFolder(migrated, "FieldOfView", true)
 				target:SetAttribute(FOV_MARKER, true)
 				entry.Parent = target
 			end
@@ -2289,13 +2289,13 @@ local function migrateLegacyCameraBakes(rig)
 end
 
 local function writeBakedCameraFov(bakes, rig, sequence)
-	const ok, err = pcall(function()
-		const output = require("writer").build(sequence, CameraRig.default(rig))
-		const root = childFolder(bakes, "FieldOfView", true)
+	local ok, err = pcall(function()
+		local output = require("writer").build(sequence, CameraRig.default(rig))
+		local root = childFolder(bakes, "FieldOfView", true)
 		root:SetAttribute(FOV_MARKER, true)
-		const id = output:GetAttribute("ProjectId")
+		local id = output:GetAttribute("ProjectId")
 		for _, child in root:GetChildren() do
-			const replaced = if id ~= nil
+			local replaced = if id ~= nil
 				then child:GetAttribute("ProjectId") == id
 				else child.Name == output.Name
 			if replaced then
@@ -2375,7 +2375,7 @@ local function authoredCounts(raw, rigs)
 end
 
 local function presentRigs()
-	const rigs = {}
+	local rigs = {}
 	for _, rig in State.getAllRigs() do
 		if rig.Parent then
 			table.insert(rigs, rig)
@@ -2392,13 +2392,13 @@ local function missingRigEntry(rig)
 		end
 	end
 
-	const original = require("rig").original(rig) or rig
-	const id = original:GetAttribute("EclipseTrackId")
-	const save = State.currentProjectSave
-	const folder = save and save:FindFirstChild("Rigs")
+	local original = require("rig").original(rig) or rig
+	local id = original:GetAttribute("EclipseTrackId")
+	local save = State.currentProjectSave
+	local folder = save and save:FindFirstChild("Rigs")
 	for _, entry in folder and folder:GetChildren() or {} do
-		const link = entry:FindFirstChild("Rig")
-		const linked = link and link:IsA("ObjectValue") and link.Value == original
+		local link = entry:FindFirstChild("Rig")
+		local linked = link and link:IsA("ObjectValue") and link.Value == original
 		if entry:FindFirstChild("Animation") and (linked or id ~= nil and entry:GetAttribute("RigId") == id) then
 			return entry
 		end
@@ -2408,8 +2408,8 @@ local function missingRigEntry(rig)
 end
 
 local function carryMissingRigs(rigsFolder, order)
-	const names = {}
-	const carried = {}
+	local names = {}
+	local carried = {}
 
 	local function carry(entry)
 		if carried[entry] then
@@ -2426,14 +2426,14 @@ local function carryMissingRigs(rigsFolder, order)
 			continue
 		end
 
-		const entry = missingRigEntry(rig)
+		local entry = missingRigEntry(rig)
 		if entry then
 			carry(entry)
 			continue
 		end
 
-		const ok, err = pcall(function()
-			const fresh = Instance.new("Folder")
+		local ok, err = pcall(function()
+			local fresh = Instance.new("Folder")
 			fresh.Name = rig.Name
 			rawProjectSequence(rig, fresh)
 			order += 1
@@ -2509,7 +2509,7 @@ local function trimBackups(backups, projectId)
 end
 
 function Export.documentKind()
-	const openSave = State.currentProjectSave
+	local openSave = State.currentProjectSave
 	if
 		openSave
 			and (
@@ -2693,7 +2693,7 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 	return result
 end
 
-const RIGS_CHANGED = "The timeline rigs changed while saving"
+local RIGS_CHANGED = "The timeline rigs changed while saving"
 local autoSaving = false
 
 local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
@@ -2827,7 +2827,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 				evaluated:Destroy()
 				copy:SetAttribute(PROJECT_ID_ATTRIBUTE, projectId)
 				copy:SetAttribute("EclipseProjectComponent", true)
-				const bakes = cameraBakeFolder(rig, false)
+				local bakes = cameraBakeFolder(rig, false)
 				local previousCopy = if saveAsName
 					then nil
 					else findProjectAnimation(rig, bakes, previousId)
@@ -2857,7 +2857,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		checkRigs()
 		for _, copy in ipairs(copies) do
 			migrateLegacyCameraBakes(copy.rig)
-			const bakes = cameraBakeFolder(copy.rig, true)
+			local bakes = cameraBakeFolder(copy.rig, true)
 			assert(bakes, "Cannot create camera bake storage for " .. copy.rig.Name)
 			for _, sequence in ipairs(bakes:GetChildren()) do
 				if
@@ -2884,7 +2884,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		end
 
 		save:Destroy()
-		const rigsChanged = string.find(tostring(message), RIGS_CHANGED, 1, true) ~= nil
+		local rigsChanged = string.find(tostring(message), RIGS_CHANGED, 1, true) ~= nil
 		if rigsChanged and autoSaving then
 			return nil
 		end
@@ -2960,7 +2960,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 end
 
 local function saveProject(rawOnly, saveAsName, forceProject)
-	const deadline = os.clock() + 10
+	local deadline = os.clock() + 10
 	while
 		coroutine.isyieldable()
 		and os.clock() < deadline
@@ -3144,7 +3144,7 @@ local function openProjectSaveUnlocked(save)
 	if not rigsFolder then
 		error("This save is missing its rig data. Try a backup of the project.", 0)
 	end
-	const inert = {}
+	local inert = {}
 	for _, entry in rigsFolder:GetChildren() do
 		local sequence = entry:FindFirstChild("Animation")
 		if not sequence or not sequence:IsA("KeyframeSequence") then
@@ -3154,7 +3154,7 @@ local function openProjectSaveUnlocked(save)
 	end
 
 	local function keepInert()
-		const records = State.MissingRigEntries or {}
+		local records = State.MissingRigEntries or {}
 		State.MissingRigEntries = records
 		for _, entry in inert do
 			table.insert(records, { entry = entry:Clone(), holder = nil })
@@ -3214,13 +3214,13 @@ local function openProjectSaveUnlocked(save)
 	end
 
 	local function keepMissing(holders)
-		const records = {}
+		local records = {}
 		for _, entry in missing do
-			const holder = holders and Instance.new("Model") or nil
+			local holder = holders and Instance.new("Model") or nil
 			if holder then
 				holder.Name = entry:GetAttribute("RigName") or entry.Name
 				holder.Archivable = false
-				const id = entry:GetAttribute("RigId")
+				local id = entry:GetAttribute("RigId")
 				if typeof(id) == "string" then
 					holder:SetAttribute("EclipseTrackId", id)
 				end
@@ -3304,7 +3304,7 @@ local function openProjectSaveUnlocked(save)
 				pcall(ArmatureImport.restore, info.rig, backup)
 			end
 
-			const added, addError = pcall(Project.addRigToTimeline, info.rig, { Loading = true, AllowDuplicateName = true })
+			local added, addError = pcall(Project.addRigToTimeline, info.rig, { Loading = true, AllowDuplicateName = true })
 			if not added or addError ~= true then
 				warn("[Eclipse] Could not add the saved rig " .. info.rig.Name .. " to the timeline; its saved animation is kept unchanged in the project: " .. tostring(addError))
 				table.insert(inert, info.sequence.Parent)
@@ -3312,7 +3312,7 @@ local function openProjectSaveUnlocked(save)
 			end
 
 			if table.find(State.extraRigs, info.rig) then
-				const imported, importError = pcall(Project.importKeyframesFromSequence, info.rig, info.sequence)
+				local imported, importError = pcall(Project.importKeyframesFromSequence, info.rig, info.sequence)
 				if not imported then
 					warn("[Eclipse] Could not read the saved animation of " .. info.rig.Name .. "; it is kept unchanged in the project: " .. tostring(importError))
 					pcall(Project.removeRigFromTimeline, info.rig, { Loading = true })
@@ -3343,7 +3343,7 @@ local function openProjectSaveUnlocked(save)
 
 	for _, rig in State.getAllRigs() do
 		if CameraRig.isRig(rig) then
-			const migrated, err = pcall(migrateLegacyCameraBakes, rig)
+			local migrated, err = pcall(migrateLegacyCameraBakes, rig)
 			if not migrated then
 				warn("Eclipse could not move the auto-saved camera copy for " .. rig.Name .. ": " .. tostring(err))
 			end
@@ -3494,14 +3494,14 @@ populateProjectsList = function()
 			local title = btn:FindFirstChild("Title")
 			if title then
 				title.Text = save.Name
-                title.Size = UDim2.new(1, -34, title.Size.Y.Scale, title.Size.Y.Offset)
+				title.Size = UDim2.new(1, -34, title.Size.Y.Scale, title.Size.Y.Offset)
 			end
 
 			btn.MouseButton1Click:Connect(function()
 				openProjectSave(save)
 			end)
 			btn.Parent = scroll
-            require("AnimationList").attachDelete(btn, function() return save end)
+			require("AnimationList").attachDelete(btn, function() return save end)
 			table.insert(projectButtons, btn)
 		end
 	end
@@ -3699,7 +3699,7 @@ Project.structureChanged = function()
 
 	autoSaveQueued = true
 	task.defer(function()
-		const deadline = os.clock() + 10
+		local deadline = os.clock() + 10
 		while autoSaveBlocked() and os.clock() < deadline do
 			task.wait(0.1)
 		end
@@ -3710,7 +3710,7 @@ Project.structureChanged = function()
 		end
 
 		autoSaving = true
-		const ok, problem = pcall(saveProject)
+		local ok, problem = pcall(saveProject)
 		autoSaving = false
 		if not ok then
 			warn(problem)

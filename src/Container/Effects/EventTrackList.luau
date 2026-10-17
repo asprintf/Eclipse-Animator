@@ -189,7 +189,7 @@ function Tracks.trim(timeline, rig, id, edge, frame, original)
 	local cue = Data.copy(source.Subtitle)
 	if edge == "end" then
 		local last = cue.Keys[#cue.Keys]
-		const minimum = math.max(1, last and last.Frame + 1 or 1)
+		local minimum = math.max(1, last and last.Frame + 1 or 1)
 		cue.Duration = math.clamp(
 			math.round(frame) - source.Frame,
 			minimum,
@@ -640,7 +640,7 @@ function Tracks.contains(point)
 end
 
 function Tracks.captureCopy()
-	const event = selection and selection.rig.Parent and Events.get(selection.rig).Events[selection.id]
+	local event = selection and selection.rig.Parent and Events.get(selection.rig).Events[selection.id]
 	if not event or not event.Subtitle then
 		return nil
 	end

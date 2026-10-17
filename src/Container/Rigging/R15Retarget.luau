@@ -2,26 +2,26 @@
 --!native
 -- riftkuro
 
-const TweenService = game:GetService("TweenService")
+local TweenService = game:GetService("TweenService")
 local R15Retarget = {}
 
-const ROOT = "HumanoidRootPart"
-const REQUIRED = { "LowerTorso", "UpperTorso", "Head", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }
-const OUTPUT = { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
-const LIMBS = {
+local ROOT = "HumanoidRootPart"
+local REQUIRED = { "LowerTorso", "UpperTorso", "Head", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }
+local OUTPUT = { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+local LIMBS = {
 	{ target = "Left Arm", chain = { "LeftUpperArm", "LeftLowerArm", "LeftHand" }, leg = false },
 	{ target = "Right Arm", chain = { "RightUpperArm", "RightLowerArm", "RightHand" }, leg = false },
 	{ target = "Left Leg", chain = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" }, leg = true },
 	{ target = "Right Leg", chain = { "RightUpperLeg", "RightLowerLeg", "RightFoot" }, leg = true },
 }
-const LEGACY_EASING = { Cubic = true, Elastic = true, Bounce = true }
-const ANGLE_TOLERANCE = math.rad(0.2)
-const POSITION_TOLERANCE = 0.003
-const MAX_SPAN = 90
-const PLANT_RANGE = 0.35
-const PLANT_ITERATIONS = 4
-const SUPPORT_BLEND = 0.08
-const TWIST_LIMIT = 0.25
+local LEGACY_EASING = { Cubic = true, Elastic = true, Bounce = true }
+local ANGLE_TOLERANCE = math.rad(0.2)
+local POSITION_TOLERANCE = 0.003
+local MAX_SPAN = 90
+local PLANT_RANGE = 0.35
+local PLANT_ITERATIONS = 4
+local SUPPORT_BLEND = 0.08
+local TWIST_LIMIT = 0.25
 
 local function frame(up, reference)
 	local x = reference - up * reference:Dot(up)
@@ -51,13 +51,13 @@ end
 local function liftFor(limb, anchor, height)
 	local lift = 0
 	for _ = 1, PLANT_ITERATIONS do
-		const start = anchor + limb.base + Vector3.yAxis * lift
-		const reach = limb.goal - start
+		local start = anchor + limb.base + Vector3.yAxis * lift
+		local reach = limb.goal - start
 		if reach.Magnitude < 1e-4 then
 			break
 		end
 
-		const miss = height - (start.Y + reach.Unit.Y * limb.length)
+		local miss = height - (start.Y + reach.Unit.Y * limb.length)
 		lift += miss
 		if math.abs(miss) < 1e-4 then
 			break
@@ -68,21 +68,21 @@ local function liftFor(limb, anchor, height)
 end
 
 local function aboveFloor(limb, start, height, thigh)
-	const direction = limb.goal - start
+	local direction = limb.goal - start
 	if direction.Magnitude < 1e-4 or start.Y + direction.Unit.Y * limb.length >= height then
 		return direction
 	end
 
 	local flat = Vector3.new(direction.X, 0, direction.Z)
 	if flat.Magnitude < 1e-4 then
-		const axis = -thigh.UpVector
+		local axis = -thigh.UpVector
 		flat = Vector3.new(axis.X, 0, axis.Z)
 		if flat.Magnitude < 1e-4 then
 			return direction
 		end
 	end
 
-	const drop = math.clamp((height - start.Y) / limb.length, -1, 1)
+	local drop = math.clamp((height - start.Y) / limb.length, -1, 1)
 	return flat.Unit * math.sqrt(1 - drop * drop) + Vector3.yAxis * drop
 end
 
@@ -95,8 +95,8 @@ local function easingDirection(style, direction)
 end
 
 local function sample(track, time)
-	const times, values = track.times, track.values
-	const count = #times
+	local times, values = track.times, track.values
+	local count = #times
 	local index = track.cursor
 	while index < count and times[index + 1] <= time do
 		index += 1
@@ -115,7 +115,7 @@ local function sample(track, time)
 		return values[count]
 	end
 
-	const style = track.styles[index]
+	local style = track.styles[index]
 	if style == "Constant" then
 		return values[index]
 	end
@@ -133,7 +133,7 @@ local function sample(track, time)
 end
 
 local function buildTracks(keys)
-	const tracks = {}
+	local tracks = {}
 	for _, key in keys do
 		for _, pose in key:GetDescendants() do
 			if not pose:IsA("Pose") or pose.Weight <= 0 or pose:GetAttribute("EclipseR6Control") then
@@ -146,7 +146,7 @@ local function buildTracks(keys)
 				tracks[pose.Name] = track
 			end
 
-			const value = pose.Weight < 1 and CFrame.identity:Lerp(pose.CFrame, pose.Weight) or pose.CFrame
+			local value = pose.Weight < 1 and CFrame.identity:Lerp(pose.CFrame, pose.Weight) or pose.CFrame
 			local index = #track.times
 			if index == 0 or track.times[index] < key.Time then
 				index += 1
@@ -164,24 +164,24 @@ end
 
 function R15Retarget.sourceJoints(motors, defaults)
 	defaults = defaults or {}
-	const joints = {}
+	local joints = {}
 	for _, motor in motors do
-		const bone = typeof(motor) == "table" and motor.IsEclipseBoneMotor == true
+		local bone = typeof(motor) == "table" and motor.IsEclipseBoneMotor == true
 		if not bone and not (typeof(motor) == "Instance" and motor:IsA("Motor6D")) then
 			continue
 		end
 
-		const part, parent = motor.Part1, motor.Part0
+		local part, parent = motor.Part1, motor.Part0
 		if not part or not parent or part.Name == ROOT then
 			continue
 		end
 
-		const existing = joints[part.Name]
+		local existing = joints[part.Name]
 		if existing and (not existing.bone or bone) then
 			continue
 		end
 
-		const c1 = bone and CFrame.identity or motor.C1
+		local c1 = bone and CFrame.identity or motor.C1
 		joints[part.Name] = {
 			name = part.Name,
 			parent = parent.Name,
@@ -202,14 +202,14 @@ local function prepareSource(joints, rootPart)
 		assert(joints[name], "R15 joint is missing: " .. name)
 	end
 
-	const order, visited = {}, {}
+	local order, visited = {}, {}
 	local function visit(name)
 		if visited[name] then
 			return
 		end
 
 		visited[name] = true
-		const joint = joints[name]
+		local joint = joints[name]
 		if joints[joint.parent] then
 			visit(joint.parent)
 		end
@@ -221,11 +221,11 @@ local function prepareSource(joints, rootPart)
 		visit(name)
 	end
 
-	const bases = {}
+	local bases = {}
 	for _, joint in order do
-		const parent = joint.parent
+		local parent = joint.parent
 		if not joints[parent] and parent ~= ROOT and not bases[parent] then
-			const instance = joint.parentInstance
+			local instance = joint.parentInstance
 			bases[parent] = rootPart
 					and typeof(instance) == "Instance"
 					and instance:IsA("BasePart")
@@ -244,8 +244,8 @@ local function solveSource(world, order, bases, poses, motion)
 	end
 
 	for _, joint in order do
-		const parent = world[joint.parent] or motion
-		const pose = poses[joint.name]
+		local parent = world[joint.parent] or motion
+		local pose = poses[joint.name]
 		world[joint.name] = if pose
 			then parent * joint.c0 * pose * joint.c1Inverse
 			else parent * joint.c0 * joint.c1Inverse
@@ -266,7 +266,7 @@ local function bottom(part)
 end
 
 local function prepareTarget(target)
-	const motors = {}
+	local motors = {}
 	for _, object in target:GetDescendants() do
 		if object:IsA("Motor6D") and object.Part0 and object.Part1 then
 			motors[object.Part1.Name] = object
@@ -277,12 +277,12 @@ local function prepareTarget(target)
 		assert(motors[name], "R6 joint is missing: " .. name)
 	end
 
-	const rootJoint = motors.Torso
-	const torsoRest = rootJoint.C0 * rootJoint.C1:Inverse()
-	const rest = { Torso = torsoRest }
+	local rootJoint = motors.Torso
+	local torsoRest = rootJoint.C0 * rootJoint.C1:Inverse()
+	local rest = { Torso = torsoRest }
 	for _, name in OUTPUT do
 		if name ~= "Torso" then
-			const motor = motors[name]
+			local motor = motors[name]
 			assert(motor.Part0 == rootJoint.Part1, "R6 joint is not attached to the Torso: " .. name)
 			rest[name] = torsoRest * motor.C0 * motor.C1:Inverse()
 		end
@@ -293,43 +293,43 @@ end
 
 function R15Retarget.convert(sequence, joints, target, options)
 	options = options or {}
-	const order, bases = prepareSource(joints, options.rootPart)
-	const motors, rest6 = prepareTarget(target)
-	const rootJoint = motors.Torso
-	const torsoRest = rest6.Torso
-	const scale6 = target:IsA("Model") and target:GetScale() or 1
-	const inverseScale = 1 / scale6
+	local order, bases = prepareSource(joints, options.rootPart)
+	local motors, rest6 = prepareTarget(target)
+	local rootJoint = motors.Torso
+	local torsoRest = rest6.Torso
+	local scale6 = target:IsA("Model") and target:GetScale() or 1
+	local inverseScale = 1 / scale6
 
-	const restWorld = {}
+	local restWorld = {}
 	solveSource(restWorld, order, bases, {}, CFrame.identity)
 
-	const hipLocal = (motors["Left Leg"].C0.Position + motors["Right Leg"].C0.Position) * 0.5
-	const origin6 = torsoRest * hipLocal
+	local hipLocal = (motors["Left Leg"].C0.Position + motors["Right Leg"].C0.Position) * 0.5
+	local origin6 = torsoRest * hipLocal
 	local function hipCenter(world)
 		return (socket(world, joints.LeftUpperLeg) + socket(world, joints.RightUpperLeg)) * 0.5
 	end
 
-	const origin15 = hipCenter(restWorld)
-	const neckRest = socket(restWorld, joints.Head)
+	local origin15 = hipCenter(restWorld)
+	local neckRest = socket(restWorld, joints.Head)
 	local torsoUp = neckRest - origin15
 	torsoUp = torsoUp.Magnitude > 1e-4 and torsoUp.Unit or restWorld.UpperTorso.UpVector
-	const torsoFrames = restFrames(torsoUp, restWorld.UpperTorso.RightVector, restWorld.UpperTorso.LookVector)
-	const pelvisRest = restWorld.LowerTorso.Rotation:Inverse()
-	const headRest = restWorld.Head.Rotation:Inverse()
+	local torsoFrames = restFrames(torsoUp, restWorld.UpperTorso.RightVector, restWorld.UpperTorso.LookVector)
+	local pelvisRest = restWorld.LowerTorso.Rotation:Inverse()
+	local headRest = restWorld.Head.Rotation:Inverse()
 
-	const limbs = {}
+	local limbs = {}
 	local ground15, ground6 = math.huge, math.huge
 	for _, definition in LIMBS do
-		const chain = {}
+		local chain = {}
 		for _, name in definition.chain do
 			if joints[name] then
 				table.insert(chain, joints[name])
 			end
 		end
 
-		const upper, last = chain[1], chain[#chain]
-		const motor = motors[definition.target]
-		const limb = {
+		local upper, last = chain[1], chain[#chain]
+		local motor = motors[definition.target]
+		local limb = {
 			leg = definition.leg,
 			name = definition.target,
 			motor = motor,
@@ -342,11 +342,11 @@ function R15Retarget.convert(sequence, joints, target, options)
 			upperRest = restWorld[upper.name].Rotation:Inverse(),
 		}
 
-		const tip15 = restWorld[last.name] * limb.tip
-		const hinge, look = restWorld[upper.name].RightVector, restWorld[upper.name].LookVector
+		local tip15 = restWorld[last.name] * limb.tip
+		local hinge, look = restWorld[upper.name].RightVector, restWorld[upper.name].LookVector
 		if limb.leg then
-			const tip6 = rest6[definition.target] * bottom(motor.Part1)
-			const reach = tip6 - torsoRest * limb.socket
+			local tip6 = rest6[definition.target] * bottom(motor.Part1)
+			local reach = tip6 - torsoRest * limb.socket
 			limb.length = reach.Magnitude
 			limb.frames = restFrames(-reach.Unit, hinge, look)
 			limb.tip15 = tip15
@@ -366,52 +366,52 @@ function R15Retarget.convert(sequence, joints, target, options)
 		table.insert(limbs, limb)
 	end
 
-	const legLength15 = origin15.Y - ground15
-	const legLength6 = origin6.Y - ground6
-	const ratio = legLength15 > 0.05 and legLength6 > 0.05 and legLength6 / legLength15 or 1
+	local legLength15 = origin15.Y - ground15
+	local legLength6 = origin6.Y - ground6
+	local ratio = legLength15 > 0.05 and legLength6 > 0.05 and legLength6 / legLength15 or 1
 	for _, limb in limbs do
 		if limb.leg then
 			limb.correction = limb.tip6 - (origin6 + (limb.tip15 - origin15) * ratio)
 		end
 	end
 
-	const keys = sequence:GetKeyframes()
+	local keys = sequence:GetKeyframes()
 	table.sort(keys, function(a, b)
 		return a.Time < b.Time
 	end)
 	assert(#keys > 0, "This animation has no keyframes.")
 
-	const tracks = buildTracks(keys)
-	const poses, world = {}, {}
-	const results = {}
+	local tracks = buildTracks(keys)
+	local poses, world = {}, {}
+	local results = {}
 	for _, name in OUTPUT do
 		results[name] = table.create(#keys)
 	end
 
-	const rootMotion = options.rootMotion
-	const sourceScale = options.sourceScale or 1
+	local rootMotion = options.rootMotion
+	local sourceScale = options.sourceScale or 1
 	local slice = os.clock()
 	for index, key in keys do
 		table.clear(poses)
 		for name, track in tracks do
-			const value = sample(track, key.Time)
+			local value = sample(track, key.Time)
 			poses[name] = if sourceScale ~= 1 then CFrame.new(value.Position * sourceScale) * value.Rotation else value
 		end
 
-		const motion = rootMotion and rootMotion(key.Time) or CFrame.identity
+		local motion = rootMotion and rootMotion(key.Time) or CFrame.identity
 		solveSource(world, order, bases, poses, motion)
 
-		const hip = hipCenter(world)
-		const upperTorso = world.UpperTorso
+		local hip = hipCenter(world)
+		local upperTorso = world.UpperTorso
 		local up = socket(world, joints.Head) - hip
 		up = up.Magnitude > 1e-4 and up.Unit or upperTorso.UpVector
-		const torsoRotation = aligned(up, upperTorso.RightVector, upperTorso.LookVector, torsoFrames) * torsoRest.Rotation
+		local torsoRotation = aligned(up, upperTorso.RightVector, upperTorso.LookVector, torsoFrames) * torsoRest.Rotation
 		local anchor = origin6 + (hip - origin15) * ratio
-		const pelvis = world.LowerTorso.Rotation * pelvisRest
+		local pelvis = world.LowerTorso.Rotation * pelvisRest
 
 		local lowest = math.huge
 		for _, limb in limbs do
-			const upper = limb.upper
+			local upper = limb.upper
 			limb.offset = (pivot(world, upper) - socket(world, upper)) * ratio
 			if limb.leg then
 				limb.goal = origin6 + (world[limb.last.name] * limb.tip - origin15) * ratio + pelvis * limb.correction
@@ -426,9 +426,9 @@ function R15Retarget.convert(sequence, joints, target, options)
 				continue
 			end
 
-			const blend = math.exp((lowest - limb.goal.Y) / (SUPPORT_BLEND * legLength6))
+			local blend = math.exp((lowest - limb.goal.Y) / (SUPPORT_BLEND * legLength6))
 			total += blend
-			const weight = math.clamp(1 - (limb.goal.Y - ground6) / (PLANT_RANGE * legLength6), 0, 1)
+			local weight = math.clamp(1 - (limb.goal.Y - ground6) / (PLANT_RANGE * legLength6), 0, 1)
 			if weight <= 0 then
 				continue
 			end
@@ -437,17 +437,17 @@ function R15Retarget.convert(sequence, joints, target, options)
 		end
 
 		anchor += Vector3.yAxis * (total > 0 and support / total or 0)
-		const torsoWorld = CFrame.new(anchor - torsoRotation * hipLocal) * torsoRotation
+		local torsoWorld = CFrame.new(anchor - torsoRotation * hipLocal) * torsoRotation
 		results.Torso[index] = rootJoint.C0:Inverse() * torsoWorld * rootJoint.C1
 
-		const headMotor = motors.Head
-		const headRotation = world.Head.Rotation * headRest * rest6.Head.Rotation
-		const headPivot = torsoWorld * headMotor.C0.Position + (pivot(world, joints.Head) - socket(world, joints.Head)) * ratio
-		const headWorld = CFrame.new(headPivot - headRotation * headMotor.C1.Position) * headRotation
+		local headMotor = motors.Head
+		local headRotation = world.Head.Rotation * headRest * rest6.Head.Rotation
+		local headPivot = torsoWorld * headMotor.C0.Position + (pivot(world, joints.Head) - socket(world, joints.Head)) * ratio
+		local headWorld = CFrame.new(headPivot - headRotation * headMotor.C1.Position) * headRotation
 		results.Head[index] = (torsoWorld * headMotor.C0):Inverse() * headWorld * headMotor.C1
 
 		for _, limb in limbs do
-			const upperWorld = world[limb.upper.name]
+			local upperWorld = world[limb.upper.name]
 			local start, direction
 			if limb.leg then
 				start = anchor + limb.base
@@ -461,15 +461,15 @@ function R15Retarget.convert(sequence, joints, target, options)
 				direction = upperWorld.Rotation * limb.upperRest * (limb.reach or -Vector3.yAxis)
 			end
 
-			const rotation = aligned(-direction.Unit, upperWorld.RightVector, upperWorld.LookVector, limb.frames)
+			local rotation = aligned(-direction.Unit, upperWorld.RightVector, upperWorld.LookVector, limb.frames)
 				* limb.rest
-			const partWorld = CFrame.new(start - rotation * limb.pivot) * rotation
+			local partWorld = CFrame.new(start - rotation * limb.pivot) * rotation
 			results[limb.name][index] = (torsoWorld * limb.motor.C0):Inverse() * partWorld * limb.motor.C1
 		end
 
 		if inverseScale ~= 1 then
 			for _, name in OUTPUT do
-				const value = results[name][index]
+				local value = results[name][index]
 				results[name][index] = CFrame.new(value.Position * inverseScale) * value.Rotation
 			end
 		end
@@ -480,20 +480,20 @@ function R15Retarget.convert(sequence, joints, target, options)
 		end
 	end
 
-	const kept = R15Retarget.simplify(keys, results, options.simplify ~= false)
-	const result = Instance.new("KeyframeSequence")
+	local kept = R15Retarget.simplify(keys, results, options.simplify ~= false)
+	local result = Instance.new("KeyframeSequence")
 	result.Name, result.Loop, result.Priority = sequence.Name .. " R6", sequence.Loop, sequence.Priority
-	const fps = sequence:GetAttribute("FPS")
+	local fps = sequence:GetAttribute("FPS")
 	if typeof(fps) == "number" then
 		result:SetAttribute("FPS", fps)
 	end
 
-	const rootName = rootJoint.Part0.Name
+	local rootName = rootJoint.Part0.Name
 	for _, index in kept do
-		const key = keys[index]
-		const keyframe = Instance.new("Keyframe")
+		local key = keys[index]
+		local keyframe = Instance.new("Keyframe")
 		keyframe.Name, keyframe.Time = key.Name, key.Time
-		const exact = key:GetAttribute("EclipseExactFrame")
+		local exact = key:GetAttribute("EclipseExactFrame")
 		if typeof(exact) == "number" then
 			keyframe:SetAttribute("EclipseExactFrame", exact)
 		end
@@ -502,12 +502,12 @@ function R15Retarget.convert(sequence, joints, target, options)
 			marker:Clone().Parent = keyframe
 		end
 
-		const root = Instance.new("Pose")
+		local root = Instance.new("Pose")
 		root.Name = rootName
 		root.Parent = keyframe
 		local torso
 		for _, name in OUTPUT do
-			const pose = Instance.new("Pose")
+			local pose = Instance.new("Pose")
 			pose.Name = name
 			pose.CFrame = results[name][index]
 			pose.EasingStyle = Enum.PoseEasingStyle.Linear
@@ -527,17 +527,17 @@ function R15Retarget.convert(sequence, joints, target, options)
 end
 
 local function fits(times, results, first, last)
-	const span = times[last] - times[first]
+	local span = times[last] - times[first]
 	for between = first + 1, last - 1 do
-		const alpha = span > 0 and (times[between] - times[first]) / span or 0
+		local alpha = span > 0 and (times[between] - times[first]) / span or 0
 		for _, values in results do
-			const expected = values[first]:Lerp(values[last], alpha)
-			const actual = values[between]
+			local expected = values[first]:Lerp(values[last], alpha)
+			local actual = values[between]
 			if (expected.Position - actual.Position).Magnitude > POSITION_TOLERANCE then
 				return false
 			end
 
-			const _, angle = expected:ToObjectSpace(actual):ToAxisAngle()
+			local _, angle = expected:ToObjectSpace(actual):ToAxisAngle()
 			if math.abs(angle) > ANGLE_TOLERANCE then
 				return false
 			end
@@ -548,21 +548,21 @@ local function fits(times, results, first, last)
 end
 
 function R15Retarget.simplify(keys, results, enabled)
-	const count = #keys
-	const kept = { 1 }
+	local count = #keys
+	local kept = { 1 }
 	if count <= 1 then
 		return kept
 	end
 
-	const times = table.create(count)
+	local times = table.create(count)
 	for index, key in keys do
 		times[index] = key.Time
 	end
 
 	local anchor = 1
 	for index = 2, count - 1 do
-		const key = keys[index]
-		const locked = not enabled
+		local key = keys[index]
+		local locked = not enabled
 			or key.Name ~= "Keyframe"
 			or #key:GetMarkers() > 0
 			or index - anchor >= MAX_SPAN

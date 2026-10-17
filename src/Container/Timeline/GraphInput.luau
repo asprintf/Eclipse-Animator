@@ -1217,7 +1217,7 @@ return function(Timeline)
 						return
 					end
 
-					const keyArea = self.refs.KeysRoot or self.refs.TimelineContainer
+					local keyArea = self.refs.KeysRoot or self.refs.TimelineContainer
 					if
 						not isPointInsideGui(self.refs.TimelineContainer, mousePos)
 						or not isPointInsideGui(keyArea, mousePos)

@@ -287,7 +287,7 @@ return function(Timeline)
 		end
 
 		local decomposed = decomposeC0(keyData.C0)
-		const whole = keyData.WholePoseScale or {}
+		local whole = keyData.WholePoseScale or {}
 		keyData.Channels = {}
 		for _, id in ipairs(CHANNEL_IDS) do
 			if not KeyframePolicy.channelAvailable(keyData.Motor, id) then
@@ -475,7 +475,7 @@ return function(Timeline)
 		end
 	end
 
-	const snapshotRuntimeFields = { Button = true }
+	local snapshotRuntimeFields = { Button = true }
 
 	local function copySnapshotField(value, budget, seen)
 		if type(value) ~= "table" then
@@ -491,7 +491,7 @@ return function(Timeline)
 			budget()
 		end
 
-		const out = {}
+		local out = {}
 		seen[value] = out
 		for key, item in value do
 			out[key] = copySnapshotField(item, budget, seen)
@@ -2267,9 +2267,9 @@ return function(Timeline)
 				continue
 			end
 
-			const pose = typeof(key.C0) == "CFrame" and key.C0 or nil
+			local pose = typeof(key.C0) == "CFrame" and key.C0 or nil
 			if key.ChannelPoseC0 ~= nil then
-				const legacy = key.ChannelPoseC0
+				local legacy = key.ChannelPoseC0
 				key.ChannelPoseC0 = nil
 				dirty = true
 				if pose and legacy ~= pose then
@@ -2277,7 +2277,7 @@ return function(Timeline)
 				end
 
 				for id, value in key.WholePoseScale or {} do
-					const channel = key.Channels and key.Channels[id]
+					local channel = key.Channels and key.Channels[id]
 					if channel and typeof(value) == "number" then
 						channel.Value = value
 					end
@@ -2289,7 +2289,7 @@ return function(Timeline)
 			elseif key.WholePoseScale and key.Channels then
 				local moved
 				for id, value in key.WholePoseScale do
-					const channel = key.Channels[id]
+					local channel = key.Channels[id]
 					if
 						channel
 						and typeof(channel.Value) == "number"
@@ -2323,7 +2323,7 @@ return function(Timeline)
 	function Timeline:EnsureTransformChannelStarts(onlyMotor, evaluationState)
 		local TimelineState = evaluationState or TimelineState
 		local Layers = require("Layers")
-		const authoring = evaluationState == nil and KeyframePolicy.channelsEnabled()
+		local authoring = evaluationState == nil and KeyframePolicy.channelsEnabled()
 		local changed = 0
 		local poses = onlyMotor and { [onlyMotor] = TimelineState.DefaultPose[onlyMotor] }
 			or TimelineState.DefaultPose
@@ -2348,7 +2348,7 @@ return function(Timeline)
 				continue
 			end
 
-			const attachment = require("Target").isAttachment(motor)
+			local attachment = require("Target").isAttachment(motor)
 			local bucket = evaluationState and evaluationState.Keyframes[motor]
 				or (attachment or authoring) and self:GetMotorKeyframeBucket(motor)
 				or TimelineState.Keyframes[motor]
@@ -2588,7 +2588,7 @@ return function(Timeline)
 		end
 
 		local frameNumber = options and options.Frame or self:TimeToFrame(TimelineState.CurrentTime)
-		const existing = TimelineState.Keyframes[motor]
+		local existing = TimelineState.Keyframes[motor]
 		if
 			frameNumber ~= 0
 			and not (existing and existing[0])

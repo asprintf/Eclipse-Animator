@@ -6,7 +6,7 @@ local cache = setmetatable({}, { __mode = "k" })
 local roots = setmetatable({}, { __mode = "k" })
 local Tree = require("RigTraversal")
 local FLAG, REST, INPUT = "EclipseMasterControl", "EclipseMasterRest", "EclipseMasterInput"
-const STAMP = "EclipseAnimatorDefaultC0"
+local STAMP = "EclipseAnimatorDefaultC0"
 
 function Master.root(rig)
 	if not rig or not rig:IsA("Model") then

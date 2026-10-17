@@ -1372,7 +1372,7 @@ local function attach()
 		local timeline = State.Timeline:GetState()
 		if timeline.Exporting then
 			timeline.Exporting.Cancelled = true
-			const deadline = os.clock() + 10
+			local deadline = os.clock() + 10
 			repeat
 				task.wait()
 			until not timeline.Exporting or not UI.EclipseGUI.Parent or os.clock() > deadline
@@ -1391,7 +1391,7 @@ local function attach()
 					return
 				end
 
-				const ok, problem = pcall(function()
+				local ok, problem = pcall(function()
 					clearRotationInput()
 					Project.stopAllAnimations()
 					Project.suspendPreview()

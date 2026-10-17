@@ -84,14 +84,14 @@ local function clearKey(key)
 	end
 end
 
-const modifierGroups = {
+local modifierGroups = {
 	{ modifier = Enum.ModifierKey.Ctrl, left = Enum.KeyCode.LeftControl, right = Enum.KeyCode.RightControl },
 	{ modifier = Enum.ModifierKey.Shift, left = Enum.KeyCode.LeftShift, right = Enum.KeyCode.RightShift },
 	{ modifier = Enum.ModifierKey.Alt, left = Enum.KeyCode.LeftAlt, right = Enum.KeyCode.RightAlt },
 	{ modifier = Enum.ModifierKey.Meta, left = Enum.KeyCode.LeftMeta, right = Enum.KeyCode.RightMeta },
 	{ modifier = Enum.ModifierKey.Meta, left = Enum.KeyCode.LeftSuper, right = Enum.KeyCode.RightSuper },
 }
-const commandKeys = {
+local commandKeys = {
 	[Enum.KeyCode.LeftControl] = true,
 	[Enum.KeyCode.RightControl] = true,
 	[Enum.KeyCode.LeftMeta] = true,
@@ -99,7 +99,7 @@ const commandKeys = {
 	[Enum.KeyCode.LeftSuper] = true,
 	[Enum.KeyCode.RightSuper] = true,
 }
-const macCommandKeys = { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper }
+local macCommandKeys = { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper }
 
 local function nativeCommandDown()
 	for _, key in macCommandKeys do
@@ -110,7 +110,7 @@ local function nativeCommandDown()
 
 	return false
 end
-const modifierGroupOf = {}
+local modifierGroupOf = {}
 for _, group in modifierGroups do
 	modifierGroupOf[group.left] = group
 	modifierGroupOf[group.right] = group
@@ -133,8 +133,8 @@ local function reconcileModifiers(input)
 		return
 	end
 
-	const kind = input.UserInputType
-	const keyboard = kind == Enum.UserInputType.Keyboard
+	local kind = input.UserInputType
+	local keyboard = kind == Enum.UserInputType.Keyboard
 	if
 		not keyboard
 		and kind ~= Enum.UserInputType.MouseButton1
@@ -144,10 +144,10 @@ local function reconcileModifiers(input)
 		return
 	end
 
-	const own = keyboard and modifierGroupOf[input.KeyCode] or nil
+	local own = keyboard and modifierGroupOf[input.KeyCode] or nil
 	for _, group in modifierGroups do
 		if group ~= own and (held[group.left] or held[group.right]) then
-			const ok, down = pcall(input.IsModifierKeyDown, input, group.modifier)
+			local ok, down = pcall(input.IsModifierKeyDown, input, group.modifier)
 			local stale = false
 			if ok and down then
 				pointerModifiersReported = pointerModifiersReported or not keyboard
@@ -1056,7 +1056,7 @@ local function duplicate(name, input)
 		return true
 	end
 
-	const objects = keyObjects[input.KeyCode]
+	local objects = keyObjects[input.KeyCode]
 	return objects ~= nil and objects[input] == true
 end
 
@@ -1259,8 +1259,10 @@ local function emit(name, input, processed, owner)
 		end
 	end
 
-	if clipboardFocus and focusSink and focusSink:IsFocused() and input and input.UserInputType == Enum.UserInputType.Keyboard then
-		processed = false
+	if input and input.UserInputType == Enum.UserInputType.Keyboard and not Input:GetFocusedTextBox() then
+		if widget and widget.Enabled and focused or clipboardFocus and focusSink and focusSink:IsFocused() then
+			processed = false
+		end
 	end
 
 	if input and uiInputs[input] then
@@ -1459,7 +1461,7 @@ function Input:GetFocusedTextBox()
 end
 
 function Input:IsKeyDown(key)
-	const objects = keyObjects[key]
+	local objects = keyObjects[key]
 	if objects then
 		for object in objects do
 			if
@@ -1476,23 +1478,21 @@ function Input:IsKeyDown(key)
 end
 
 local function returnFocus(keep)
-	const host = if widget and widget.Enabled and focused and Input.pointerInWidget()
-		then widget
-		else game:GetService("CoreGui")
+	if widget and widget.Enabled and focused then
+		Input.releaseClipboard()
+		return
+	end
+
+	local host = game:GetService("CoreGui")
 	if not focusSink or not focusSink.Parent or focusSink.Parent.Parent ~= host then
 		if focusSink and focusSink.Parent then
 			focusSink.Parent:Destroy()
 		end
 
-		local gui = Instance.new(host == widget and "Frame" or "ScreenGui")
+		local gui = Instance.new("ScreenGui")
 		gui.Name = "EclipseFocusSink"
-		if gui:IsA("ScreenGui") then
-			gui.ResetOnSpawn = false
-			gui.DisplayOrder = -1000
-		else
-			gui.Size = UDim2.fromOffset(1, 1)
-			gui.BackgroundTransparency = 1
-		end
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = -1000
 		gui.Archivable = false
 		local box = Instance.new("TextBox")
 		box.Name = "Sink"
@@ -1506,11 +1506,13 @@ local function returnFocus(keep)
 				box.Text = ""
 			end
 		end)
-		box.InputEnded:Connect(function(input)
-			if alive() and input.UserInputType == Enum.UserInputType.Keyboard and held[input.KeyCode] then
-				emit("InputEnded", input, false, widget)
-			end
-		end)
+		for _, name in { "InputBegan", "InputChanged", "InputEnded" } do
+			box[name]:Connect(function(input)
+				if alive() and input.UserInputType == Enum.UserInputType.Keyboard then
+					emit(name, input, false)
+				end
+			end)
+		end
 		box.Parent = gui
 		gui.Parent = host
 		focusSink = box
@@ -1582,12 +1584,12 @@ armClipboard = function(held)
 		return
 	end
 
-	const state = require("State")
+	local state = require("State")
 	if state.PresentationHidden or state.CameraPreview and state.CameraPreview.isFull() then
 		return
 	end
 
-	const surface = Input.pointerOverUI()
+	local surface = Input.pointerOverUI()
 	if surface == widget then
 		if not surface or not focused then
 			return
@@ -1684,11 +1686,14 @@ function Input.attach(target)
 
 			emit("InputEnded", input, true, widget)
 		end
+
+		emit("WindowFocusReleased")
 	end
 
 	connect(widget.WindowFocused, function()
 		focused = true
 		viewportFocused = true
+		Input.releaseClipboard()
 	end)
 	connect(widget.WindowFocusReleased, release)
 	connect(widget:GetPropertyChangedSignal("Enabled"), function()
@@ -1702,7 +1707,7 @@ function Input.attach(target)
 			return
 		end
 
-		const kind = input.UserInputType
+		local kind = input.UserInputType
 		if
 			name ~= "InputEnded"
 			and (
@@ -1713,7 +1718,7 @@ function Input.attach(target)
 				or kind == Enum.UserInputType.MouseWheel
 			)
 		then
-			const point, size = widget:GetRelativeMousePosition(), widget.AbsoluteSize
+			local point, size = widget:GetRelativeMousePosition(), widget.AbsoluteSize
 			over = point.X >= 0 and point.Y >= 0 and point.X < size.X and point.Y < size.Y
 		end
 
@@ -1751,10 +1756,6 @@ function Input.attach(target)
 		end
 
 		local sink = surface or object:IsA("GuiButton") or object.Active
-		if not sink and not object:IsA("TextBox") then
-			return
-		end
-
 		if #connections > pruneAt then
 			local live = {}
 			for _, connection in connections do
@@ -1780,12 +1781,12 @@ function Input.attach(target)
 		end
 
 		watched[object] = owned
-		if sink then
-			for _, name in { "InputBegan", "InputChanged", "InputEnded" } do
-				own(object[name], function(input)
+		for _, name in { "InputBegan", "InputChanged", "InputEnded" } do
+			own(object[name], function(input)
+				if sink or input.UserInputType == Enum.UserInputType.Keyboard then
 					forward(name, input)
-				end)
-			end
+				end
+			end)
 		end
 
 		if object:IsA("TextBox") then

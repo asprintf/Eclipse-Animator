@@ -241,7 +241,7 @@ local function process(timeline, first, last, inclusive)
 	end)
 	Playback.didFire = #due > 0 or Playback.didFire
 	for _, entry in due do
-		const event = entry.event
+		local event = entry.event
 		if type(event.CodeBegin) == "string" and event.CodeBegin:match("%S") or type(event.CodeEnd) == "string" and event.CodeEnd:match("%S") then
 			require("Notification").showOnce("LUA PREVIEW UNAVAILABLE", "Custom Lua event previews are temporarily unavailable. Your code is still saved and included in module exports.", 7, "EclipseLuaPreviewUnavailable")
 		end

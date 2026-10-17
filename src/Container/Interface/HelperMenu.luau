@@ -14,7 +14,7 @@ local State = require("State")
 local Avatar = require("Avatar")
 local Catalog = require("Catalog")
 local RigPose = require("RigPose")
-const MasterControl = require("MasterControl")
+local MasterControl = require("MasterControl")
 local Layout = require("Layout")
 local Appearance = require("Appearance")
 local BoneMotor = require("BoneMotor")
@@ -204,7 +204,7 @@ local function placeModel(model, waypointName)
 		pos = camPos + cam.CFrame.LookVector * 14
 	end
 
-	const rigRoot = MasterControl.root(model)
+	local rigRoot = MasterControl.root(model)
 	if rigRoot and (not model.PrimaryPart or rigRoot.Name == "HumanoidRootPart") then
 		model.PrimaryPart = rigRoot
 	end

@@ -529,7 +529,7 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			end
 		end)
 	)
-	const host = refs.Plugin or require("ProjectData").getPlugin()
+	local host = refs.Plugin or require("ProjectData").getPlugin()
 	if host and host.Unloading then
 		table.insert(
 			lifetime,

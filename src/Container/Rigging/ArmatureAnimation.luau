@@ -399,7 +399,7 @@ function Animation.hasKeys(rig, state)
 	return false
 end
 
-const retainedControls = setmetatable({}, { __mode = "k" })
+local retainedControls = setmetatable({}, { __mode = "k" })
 
 function Animation.write(sequence, rig, state)
 	local arm = armature(rig)
@@ -408,7 +408,7 @@ function Animation.write(sequence, rig, state)
 	end
 
 	local controls = {}
-	const written = {}
+	local written = {}
 	for _, motor in Runtime.collectMotors(rig) do
 		checkpoint()
 		written[motor.Part1:GetAttribute("EclipseArmatureBoneId")] = true
@@ -491,7 +491,7 @@ function Animation.read(sequence, rig, timeline, sanitizeName, budget)
 		motors[motor.Part1:GetAttribute("EclipseArmatureBoneId")] = motor
 	end
 
-	const retained = {}
+	local retained = {}
 	retainedControls[rig] = retained
 
 	local previous = state.CurrentTime

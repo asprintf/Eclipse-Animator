@@ -4,12 +4,12 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local Auto = {}
-const MAX_JOINTS = 12
-const SIDES = { "left", "right" }
+local MAX_JOINTS = 12
+local SIDES = { "left", "right" }
 Auto.MAX_JOINTS = MAX_JOINTS
 
 local function limbName(motor)
-	const name = (motor.Part1.Name:lower():gsub("[^%a]", ""))
+	local name = (motor.Part1.Name:lower():gsub("[^%a]", ""))
 	for _, side in SIDES do
 		if #name > #side and name:sub(1, #side) == side then
 			return side, name:sub(#side + 1)
@@ -17,7 +17,7 @@ local function limbName(motor)
 	end
 
 	for _, side in SIDES do
-		const first, last = name:find(side, 1, true)
+		local first, last = name:find(side, 1, true)
 		if first and #name > #side then
 			return side, name:sub(1, first - 1) .. name:sub(last + 1)
 		end
@@ -66,7 +66,7 @@ function Auto.limbEndpoint(selected, motors)
 end
 
 function Auto.jointCount(owner)
-	const joints = owner:GetAttribute("EclipseAutoIKJoints")
+	local joints = owner:GetAttribute("EclipseAutoIKJoints")
 	if type(joints) == "number" and joints >= 2 and joints <= MAX_JOINTS then
 		return math.floor(joints)
 	end
@@ -75,7 +75,7 @@ function Auto.jointCount(owner)
 end
 
 function Auto.attributeNames()
-	const names = { "EclipseAutoIK", "EclipseAutoIKJoints" }
+	local names = { "EclipseAutoIK", "EclipseAutoIKJoints" }
 	for i = 1, MAX_JOINTS do
 		table.insert(names, "EclipseAutoIKRest" .. i)
 	end
@@ -85,7 +85,7 @@ end
 
 function Auto.rest(owner)
 	local result = {}
-	const count = Auto.jointCount(owner)
+	local count = Auto.jointCount(owner)
 	for i = 1, count do
 		local cf = owner:GetAttribute("EclipseAutoIKRest" .. i)
 		if typeof(cf) ~= "CFrame" then
@@ -106,7 +106,7 @@ function Auto.restoreRest(owner, values)
 	end
 
 	for i = 1, count do
-		const cf = values[i]
+		local cf = values[i]
 		assert(typeof(cf) == "CFrame", "Invalid custom IK calibration")
 		for _, v in { cf:GetComponents() } do
 			assert(v == v and math.abs(v) < 1e9, "Invalid custom IK calibration")
@@ -153,12 +153,12 @@ local function parentOf(motor)
 	return typeof(motor) == "table" and motor.RealPart0 or motor.Part0
 end
 
-const branches = setmetatable({}, { __mode = "k" })
+local branches = setmetatable({}, { __mode = "k" })
 
 local function isBranch(part, motors, parents)
 	local limbs = branches[parents]
 	if not limbs then
-		const hasChild = {}
+		local hasChild = {}
 		for _, motor in motors do
 			if Auto.isJoint(motor) and parentOf(motor) then
 				hasChild[parentOf(motor)] = true
@@ -167,7 +167,7 @@ local function isBranch(part, motors, parents)
 
 		limbs = {}
 		for _, motor in motors do
-			const parent = Auto.isJoint(motor) and hasChild[motor.Part1] and parentOf(motor)
+			local parent = Auto.isJoint(motor) and hasChild[motor.Part1] and parentOf(motor)
 			if parent then
 				limbs[parent] = (limbs[parent] or 0) + 1
 			end
@@ -182,7 +182,7 @@ end
 function Auto.depth(endpoint, parents)
 	local count, current, seen = 1, endpoint, { [endpoint] = true }
 	while count < MAX_JOINTS do
-		const parent = parents[parentOf(current)]
+		local parent = parents[parentOf(current)]
 		if not parent or seen[parent] then
 			break
 		end
@@ -202,8 +202,8 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 
 	parents = parents or Auto.index(motors)
 
-	const registered = endpoint:GetAttribute("EclipseAutoIK") == true
-	const joints = endpoint:GetAttribute("EclipseAutoIKJoints")
+	local registered = endpoint:GetAttribute("EclipseAutoIK") == true
+	local joints = endpoint:GetAttribute("EclipseAutoIKJoints")
 	local wanted = count
 	if wanted == nil and registered and type(joints) == "number" and joints > 3 then
 		wanted = joints
@@ -215,7 +215,7 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 		lower, upper = nil, nil
 	end
 
-	const three = upper and upper ~= lower and upper ~= endpoint
+	local three = upper and upper ~= lower and upper ~= endpoint
 	local members
 	if type(wanted) == "number" then
 		wanted = math.floor(wanted)
@@ -225,7 +225,7 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 
 		members = { endpoint }
 		for _ = 2, wanted do
-			const parent = parents[parentOf(members[1])]
+			local parent = parents[parentOf(members[1])]
 			if not parent or table.find(members, parent) then
 				return nil, "The selected end joint needs " .. (wanted - 1) .. " connected parent joints"
 			end
@@ -259,8 +259,8 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 	end
 
 	for i = 2, #members do
-		const a = members[i - 1].Part0.CFrame * members[i - 1].C0
-		const b = members[i].Part0.CFrame * members[i].C0
+		local a = members[i - 1].Part0.CFrame * members[i - 1].C0
+		local b = members[i].Part0.CFrame * members[i].C0
 		if (b.Position - a.Position).Magnitude < 0.0001 then
 			return nil, "The chain has a zero-length segment"
 		end
@@ -319,7 +319,7 @@ function Auto.setup(selectedMotor, selectedRig, count)
 	end
 
 	local previous = motor:GetAttribute("EclipseAutoIK")
-	const previousJoints = motor:GetAttribute("EclipseAutoIKJoints")
+	local previousJoints = motor:GetAttribute("EclipseAutoIKJoints")
 	local Controls = require("R6Controls")
 	local created = {}
 	local previousRest, setupRest = {}, {}
@@ -406,7 +406,7 @@ function Auto.candidates(rig, motors, entry, counts)
 				or Auto.limbEndpoint(motor, motors) == motor
 			)
 		then
-			const wanted = counts and counts[motor]
+			local wanted = counts and counts[motor]
 			chain = wanted and Auto.chain(rig, motor, motors, parents, wanted)
 				or Auto.chain(rig, motor, motors, parents)
 		end
@@ -559,7 +559,7 @@ function Auto.open()
 		CanvasSize = UDim2.new(),
 	})
 	local selected, candidates, rows = nil, {}, {}
-	const counts = setmetatable({}, { __mode = "k" })
+	local counts = setmetatable({}, { __mode = "k" })
 	local createButton, createLabel
 	local fewerButton, moreButton, jointsLabel
 	local refresh, draw, choose
@@ -606,8 +606,8 @@ function Auto.open()
 			and not require("BlenderEdit").blocked()
 		createButton.Active = ready
 		createButton:SetAttribute("Ready", ready)
-		const editable = item ~= nil and not item.configured and ready
-		const joints = item and #item.chain or 0
+		local editable = item ~= nil and not item.configured and ready
+		local joints = item and #item.chain or 0
 		jointsLabel.Text = item and (joints .. " JOINTS") or "JOINTS"
 		fewerButton.Active = editable and joints > 2
 		moreButton.Active = editable and joints < (item.limit or joints)
@@ -867,13 +867,13 @@ function Auto.open()
 			return
 		end
 
-		const wanted = #item.chain + delta
+		local wanted = #item.chain + delta
 		if wanted < 2 or wanted > (item.limit or #item.chain) then
 			return
 		end
 
-		const entry = IK.getRig(rig)
-		const chain, message = Auto.chain(rig, selected, entry.motors, nil, wanted)
+		local entry = IK.getRig(rig)
+		local chain, message = Auto.chain(rig, selected, entry.motors, nil, wanted)
 		if not chain then
 			Notice.show("AUTO IK", message or "This chain can't use that many joints.", 3)
 			return

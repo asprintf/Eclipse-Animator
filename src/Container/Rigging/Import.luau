@@ -294,8 +294,8 @@ end
 
 function Import.convertR15Sequence(sequence, sourceRig, targetRig, defaults, rootMotion)
     assert(Import.isR15(sourceRig), "Choose an R15 rig.")
-    const R15Retarget = require("R15Retarget")
-    const joints = R15Retarget.sourceJoints(require("Parenting").collectMotors(sourceRig), defaults)
+    local R15Retarget = require("R15Retarget")
+    local joints = R15Retarget.sourceJoints(require("Parenting").collectMotors(sourceRig), defaults)
     return R15Retarget.convert(sequence, joints, targetRig, {
         rootPart = sourceRig:FindFirstChild("HumanoidRootPart"),
         rootMotion = rootMotion,
@@ -304,28 +304,28 @@ function Import.convertR15Sequence(sequence, sourceRig, targetRig, defaults, roo
 end
 
 local function rigMotion(rig, timeline)
-    const Properties = require("Properties")
+    local Properties = require("Properties")
     if not rig:IsA("Model") or Properties.inheritedTransform(rig) then return nil end
-    const raw = timeline:GetState()
+    local raw = timeline:GetState()
     local track
     for _, motor in Properties.list(rig, false, true) do
         if motor.PropertyId == "CFrame" and not motor:GetAttribute("EclipseDisabled") and next(raw.Keyframes[motor] or {}) then track = motor end
     end
     if not track then return nil end
-    const Target = require("Target")
+    local Target = require("Target")
     local function pivotAt(time)
-        const bucket = raw.Keyframes[track]
-        const value = Target.hasChild(bucket) and Target.childWorld(time, bucket, function(key)
+        local bucket = raw.Keyframes[track]
+        local value = Target.hasChild(bucket) and Target.childWorld(time, bucket, function(key)
             return Properties.decode(track, key.C0, key.PropertyValue)
         end) or Properties.evaluate(track, bucket, time)
         return typeof(value) == "CFrame" and value or nil
     end
-    const root = rig:FindFirstChild("HumanoidRootPart")
-    const offset = root and rig:GetPivot():ToObjectSpace(root.CFrame) or CFrame.identity
-    const start = pivotAt(timeline:GetPoseTime(0))
+    local root = rig:FindFirstChild("HumanoidRootPart")
+    local offset = root and rig:GetPivot():ToObjectSpace(root.CFrame) or CFrame.identity
+    local start = pivotAt(timeline:GetPoseTime(0))
     if not start then return nil end
     return function(time)
-        const value = pivotAt(timeline:GetPoseTime(time))
+        local value = pivotAt(timeline:GetPoseTime(time))
         return value and offset:Inverse() * start:ToObjectSpace(value) * offset or CFrame.identity
     end, start * offset
 end
@@ -357,12 +357,12 @@ function Import.convertR15(rig)
             elseif object:IsA("BasePart") then object.Anchored = true end
         end
         baked = require("Export").bakeAnimation(rig, false)
-        const moved, motion, start = pcall(rigMotion, rig, timeline)
+        local moved, motion, start = pcall(rigMotion, rig, timeline)
         local placement
         converted, placement = Import.convertR15Sequence(baked, rig, copy, timeline:GetState().DefaultPose, moved and motion or nil)
-        const sourceRoot, targetRoot = rig:FindFirstChild("HumanoidRootPart"), copy:FindFirstChild("HumanoidRootPart")
+        local sourceRoot, targetRoot = rig:FindFirstChild("HumanoidRootPart"), copy:FindFirstChild("HumanoidRootPart")
         if sourceRoot and targetRoot then
-            const base = (moved and start or sourceRoot.CFrame) * CFrame.new(5, placement.ground15 - placement.ground6, 0)
+            local base = (moved and start or sourceRoot.CFrame) * CFrame.new(5, placement.ground15 - placement.ground6, 0)
             copy:PivotTo(base * targetRoot.CFrame:ToObjectSpace(copy:GetPivot()))
         else
             copy:PivotTo(rig:GetPivot() * CFrame.new(5, 0, 0))

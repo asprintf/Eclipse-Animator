@@ -3,7 +3,7 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 local R6Controls = {}
-const CONTROL_NAMES = {
+local CONTROL_NAMES = {
 	root = "IK",
 	spine = "Spine",
 	upper = "UpperTorso",
@@ -11,7 +11,7 @@ const CONTROL_NAMES = {
 	pole = "IKPole",
 	roll = "FootRoll",
 }
-const BASE_NAMES = {}
+local BASE_NAMES = {}
 for _, base in CONTROL_NAMES do
 	BASE_NAMES[base] = true
 end
@@ -404,7 +404,7 @@ function R6Controls.baseName(parentName, name)
 		return name
 	end
 
-	const prefix = tostring(parentName) .. "_"
+	local prefix = tostring(parentName) .. "_"
 	if #name > #prefix and name:sub(1, #prefix) == prefix and BASE_NAMES[name:sub(#prefix + 1)] then
 		return name:sub(#prefix + 1)
 	end
@@ -417,19 +417,19 @@ function R6Controls.findNamed(parent, name, index)
 		return nil
 	end
 
-	const base = R6Controls.baseName(parent.Name, name)
+	local base = R6Controls.baseName(parent.Name, name)
 	if not base then
 		return nil
 	end
 
-	const wanted = type(index) == "number" and index >= 1 and index or 1
+	local wanted = type(index) == "number" and index >= 1 and index or 1
 	local count = 0
 	for _, child in parent:GetChildren() do
 		if not child:IsA("Bone") then
 			continue
 		end
 
-		const kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
+		local kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
 		if (kind and (CONTROL_NAMES[kind] or kind) or R6Controls.baseName(parent.Name, child.Name)) == base then
 			count += 1
 			if count == wanted then
@@ -442,9 +442,9 @@ function R6Controls.findNamed(parent, name, index)
 end
 
 local function applyName(owner, bone, kind)
-	const name = R6Controls.controlName(owner, kind)
+	local name = R6Controls.controlName(owner, kind)
 	if bone.Name ~= name then
-		const taken = owner.Part1:FindFirstChild(name)
+		local taken = owner.Part1:FindFirstChild(name)
 		if not taken or taken == bone then
 			bone.Name = name
 		end

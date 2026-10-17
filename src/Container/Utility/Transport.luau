@@ -1457,7 +1457,7 @@ end
 local function finishPole(saved, cancel)
 	local control = saved.poleControl
 	local before = saved.poleDisplayOffset
-	const attribute = saved.poleAttribute
+	local attribute = saved.poleAttribute
 	local after = control:GetAttribute(attribute)
 
 	local function apply(value)

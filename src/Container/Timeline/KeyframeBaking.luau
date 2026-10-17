@@ -1152,6 +1152,14 @@ return function(Timeline)
 
 		local propertyFiltered = {}
 		for _, motor in descendants do
+			if BoneMotor.isFacial(motor)
+				and not next(KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]) or {})
+				and not LimbIK.isDriven(motor, time)
+				and not require("Mods").entries(motor)
+			then
+				continue
+			end
+
 			local name = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Name
 			local owner = (name == "FovPart" or name == "CamPart") and CameraRig and CameraRig.owner(motor)
 			local id = owner

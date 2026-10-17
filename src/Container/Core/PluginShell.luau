@@ -16,7 +16,7 @@ local attached = false
 local attachedSource, mainGui, helpersGui
 local attachedPlugin
 local ownedToolbar
-const ownedButtons = {}
+local ownedButtons = {}
 local ownedConnections = {}
 local function connect(signal, callback)
 	local connection = signal:Connect(callback)
@@ -80,7 +80,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental" or "Animator"
-	local build = "v1.0961-10-17-2026"
+	local build = "v1.0962-10-17-2026"
 	attachedSource, mainGui, helpersGui = eclipseScript, EclipseUI, MiscUI
 	for _, gui in { EclipseUI, MiscUI } do
 		gui:SetAttribute("EclipseInstance", token)

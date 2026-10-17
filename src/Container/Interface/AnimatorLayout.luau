@@ -195,12 +195,12 @@ function AnimatorLayout.attach(UI)
 end
 
 function AnimatorLayout.keepVisible(UI)
-	const State = require("State")
-	const WindowFX = require("WindowFX")
+	local State = require("State")
+	local WindowFX = require("WindowFX")
 	local elapsed, strikes = 0, 0
 
 	local function blank()
-		const gui = UI.EclipseGUI
+		local gui = UI.EclipseGUI
 		return gui.Parent ~= nil
 			and gui.Enabled
 			and not State.LoadingProject
@@ -211,7 +211,7 @@ function AnimatorLayout.keepVisible(UI)
 	end
 
 	local function restore()
-		const frame = UI.PluginActiveBool.Value == true and UI.AnimatorFrame or UI.PrimaryFrame
+		local frame = UI.PluginActiveBool.Value == true and UI.AnimatorFrame or UI.PrimaryFrame
 		WindowFX.clear(UI.PrimaryFrame)
 		WindowFX.clear(UI.AnimatorFrame)
 		frame.Visible = true
@@ -224,7 +224,7 @@ function AnimatorLayout.keepVisible(UI)
 	end
 
 	local function check()
-		const gui = UI.EclipseGUI
+		local gui = UI.EclipseGUI
 		if
 			gui:GetAttribute("EclipseConfirmationOpen") == true
 			and not gui:FindFirstChild("EclipseConfirmation", true)
@@ -248,14 +248,14 @@ function AnimatorLayout.keepVisible(UI)
 		end
 	end
 
-	const connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+	local connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
 		elapsed += dt
 		if elapsed < 0.5 then
 			return
 		end
 
 		elapsed = 0
-		const ok, issue = pcall(check)
+		local ok, issue = pcall(check)
 		if not ok then
 			warn("[Eclipse] Window recovery: " .. tostring(issue))
 		end

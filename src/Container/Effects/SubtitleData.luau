@@ -442,7 +442,7 @@ function Data.script(value)
 
 	local strong, digit, rtl = nil, false, false
 	for _, code in utf8.codes(value) do
-		const kind = classify(code)
+		local kind = classify(code)
 		rtl = rtl or kind == "R"
 		digit = digit or kind == "N"
 		if not strong and (kind == "R" or kind == "L") then
@@ -454,8 +454,8 @@ function Data.script(value)
 end
 
 function Data.levels(classes, rtl)
-	const base = rtl and "R" or "L"
-	const types = {}
+	local base = rtl and "R" or "L"
+	local types = {}
 	local strong = base
 	for i, class in classes do
 		if i > 1 then
@@ -471,7 +471,7 @@ function Data.levels(classes, rtl)
 		table.insert(types, class)
 	end
 
-	const count = #types
+	local count = #types
 	local i = 1
 	while i <= count do
 		if types[i] == "O" then
@@ -480,9 +480,9 @@ function Data.levels(classes, rtl)
 				j += 1
 			end
 
-			const left = (i > 1 and types[i - 1] or base) == "L" and "L" or "R"
-			const right = (j < count and types[j + 1] or base) == "L" and "L" or "R"
-			const kind = left == right and left or base
+			local left = (i > 1 and types[i - 1] or base) == "L" and "L" or "R"
+			local right = (j < count and types[j + 1] or base) == "L" and "L" or "R"
+			local kind = left == right and left or base
 			for k = i, j do
 				types[k] = kind
 			end
@@ -493,7 +493,7 @@ function Data.levels(classes, rtl)
 		end
 	end
 
-	const levels = table.create(count)
+	local levels = table.create(count)
 	for k, kind in types do
 		levels[k] = kind == "D" and 2 or kind == "R" and 1 or rtl and 2 or 0
 	end
@@ -502,14 +502,14 @@ function Data.levels(classes, rtl)
 end
 
 function Data.reorder(levels, first, last)
-	const order = {}
+	local order = {}
 	local high = 0
 	for k = first * 2 - 1, last * 2 - 1 do
 		table.insert(order, k)
 		high = math.max(high, levels[k] or 0)
 	end
 
-	const count = #order
+	local count = #order
 	for level = high, 1, -1 do
 		local k = 1
 		while k <= count do
@@ -530,7 +530,7 @@ function Data.reorder(levels, first, last)
 		end
 	end
 
-	const words = {}
+	local words = {}
 	for _, k in order do
 		if k % 2 == 1 then
 			table.insert(words, (k + 1) // 2)

@@ -468,14 +468,14 @@ function Recovery.cleanup()
 	end
 end
 
-const STAMP_TOKEN = "EclipseAnimatorStampToken"
-const REST_C0 = "EclipseAnimatorDefaultC0"
-const REST_SIZE = "EclipseAnimatorDefaultSize"
-const HOME_C1 = "EclipseAnimatorDefaultC1"
-const LOADED_C1 = "EclipseAnimatorLoadedC1"
+local STAMP_TOKEN = "EclipseAnimatorStampToken"
+local REST_C0 = "EclipseAnimatorDefaultC0"
+local REST_SIZE = "EclipseAnimatorDefaultSize"
+local HOME_C1 = "EclipseAnimatorDefaultC1"
+local LOADED_C1 = "EclipseAnimatorLoadedC1"
 
 local function inUse(model)
-	const State = require("State")
+	local State = require("State")
 	for _, rig in State.getAllRigs and State.getAllRigs() or {} do
 		if rig == model or rig:IsDescendantOf(model) or model:IsDescendantOf(rig) then
 			return true
@@ -490,11 +490,11 @@ function Recovery.applyRest(scope, state)
 		return nil
 	end
 
-	const owner = scope:IsA("Model") and scope or scope:FindFirstAncestorOfClass("Model") or scope
-	const token = owner:GetAttribute(STAMP_TOKEN)
-	const objects = require("RigTraversal").descendants(scope)
+	local owner = scope:IsA("Model") and scope or scope:FindFirstAncestorOfClass("Model") or scope
+	local token = owner:GetAttribute(STAMP_TOKEN)
+	local objects = require("RigTraversal").descendants(scope)
 	table.insert(objects, 1, scope)
-	const changes = {}
+	local changes = {}
 	for _, object in objects do
 		if
 			object:GetAttribute("EclipseArmatureSkinningHelper")
@@ -504,12 +504,12 @@ function Recovery.applyRest(scope, state)
 		end
 
 		if object:IsA("Motor6D") and not (state and state.DefaultPose[object]) then
-			const rest = object:GetAttribute(REST_C0)
+			local rest = object:GetAttribute(REST_C0)
 			if typeof(rest) == "CFrame" and not object.C0:FuzzyEq(rest, 1e-6) then
 				table.insert(changes, { object, "C0", rest })
 			end
 
-			const home, loaded = object:GetAttribute(HOME_C1), object:GetAttribute(LOADED_C1)
+			local home, loaded = object:GetAttribute(HOME_C1), object:GetAttribute(LOADED_C1)
 			if
 				typeof(home) == "CFrame"
 				and (typeof(loaded) ~= "CFrame" or object.C1:FuzzyEq(loaded, 1e-5))
@@ -518,7 +518,7 @@ function Recovery.applyRest(scope, state)
 				table.insert(changes, { object, "C1", home })
 			end
 		elseif object:IsA("BasePart") and not (state and state.DefaultSize[object]) then
-			const size = object:GetAttribute(REST_SIZE)
+			local size = object:GetAttribute(REST_SIZE)
 			if typeof(size) == "Vector3" and (object.Size - size).Magnitude > 1e-6 then
 				table.insert(changes, { object, "Size", size })
 			end
@@ -529,7 +529,7 @@ function Recovery.applyRest(scope, state)
 		return nil
 	end
 
-	const snapshot = { values = {}, parts = {}, frames = {} }
+	local snapshot = { values = {}, parts = {}, frames = {} }
 	for _, object in require("RigTraversal").descendants(owner) do
 		if object:IsA("BasePart") then
 			table.insert(snapshot.parts, object)
@@ -555,13 +555,13 @@ function Recovery.restoreSnapshot(snapshot)
 	end
 
 	for index = #snapshot.values, 1, -1 do
-		const entry = snapshot.values[index]
+		local entry = snapshot.values[index]
 		if entry[1].Parent then
 			entry[1][entry[2]] = entry[3]
 		end
 	end
 
-	const parts, frames = {}, {}
+	local parts, frames = {}, {}
 	for index, part in snapshot.parts do
 		if part.Parent then
 			table.insert(parts, part)
@@ -1993,7 +1993,7 @@ function Recovery.initAutosave(refs)
 		status = "Automatic recovery saves in this place after editing settles.",
 	}
 	autosave = session
-	const opened, journal = xpcall(function()
+	local opened, journal = xpcall(function()
 		return Recovery.newPlaceRecoveryJournal(require("root").get("EclipseRecovery", true), {
 			get = function(key)
 				return refs.Plugin:GetSetting(key)
@@ -2041,8 +2041,8 @@ function Recovery.initAutosave(refs)
 	label.Text = "RECOVERY"
 	button.Parent = refs.HomeMenu
 	button.Activated:Connect(Recovery.openAutosaves)
-	const styled, issue = pcall(function()
-		const style = require("Style").bind(button, label)
+	local styled, issue = pcall(function()
+		local style = require("Style").bind(button, label)
 		button.MouseEnter:Connect(style.hover)
 		button.MouseLeave:Connect(style.idle)
 		button.MouseButton1Down:Connect(style.open)

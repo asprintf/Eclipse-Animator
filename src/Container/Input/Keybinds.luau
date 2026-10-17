@@ -70,7 +70,7 @@ local cameraActions = {
 	CycleCameraGrid = true,
 	RotateCameraGrid = true,
 }
-const gridActions = {
+local gridActions = {
 	ToggleCameraGrid = true,
 	CycleCameraGrid = true,
 	RotateCameraGrid = true,
@@ -210,6 +210,7 @@ local function dispatch(
 					input
 				))
 				or Shortcuts.matches("StudioSelection", input)
+				or (Shortcuts.matches("TogglePlayback", input) and UserInputService.inWidget())
 				or (Shortcuts.matches("ToggleAxisSpace", input) and UserInputService.inWidget())
 				or Shortcuts.matches("StepSingleFrameLeft", input)
 				or Shortcuts.matches("StepSingleFrameRight", input)

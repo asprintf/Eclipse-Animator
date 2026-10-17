@@ -19,8 +19,8 @@ module.AutoGetMotor6D = AutoGetMotor6D
 module.KeyFrameSequanceToTable = ConvertToTable
 
 local IDENTITY = CFrame.new()
-const PREVIEW_INTERVAL = 1 / 60
-const easingScratch = {}
+local PREVIEW_INTERVAL = 1 / 60
+local easingScratch = {}
 
 local function lerpAlpha(timePos, t0, t1, easingStyle, easingDir)
 	if t1 <= t0 then
@@ -295,10 +295,10 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 				return nil
 			end
 
-			const Storage = require("KeyframeStorage")
-			const stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
-			const live = typeof(stamped) == "CFrame" and stamped or motor.C0
-			const rebase = Storage.restRebase(rig, sequence, saved, motor, live)
+			local Storage = require("KeyframeStorage")
+			local stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
+			local live = typeof(stamped) == "CFrame" and stamped or motor.C0
+			local rebase = Storage.restRebase(rig, sequence, saved, motor, live)
 			local bucket = {}
 			for _, record in saved.keys do
 				local frame = record.frame
@@ -771,7 +771,7 @@ function module.previewGroup()
 			return
 		end
 
-		const nextTime = self.time + self.pending
+		local nextTime = self.time + self.pending
 		self.pending = 0
 		local wrapped = nextTime >= self.length
 		self.time = wrapped and nextTime % self.length or nextTime

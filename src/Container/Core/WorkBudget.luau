@@ -5,14 +5,14 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local State = require("State")
 local WorkBudget = {}
-const runs = {}
-const steps = setmetatable({}, { __mode = "k" })
+local runs = {}
+local steps = setmetatable({}, { __mode = "k" })
 local watcher
 
-const GRACE = 0.08
-const SLICE = 1 / 30
-const STALL = 5
-const WATCH = 0.25
+local GRACE = 0.08
+local SLICE = 1 / 30
+local STALL = 5
+local WATCH = 0.25
 
 local function dead(thread)
 	return type(thread) == "thread" and coroutine.status(thread) == "dead"
@@ -57,14 +57,14 @@ function WorkBudget.settle()
 		end
 	end
 
-	const step = State.ProjectWorkStep
-	const owner = step and steps[step]
+	local step = State.ProjectWorkStep
+	local owner = step and steps[step]
 	if owner and (owner.finished or dead(owner.thread)) then
 		State.ProjectWorkStep = nil
 	end
 
 	if State.LoadingProject and dead(State.ProjectLoadThread) then
-		const live = State.ProjectWorkStep and steps[State.ProjectWorkStep]
+		local live = State.ProjectWorkStep and steps[State.ProjectWorkStep]
 		if not live then
 			State.ProjectWorkStep = nil
 		end
@@ -79,8 +79,8 @@ end
 
 function WorkBudget.busy()
 	WorkBudget.settle()
-	const current = coroutine.running()
-	const now = os.clock()
+	local current = coroutine.running()
+	local now = os.clock()
 	for thread, run in runs do
 		if thread ~= current and now - run.progressed < STALL then
 			return true
@@ -91,7 +91,7 @@ function WorkBudget.busy()
 end
 
 function WorkBudget.wait(timeout, stop)
-	const deadline = os.clock() + timeout
+	local deadline = os.clock() + timeout
 	while
 		coroutine.isyieldable()
 		and os.clock() < deadline
@@ -110,8 +110,8 @@ function WorkBudget.run(callback, ...)
 	end
 
 	WorkBudget.settle()
-	const thread = coroutine.running()
-	const existing = runs[thread]
+	local thread = coroutine.running()
+	local existing = runs[thread]
 	if existing then
 		if not State.ProjectWorkStep then
 			State.ProjectWorkStep = existing.step
@@ -124,7 +124,7 @@ function WorkBudget.run(callback, ...)
 		return callback(...)
 	end
 
-	const run = { thread = thread, started = os.clock(), holding = false }
+	local run = { thread = thread, started = os.clock(), holding = false }
 	run.progressed = run.started
 	local slice = run.started
 	local function step()
@@ -132,13 +132,13 @@ function WorkBudget.run(callback, ...)
 			return
 		end
 
-		const now = os.clock()
+		local now = os.clock()
 		run.progressed = now
 		if now - run.started < GRACE or now - slice < SLICE or not coroutine.isyieldable() then
 			return
 		end
 
-		const claim = not State.LoadingProject
+		local claim = not State.LoadingProject
 		if claim then
 			run.loading, run.owner = State.LoadingProject, State.ProjectLoadThread
 			State.LoadingProject, State.ProjectLoadThread = true, thread
@@ -162,7 +162,7 @@ function WorkBudget.run(callback, ...)
 	runs[thread] = run
 	State.ProjectWorkStep = step
 	watch()
-	const result = table.pack(pcall(callback, ...))
+	local result = table.pack(pcall(callback, ...))
 	release(run)
 	if not result[1] then
 		error(result[2], 0)

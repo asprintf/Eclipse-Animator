@@ -639,8 +639,13 @@ function Shortcuts.subscribe(callback, id)
 	end
 end
 
-function Shortcuts.aliasKey(id, key)
+function Shortcuts.aliasKey(id, key, pressed)
 	if id == "DeleteKeys" and key == "X" then
+		if pressed == "Backspace" then
+			local candidate = { Key = pressed, Modifiers = values[id].Modifiers }
+			return #Shortcuts.conflicts(id, candidate) == 0 and pressed or nil
+		end
+
 		return "Delete"
 	end
 
@@ -666,7 +671,7 @@ end
 
 local function groupHeld(keys, heldKeys)
 	for _, name in keys do
-		const key = Enum.KeyCode[name]
+		local key = Enum.KeyCode[name]
 		if Input:IsKeyDown(key) or heldKeys and heldKeys[key] then
 			return true
 		end
@@ -694,7 +699,7 @@ function Shortcuts.matches(id, input, heldKeys)
 		or input.UserInputType ~= Enum.UserInputType.Keyboard
 		or (
 			input.KeyCode.Name ~= value.Key
-			and input.KeyCode.Name ~= Shortcuts.aliasKey(id, value.Key)
+			and input.KeyCode.Name ~= Shortcuts.aliasKey(id, value.Key, input.KeyCode.Name)
 		)
 	then
 		return false
@@ -719,8 +724,8 @@ function Shortcuts.matches(id, input, heldKeys)
 		end
 	end
 
-	const wantsCtrl = table.find(value.Modifiers, "Ctrl") ~= nil
-	const wantsMeta = table.find(value.Modifiers, "Meta") ~= nil
+	local wantsCtrl = table.find(value.Modifiers, "Ctrl") ~= nil
+	local wantsMeta = table.find(value.Modifiers, "Meta") ~= nil
 	if wantsCtrl and not wantsMeta and meta then
 		ctrl, meta = true, false
 	end

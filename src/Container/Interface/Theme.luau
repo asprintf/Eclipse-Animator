@@ -1011,16 +1011,16 @@ local restingCache
 
 function Theme.restingTransparency(key)
 	if not restingCache then
-		const tallies = {}
+		local tallies = {}
 		for _, root in allRoots() do
 			for _, inst in root:GetDescendants() do
-				const tagged = inst:IsA("GuiObject") and inst:GetAttribute("ThemeBg")
+				local tagged = inst:IsA("GuiObject") and inst:GetAttribute("ThemeBg")
 				if tagged then
-					const original = getOriginal(inst, "BackgroundTransparency")
-					const value = math.round(
+					local original = getOriginal(inst, "BackgroundTransparency")
+					local value = math.round(
 						(typeof(original) == "number" and original or inst.BackgroundTransparency) * 100
 					) / 100
-					const counts = tallies[tagged] or {}
+					local counts = tallies[tagged] or {}
 					tallies[tagged] = counts
 					counts[value] = (counts[value] or 0) + 1
 				end
@@ -1562,7 +1562,7 @@ function Theme.init(refs)
 	local pendingRevision = presetRevision
 
 	local function restore(value)
-		const ok, issue = pcall(Theme.load, value, nil, nil, true)
+		local ok, issue = pcall(Theme.load, value, nil, nil, true)
 		if ok then
 			return
 		end

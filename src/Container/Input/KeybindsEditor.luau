@@ -308,8 +308,8 @@ function Editor.open()
 		end
 
 		if not ok and conflicts and conflicts[1] then
-			const key = Shortcuts.describe(value)
-			const owner = Shortcuts.label(conflicts[1])
+			local key = Shortcuts.describe(value)
+			local owner = Shortcuts.label(conflicts[1])
 			message = key .. " is already used by the Eclipse shortcut \"" .. owner .. "\". Press REPLACE to move it here."
 			Notification.show(
 				"KEYBIND IN USE",

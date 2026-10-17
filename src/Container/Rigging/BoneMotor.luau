@@ -139,6 +139,19 @@ function BoneMotor.isAdapter(motor)
 		)
 end
 
+function BoneMotor.isFacial(motor)
+	local bone = typeof(motor) == "table" and rawget(motor, "_bone")
+	if not bone then
+		return false
+	end
+
+	local parent = bone.Parent
+	while parent and parent:IsA("Bone") do
+		parent = parent.Parent
+	end
+	return parent ~= nil and parent:IsA("BasePart") and parent:FindFirstChildOfClass("FaceControls") ~= nil
+end
+
 local ikRootPart0 = setmetatable({}, {
 	__index = function(_, key)
 		if key == "CFrame" then

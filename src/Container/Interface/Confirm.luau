@@ -94,7 +94,7 @@ local function build(root, template, title, message, acceptLabel, accepted)
 		BorderSizePixel = 0,
 		ZIndex = 300,
 	})
-	const fit = make("Frame", overlay, "Fit", {
+	local fit = make("Frame", overlay, "Fit", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(354, 204),
@@ -102,10 +102,10 @@ local function build(root, template, title, message, acceptLabel, accepted)
 		BorderSizePixel = 0,
 		ZIndex = 301,
 	})
-	const fitScale = make("UIScale", fit, "FitScale", {})
+	local fitScale = make("UIScale", fit, "FitScale", {})
 	local function refit()
-		const area, current = overlay.AbsoluteSize, math.max(fitScale.Scale, 0.001)
-		const natural = fit.AbsoluteSize / current
+		local area, current = overlay.AbsoluteSize, math.max(fitScale.Scale, 0.001)
+		local natural = fit.AbsoluteSize / current
 		if area.X <= 0 or area.Y <= 0 or natural.X <= 0 or natural.Y <= 0 then
 			return
 		end
@@ -247,12 +247,12 @@ function Confirm.open(root, template, title, message, acceptLabel, accepted)
 		return
 	end
 
-	const ok, result = pcall(build, root, template, title, message, acceptLabel, accepted)
+	local ok, result = pcall(build, root, template, title, message, acceptLabel, accepted)
 	if ok then
 		return result
 	end
 
-	const current = session
+	local current = session
 	session = nil
 	if current then
 		for _, connection in current.connections do
@@ -261,7 +261,7 @@ function Confirm.open(root, template, title, message, acceptLabel, accepted)
 	end
 
 	root:SetAttribute("EclipseConfirmationOpen", nil)
-	const leftover = root:FindFirstChild("EclipseConfirmation")
+	local leftover = root:FindFirstChild("EclipseConfirmation")
 	if leftover then
 		leftover:Destroy()
 	end

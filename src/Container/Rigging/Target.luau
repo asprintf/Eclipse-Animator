@@ -203,7 +203,7 @@ local function walk(root, steps)
 	return root
 end
 
-function Target.reference(object)
+function Target.reference(object, owner)
 	if not object then
 		return false
 	end
@@ -217,7 +217,7 @@ function Target.reference(object)
 
 	objects[id] = object
 	local rigId, steps
-	for _, rig in State.getAllRigs() do
+	for _, rig in owner and { owner } or State.getAllRigs() do
 		if object == rig or object:IsDescendantOf(rig) then
 			rigId = rig:GetAttribute("EclipseTrackId")
 			if not rigId then
@@ -267,17 +267,17 @@ function Target.resolve(link)
 	end
 
 	local object = link.id and objects[link.id]
-	if object and object:IsDescendantOf(workspace) then
+	if object and object:IsDescendantOf(workspace) and tagged(object, link) then
 		return object
 	end
 
-	const scene = link.scene and walk(workspace, link.scene) or nil
+	local scene = link.scene and walk(workspace, link.scene) or nil
 	object = if tagged(scene, link) then scene else nil
 	local fallback
 	if not object then
 		for _, rig in State.getAllRigs() do
 			if link.rigId and rig:GetAttribute("EclipseTrackId") == link.rigId then
-				const found = walk(rig, link.path)
+				local found = walk(rig, link.path)
 				if tagged(found, link) then
 					object = found
 					break
@@ -289,7 +289,7 @@ function Target.resolve(link)
 	end
 
 	if not object and link.id and (misses[link.id] or 0) < os.clock() then
-		const matches = {}
+		local matches = {}
 		for _, candidate in workspace:GetDescendants() do
 			if (candidate:IsA("BasePart") or candidate:IsA("Bone")) and tagged(candidate, link) then
 				table.insert(matches, candidate)
@@ -309,6 +309,25 @@ function Target.resolve(link)
 	end
 
 	return object
+end
+
+function Target.retargetKey(key, rig, sequence)
+	local authored = sequence:GetAttribute("EclipseAuthoredRigId")
+	if not authored or authored == rig:GetAttribute("EclipseTrackId") then
+		return
+	end
+	for _, field in { "CamTargetParent", "CamAttachTarget" } do
+		local link = key[field]
+		if type(link) == "table" and not link.world and link.rigId == authored and link.path then
+			local object = walk(rig, link.path)
+			if object and (object:IsA("BasePart") or object:IsA("Bone")) then
+				key[field] = Target.reference(object, rig)
+			end
+		end
+	end
+	if type(key.PhysicsLead) == "table" then
+		Target.retargetKey(key.PhysicsLead, rig, sequence)
+	end
 end
 
 local rigidLayouts = setmetatable({}, { __mode = "k" })
@@ -490,22 +509,28 @@ function Target.dependsOn(object, motor, time)
 
 		seen[part] = true
 		local joint = Raw.MotorByPart[part]
-		if not joint then
-			for _, property in Properties.list(part, true) do
-				if property.PropertyId == "CFrame" then
-					joint = property
-					break
-				end
-			end
-		end
-
 		if joint then
 			local link = Target.childAt(joint, time)
 			if link then
-				return not link.world and visit(Target.resolve(link))
+				if not link.world and visit(Target.resolve(link)) then
+					return true
+				end
+			elseif not Properties.is(joint) and visit(Parenting.realPart0(joint)) then
+				return true
 			end
+		end
 
-			return not Properties.is(joint) and visit(Parenting.realPart0(joint))
+		local ancestor = part
+		while ancestor and ancestor ~= workspace do
+			for _, property in Properties.list(ancestor, true, true) do
+				if property.PropertyId == "CFrame" and not property:GetAttribute("EclipseDisabled") then
+					local link = Target.childAt(property, time)
+					if link and not link.world and visit(Target.resolve(link)) then
+						return true
+					end
+				end
+			end
+			ancestor = ancestor.Parent
 		end
 
 		for _, links in layouts do
@@ -1064,7 +1089,7 @@ function Target.watchProperty(motor, time)
 
 	local link = Target.childAt(motor, time)
 	local object = link and not link.world and Target.resolve(link)
-	if not object then
+	if not object or Target.dependsOn(object, motor, time) then
 		followed[motor] = nil
 		return
 	end

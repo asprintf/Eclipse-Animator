@@ -51,26 +51,26 @@ local function virtualTip(upper, lower)
 		rest = TimelineState.DefaultPose[lower] or lower.C0
 	end
 
-	const bone = rest.Position - upper.C1.Position
-	const joint = lower.C1.Position
+	local bone = rest.Position - upper.C1.Position
+	local joint = lower.C1.Position
 	local direction = -joint
 	if direction.Magnitude < 1e-3 then
 		direction = (rest * lower.C1:Inverse()):VectorToObjectSpace(bone)
 	end
 
 	direction = if direction.Magnitude > 1e-6 then direction.Unit else -Vector3.yAxis
-	const part = lower.Part1
+	local part = lower.Part1
 	if typeof(part) == "Instance" and part:IsA("BasePart") then
-		const half = part.Size * 0.5
+		local half = part.Size * 0.5
 		local reach = math.huge
 		for _, axis in { "X", "Y", "Z" } do
-			const component = math.abs(direction[axis])
+			local component = math.abs(direction[axis])
 			if component > 1e-6 then
 				reach = math.min(reach, half[axis] / component)
 			end
 		end
 
-		const tip = direction * reach
+		local tip = direction * reach
 		if reach < math.huge and (tip - joint).Magnitude > 1e-3 then
 			return tip
 		end
@@ -231,8 +231,8 @@ function LimbIK.cachedControlAnchor(owner)
 		return nil
 	end
 
-	const motors = chain.motors
-	const upper = motors[1]
+	local motors = chain.motors
+	local upper = motors[1]
 	if
 		not upper.Part0
 		or not chain.owner.Part1
@@ -644,12 +644,12 @@ function LimbIK.geometry(chain)
 		target = CFrame.new(tip) * upperWorld.Rotation
 	else
 		root = jointWorld(upper, map).Position
-		const motors = chain.motors
+		local motors = chain.motors
 		if #motors > 3 then
-			const line = jointWorld(chain.owner, map).Position - root
+			local line = jointWorld(chain.owner, map).Position - root
 			local distance = -1
 			for i = 2, #motors - 1 do
-				const point = jointWorld(motors[i], map).Position
+				local point = jointWorld(motors[i], map).Position
 				local offset = point - root
 				if line.Magnitude > 1e-6 then
 					offset -= line.Unit * offset:Dot(line.Unit)
@@ -663,7 +663,7 @@ function LimbIK.geometry(chain)
 			middle = jointWorld(motors[2], map).Position
 		end
 		if chain.tip then
-			const ownerWorld = Parenting.worldOf(chain.owner, map)
+			local ownerWorld = Parenting.worldOf(chain.owner, map)
 			tip = ownerWorld:PointToWorldSpace(chain.tip)
 			target = CFrame.new(tip) * ownerWorld.Rotation
 		else
@@ -790,10 +790,10 @@ function LimbIK.baseControlFrame(chain, kind, state)
 	return state[kind] or LimbIK.rootControl(chain)
 end
 
-const GRAB_KINDS = { target = true, root = true, roll = true }
+local GRAB_KINDS = { target = true, root = true, roll = true }
 
 local function grabAnchor(chain, control)
-	const parent = chain.entry.map[control.RealPart0]
+	local parent = chain.entry.map[control.RealPart0]
 	return parent and Parenting.worldOf(parent, chain.entry.map) or control.Part0.CFrame
 end
 
@@ -806,8 +806,8 @@ local function grabOffset(chain, kind)
 		return nil
 	end
 
-	const control = LimbIK.controlMotor(chain, kind)
-	const offset = control and control:GetAttribute("EclipseGrabOffset")
+	local control = LimbIK.controlMotor(chain, kind)
+	local offset = control and control:GetAttribute("EclipseGrabOffset")
 	if
 		typeof(offset) ~= "Vector3"
 		or not (offset.Magnitude >= 1e-6 and offset.Magnitude < math.huge)
@@ -819,14 +819,14 @@ local function grabOffset(chain, kind)
 end
 
 function LimbIK.controlFrame(chain, kind, state)
-	const frame = LimbIK.baseControlFrame(chain, kind, state)
-	const offset = frame and grabOffset(chain, kind)
+	local frame = LimbIK.baseControlFrame(chain, kind, state)
+	local offset = frame and grabOffset(chain, kind)
 	return if offset then frame + offset else frame
 end
 
 function LimbIK.grabOffsetFor(chain, kind, world)
-	const control = LimbIK.canGrab(chain, kind) and LimbIK.controlMotor(chain, kind)
-	const frame = control and LimbIK.baseControlFrame(chain, kind)
+	local control = LimbIK.canGrab(chain, kind) and LimbIK.controlMotor(chain, kind)
+	local frame = control and LimbIK.baseControlFrame(chain, kind)
 	if not frame then
 		return nil
 	end
@@ -867,7 +867,7 @@ local function writeControlWorld(chain, kind, value)
 end
 
 function LimbIK.setDisplayControl(chain, kind, value)
-	const grab = grabOffset(chain, kind)
+	local grab = grabOffset(chain, kind)
 	if grab then
 		value -= grab
 	end
@@ -1079,10 +1079,10 @@ function LimbIK.capturePose(chain)
 	if bend.Magnitude < tolerance then
 		bend = fallback
 		if direction.Magnitude > 1e-6 then
-			const axis = direction.Unit
+			local axis = direction.Unit
 			bend -= axis * bend:Dot(axis)
 			if bend.Magnitude < 1e-3 then
-				const basis = if math.abs(axis.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
+				local basis = if math.abs(axis.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
 				bend = basis - axis * basis:Dot(axis)
 			end
 		end
@@ -1216,11 +1216,8 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 
 		if not parented then
 			local reference = keyRigFrame(chain, key, worldAt)
-			if rigFrame ~= reference then
-				local delta = rigFrame * reference:Inverse()
-				entry.IKTarget = delta * key.IKTarget
-				entry.IKPole = delta * key.IKPole
-			end
+			entry.IKTarget = reference:ToObjectSpace(key.IKTarget)
+			entry.IKPole = reference:ToObjectSpace(key.IKPole)
 		end
 
 		if parented then
@@ -1250,6 +1247,10 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 			if chain.kind == "Torso" and baseWorld then
 				baseWorld = anchor * baseWorld
 			end
+		end
+
+		if not parented then
+			target, pole = rigFrame * target, follows and pole or rigFrame * pole
 		end
 
 		if rootControl then
@@ -1316,6 +1317,10 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 		if chain.kind == "Torso" and baseWorld then
 			baseWorld = anchor * baseWorld
 		end
+	end
+
+	if not parented then
+		target, pole = rigFrame * target, follows and pole or rigFrame * pole
 	end
 
 	if rootControl then
@@ -1532,14 +1537,14 @@ local function r15Basis(direction, bend)
 end
 
 local function restForward(chain, pose)
-	const upper = chain.motors[1]
-	const entry = chain.entry
-	const root = entry.rig and entry.rig:FindFirstChild("HumanoidRootPart")
-	const body = Parenting.realPart0(upper)
+	local upper = chain.motors[1]
+	local entry = chain.entry
+	local root = entry.rig and entry.rig:FindFirstChild("HumanoidRootPart")
+	local body = Parenting.realPart0(upper)
 	local forward = -Vector3.zAxis
 	if root and root:IsA("BasePart") and typeof(body) == "Instance" and body:IsA("BasePart") then
-		const parent = entry.map[body]
-		const world = parent and TimelineState.DefaultWorldPose[parent] or body.CFrame
+		local parent = entry.map[body]
+		local world = parent and TimelineState.DefaultWorldPose[parent] or body.CFrame
 		forward = world:VectorToObjectSpace(root.CFrame.LookVector)
 	end
 
@@ -1547,21 +1552,21 @@ local function restForward(chain, pose)
 end
 
 local function armHinge(chain, pose, link, vector)
-	const current = link.RightVector
-	const a, b = link.Position, link:VectorToWorldSpace(vector)
+	local current = link.RightVector
+	local a, b = link.Position, link:VectorToWorldSpace(vector)
 	if b.Magnitude < 1e-6 then
 		return current
 	end
 
-	const forward = restForward(chain, pose)
+	local forward = restForward(chain, pose)
 	local natural = b.Unit:Cross(forward)
 	if natural.Magnitude < 0.3 or math.abs(current:Dot(natural.Unit)) >= 0.7 then
 		return current
 	end
 
 	natural = natural.Unit
-	const sum = a + b
-	const direction = if sum.Magnitude > 1e-6 then sum.Unit else b.Unit
+	local sum = a + b
+	local direction = if sum.Magnitude > 1e-6 then sum.Unit else b.Unit
 	local reference = -forward - direction * (-forward):Dot(direction)
 	if reference.Magnitude < 1e-3 then
 		reference = natural
@@ -1703,16 +1708,16 @@ function LimbIK.r15RollTarget(chain, target, roll, sampleMap)
 end
 
 local function chainRest(chain)
-	const motors = chain.motors
-	const count = #motors
-	const poses, c1s = table.create(count), table.create(count)
+	local motors = chain.motors
+	local count = #motors
+	local poses, c1s = table.create(count), table.create(count)
 	for i, motor in motors do
-		const saved = chain.custom and chain.owner:GetAttribute("EclipseAutoIKRest" .. i)
+		local saved = chain.custom and chain.owner:GetAttribute("EclipseAutoIKRest" .. i)
 		poses[i] = if typeof(saved) == "CFrame" then saved else TimelineState.DefaultPose[motor] or motor.C0
 		c1s[i] = motor.C1
 	end
 
-	const cached = chain._chainRest
+	local cached = chain._chainRest
 	if cached and cached.limb == chain.limb and #cached.poses == count then
 		local same = true
 		for i = 1, count do
@@ -1727,13 +1732,13 @@ local function chainRest(chain)
 		end
 	end
 
-	const joints = table.create(count)
+	local joints = table.create(count)
 	joints[1] = poses[1]
 	for i = 2, count do
 		joints[i] = joints[i - 1] * c1s[i - 1]:Inverse() * poses[i]
 	end
 
-	const origin = joints[1].Position
+	local origin = joints[1].Position
 	local axis = joints[count].Position - origin
 	if axis.Magnitude < 1e-6 then
 		axis = joints[2].Position - origin
@@ -1758,11 +1763,11 @@ local function chainRest(chain)
 	end
 
 	bend = bend.Unit
-	const normal = axis:Cross(bend).Unit
-	const lengths, shape, offsets = table.create(count - 1), table.create(count), table.create(count - 1)
+	local normal = axis:Cross(bend).Unit
+	local lengths, shape, offsets = table.create(count - 1), table.create(count), table.create(count - 1)
 	local total, straight = 0, true
 	for i = 1, count do
-		const point = joints[i].Position - origin
+		local point = joints[i].Position - origin
 		shape[i] = Vector2.new(point:Dot(axis), point:Dot(bend))
 		if math.abs(shape[i].Y) > 1e-3 then
 			straight = false
@@ -1788,7 +1793,7 @@ local function chainRest(chain)
 		end
 	end
 
-	const value = { lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total }
+	local value = { lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total }
 	chain._chainRest = { poses = poses, c1s = c1s, limb = chain.limb, value = value }
 	return value
 end
@@ -1822,16 +1827,16 @@ local function settle(points, lengths, count, goal)
 end
 
 local function solveChain(chain, target, pole, state, map)
-	const motors = chain.motors
-	const count = #motors
-	const rest = chain.chainRest or chainRest(chain)
-	const origin = (state and state.root or LimbIK.rootControl(chain)).Position
-	const delta = target.Position - origin
-	const axis = if delta.Magnitude > 1e-7 then delta.Unit else -Vector3.yAxis
+	local motors = chain.motors
+	local count = #motors
+	local rest = chain.chainRest or chainRest(chain)
+	local origin = (state and state.root or LimbIK.rootControl(chain)).Position
+	local delta = target.Position - origin
+	local axis = if delta.Magnitude > 1e-7 then delta.Unit else -Vector3.yAxis
 	local plane = pole.Position - origin
 	plane -= axis * plane:Dot(axis)
 	if plane.Magnitude < 1e-6 then
-		const fallback = LimbIK.anchor(chain):VectorToWorldSpace(rest.bend)
+		local fallback = LimbIK.anchor(chain):VectorToWorldSpace(rest.bend)
 		plane = fallback - axis * fallback:Dot(axis)
 	end
 
@@ -1840,10 +1845,10 @@ local function solveChain(chain, target, pole, state, map)
 	end
 
 	plane = plane.Unit
-	const normal = axis:Cross(plane).Unit
-	const lengths = rest.lengths
-	const distance = math.min(delta.Magnitude, rest.reach)
-	const points = table.clone(rest.shape)
+	local normal = axis:Cross(plane).Unit
+	local lengths = rest.lengths
+	local distance = math.min(delta.Magnitude, rest.reach)
+	local points = table.clone(rest.shape)
 	if distance >= rest.reach - 1e-6 then
 		local along = 0
 		points[1] = Vector2.zero
@@ -1855,7 +1860,7 @@ local function solveChain(chain, target, pole, state, map)
 		settle(points, lengths, count, Vector2.new(distance, 0))
 	end
 
-	const world = table.create(count)
+	local world = table.create(count)
 	for i = 1, count do
 		world[i] = origin + axis * points[i].X + plane * points[i].Y
 	end
@@ -1866,7 +1871,7 @@ local function solveChain(chain, target, pole, state, map)
 			direction = axis
 		end
 
-		const frame = CFrame.new(world[i]) * r15Basis(direction, normal:Cross(direction)) * rest.offsets[i]
+		local frame = CFrame.new(world[i]) * r15Basis(direction, normal:Cross(direction)) * rest.offsets[i]
 		MotorMath.solveMotorC0ForWorldCFrame(motors[i], frame * motors[i].C1:Inverse(), map)
 	end
 

@@ -184,7 +184,7 @@ function Binding.fit(pairs)
 end
 
 function Binding.followers(data)
-	const objects, skinned, direct, cache = {}, {}, {}, {}
+	local objects, skinned, direct, cache = {}, {}, {}, {}
 	for _, object in data.objects or {} do
 		if typeof(object) == "table" and typeof(object.name) == "string" then
 			objects[object.name] = object
@@ -215,13 +215,13 @@ function Binding.followers(data)
 			return nil
 		end
 
-		const cached = cache[name]
+		local cached = cache[name]
 		if cached ~= nil then
 			return cached or nil
 		end
 
 		cache[name] = false
-		const object = objects[name]
+		local object = objects[name]
 		local bone = false
 		if object and not skinned[name] then
 			if direct[name] then

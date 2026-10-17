@@ -94,7 +94,7 @@ function Renderer.layout(style, width)
 			gap = 0
 		end
 
-		const class, rtl = Data.script(piece)
+		local class, rtl = Data.script(piece)
 		local label = {
 			text = piece,
 			index = wordIndex,
@@ -164,7 +164,7 @@ function Renderer.layout(style, width)
 	end
 
 	local base
-	const paragraphs = {}
+	local paragraphs = {}
 	for _, word in words do
 		local group = paragraphs[word.paragraph]
 		if not group then
@@ -183,13 +183,13 @@ function Renderer.layout(style, width)
 	end
 
 	for _, group in paragraphs do
-		const rtl = group.direction == "R"
+		local rtl = group.direction == "R"
 		if rtl or group.mixed then
-			const levels = Data.levels(group.classes, rtl)
-			const count = #group.words
+			local levels = Data.levels(group.classes, rtl)
+			local count = #group.words
 			local first = 1
 			while first <= count do
-				const row = group.words[first].line
+				local row = group.words[first].line
 				local last = first
 				while last < count and group.words[last + 1].line == row do
 					last += 1
@@ -197,7 +197,7 @@ function Renderer.layout(style, width)
 
 				local cursor = 0
 				for k, position in Data.reorder(levels, first, last) do
-					const word = group.words[position]
+					local word = group.words[position]
 					if k > 1 then
 						cursor += word.space
 							or Text:GetTextSize(" ", style.Size, word.enum, Vector2.new(10000, 10000)).X
@@ -351,9 +351,9 @@ local function build(self, id, style, width, letters)
 		}
 		if letters then
 			local prefix = ""
-			const _, enum = font(word.style)
+			local _, enum = font(word.style)
 			for first, last in utf8.graphemes(word.text) do
-				const character = word.rtl and word.text or word.text:sub(first, last)
+				local character = word.rtl and word.text or word.text:sub(first, last)
 				local x = Text:GetTextSize(prefix, style.Size, enum, Vector2.new(10000, 10000)).X
 				prefix ..= character
 				local right =

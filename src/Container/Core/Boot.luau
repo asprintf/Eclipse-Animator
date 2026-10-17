@@ -34,9 +34,9 @@ local ArmaturePropertiesEditor = require("ArmaturePropertiesEditor")
 local RotationCursor = require("RotateCursor")
 
 local AnimatorDock = require("AnimatorDock")
-const CameraRig = require("CameraRig")
-const StartupGuard = require("StartupGuard")
-const guard = StartupGuard.run
+local CameraRig = require("CameraRig")
+local StartupGuard = require("StartupGuard")
+local guard = StartupGuard.run
 local Boot = {}
 
 local started = false

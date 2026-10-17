@@ -31,14 +31,14 @@ local function notify(message)
 	Notice.show("PHYSICS", message)
 end
 
-const STILL_REASONS = {
+local STILL_REASONS = {
 	removed = "Nothing moved: the physics parts were deleted while simulating. Another plugin or script may be removing new parts, or the start pose is below FallenPartsDestroyHeight.",
 	hold = 'Nothing moved: "Stay still until hit" is on and no blast reached the parts. Turn it off or add a blast.',
 	gravity = "Nothing moved: Gravity is 0 and nothing pushed the parts. Raise Gravity or add a push.",
 	objects = "Nothing moved: Objects mode drops the parts as loose objects and they were already resting. For a ragdoll, switch to Ragdoll, then simulate again.",
 	limbs = "Nothing moved: none of the added parts are rig limbs joined by Motor6Ds, so they fell as loose objects and were already resting. Add a push or a blast to move them.",
 	anchored = "Nothing moved: another plugin or script kept anchoring the physics parts while simulating. Turn it off, then simulate again.",
-	frozen = "Nothing moved: Roblox physics did not start moving the parts within 3 seconds. Close plugins that anchor or move new parts, then simulate again.",
+	frozen = "Nothing moved: Studio did not advance the physics test within 3 seconds. This can happen with no other plugins installed. Retry simulation; if it persists, save your place and restart Studio.",
 	resting = "Nothing moved: every part started at rest on a surface and nothing pushed it. Add a push (X, Y or Z) or a blast to knock it over.",
 }
 
@@ -431,7 +431,7 @@ function Window.open()
 	end
 
 	local function addSelected()
-		const before = table.clone(Scene.get().entries)
+		local before = table.clone(Scene.get().entries)
 		Scene.add(mode)
 		if mode ~= "Ragdoll" then
 			return

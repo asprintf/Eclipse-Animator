@@ -13,7 +13,7 @@ function Notice.version(text)
 	if not version or version:find("%.%.") or version:sub(-1) == "." then return nil end
 	local parts = {}
 	for part in version:gmatch("%d+") do
-		local value = tonumber(part)
+		local value = tonumber(#parts == 1 and "0." .. part or part)
 		if not value or value == math.huge then return nil end
 		table.insert(parts, value)
 	end

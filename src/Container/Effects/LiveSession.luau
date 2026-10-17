@@ -36,7 +36,7 @@ local synchronizing = false
 local liveUndo, liveRedo = {}, {}
 local stepping = false
 local RETRY = "Eclipse Live retry"
-const REMOTE_GRACE = 0.5
+local REMOTE_GRACE = 0.5
 local remoteDrivenAt = -math.huge
 
 local function now()
@@ -806,12 +806,12 @@ local function remember(before, after)
 end
 
 local function ownerResolved(key)
-	const motorId = key:match("^k|(.*)|[^|]+$")
+	local motorId = key:match("^k|(.*)|[^|]+$")
 	if motorId then
 		return adapter.motors[motorId] ~= nil
 	end
 
-	const rigId = key:match("^e|(.*)|[^|]+$") or key:match("^faces|(.*)$") or key:match("^enabled|(.*)$")
+	local rigId = key:match("^e|(.*)|[^|]+$") or key:match("^faces|(.*)$") or key:match("^enabled|(.*)$")
 	if rigId then
 		return adapter.rigs[rigId] ~= nil
 	end

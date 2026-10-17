@@ -1113,12 +1113,12 @@ local function isReplaceable(source)
 end
 
 function Package.refreshHandlers()
-	const starter = game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
+	local starter = game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
 	if not starter then
 		return 0
 	end
 
-	const source = HandlerTemplate.Source
+	local source = HandlerTemplate.Source
 	local count = 0
 	for _, object in starter:GetChildren() do
 		if
@@ -1127,7 +1127,7 @@ function Package.refreshHandlers()
 			and object.Source ~= source
 			and isReplaceable(object.Source)
 		then
-			const ok = pcall(function()
+			local ok = pcall(function()
 				Editor:UpdateSourceAsync(object, function()
 					return source
 				end)

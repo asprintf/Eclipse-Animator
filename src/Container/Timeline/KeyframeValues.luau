@@ -13,7 +13,6 @@ local Theme = require("Theme")
 local Target = require("Target")
 local Values = {}
 local clipboard = {}
-local copying = false
 local AXES = { "X", "Y", "Z" }
 local ROTATION = { "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 
@@ -298,74 +297,13 @@ function Values.pasteText(keys, group, text)
 	return true
 end
 
-function Values.copyText(text)
-	if copying or type(text) ~= "string" or #text == 0 or #text > 512 then
-		return false
-	end
-	local Input = require("UserInputService")
-	local native = game:GetService("UserInputService")
-	if not Input.isWindowFocused() or native:IsKeyDown(Enum.KeyCode.C) then
-		return false
-	end
-	copying = true
-	local gui, field, virtual
-	local controlDown, copyDown = false, false
-	local ok = pcall(function()
-		virtual = native:CreateVirtualInput()
-		assert(virtual)
-		Input.releaseClipboard()
-		gui = Instance.new("ScreenGui")
-		gui.Name = "EclipseValueCopy"
-		gui.Archivable = false
-		gui.Parent = game:GetService("Debris")
-		game:GetService("Debris"):AddItem(gui, 2)
-		field = Instance.new("TextBox")
-		field.Text = text
-		field.TextEditable = false
-		field.ClearTextOnFocus = false
-		field.Parent = gui
-		field:CaptureFocus()
-		task.wait()
-		assert(field.Parent and field:IsFocused() and Input.isWindowFocused())
-		field.SelectionStart = 1
-		field.CursorPosition = #field.Text + 1
-		if not native:IsKeyDown(Enum.KeyCode.LeftControl) then
-			controlDown = true
-			virtual:SendKey(true, Enum.KeyCode.LeftControl)
-		end
-		copyDown = true
-		virtual:SendKey(true, Enum.KeyCode.C)
-		virtual:SendKey(false, Enum.KeyCode.C)
-		copyDown = false
-		if controlDown then
-			virtual:SendKey(false, Enum.KeyCode.LeftControl)
-			controlDown = false
-		end
-		task.wait()
-	end)
-	if virtual then
-		if copyDown then pcall(function() virtual:SendKey(false, Enum.KeyCode.C) end) end
-		if controlDown then pcall(function() virtual:SendKey(false, Enum.KeyCode.LeftControl) end) end
-	end
-	if field then
-		pcall(function() if field:IsFocused() then field:ReleaseFocus() end end)
-	end
-	if gui then gui:Destroy() end
-	copying = false
-	return ok
-end
-
 function Values.openClipboard(keys, group, action, refresh)
 	if action == "Copy" then
 		if not Values.copy(keys, group) then
 			require("Notification").show("COPY", "Select compatible keys with matching values to copy.", 3)
 			return false
 		end
-		local copied = Values.copyText(Values.format(clipboard[group]))
-		if not copied then
-			require("Notification").show("COPY", "Couldn't copy these values. Try again with Studio focused.", 3)
-		end
-		return copied
+		return true
 	end
 	if action ~= "Paste" then return false end
 	if not Values.paste(keys, group) then

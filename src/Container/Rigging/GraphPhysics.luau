@@ -110,7 +110,7 @@ local function liveMotor(motor)
 		return true
 	end
 
-	const part = motor.Part1
+	local part = motor.Part1
 	return typeof(part) ~= "Instance" or part.Parent ~= nil
 end
 
@@ -376,7 +376,7 @@ return function(Timeline)
 		end
 
 		self:InvalidateMotorListCache()
-		const owner = root:IsA("Model") and root or root:FindFirstAncestorOfClass("Model")
+		local owner = root:IsA("Model") and root or root:FindFirstAncestorOfClass("Model")
 		local motors = Parenting.collectMotors(root)
 		if root:IsA("Motor6D") and root.Part0 and root.Part1 then
 			table.insert(motors, root)

@@ -15,21 +15,21 @@ local function finite(value, fallback)
 		or fallback
 end
 
-const SAVE_ROOTS = { "EclipseAnimator_Saves", "EclipseAnimator_Backups" }
+local SAVE_ROOTS = { "EclipseAnimator_Saves", "EclipseAnimator_Backups" }
 local liveCache
 
 local function migrateIdentity(object, old, new)
 	object:SetAttribute(ID, new)
-	const saves = object:FindFirstChild("AnimSaves")
+	local saves = object:FindFirstChild("AnimSaves")
 	for _, sequence in saves and saves:GetChildren() or {} do
 		if sequence:IsA("KeyframeSequence") and sequence:GetAttribute("EclipseAuthoredRigId") == old then
 			sequence:SetAttribute("EclipseAuthoredRigId", new)
 		end
 	end
 
-	const Root = require("root")
+	local Root = require("root")
 	for _, name in SAVE_ROOTS do
-		const folder = Root.get(name, false)
+		local folder = Root.get(name, false)
 		for _, value in folder and folder:GetDescendants() or {} do
 			if value:IsA("ObjectValue") and value.Value == object and value.Parent then
 				for _, attribute in { value.Name .. "Id", value.Name .. "ObjectId" } do
@@ -41,17 +41,17 @@ local function migrateIdentity(object, old, new)
 		end
 	end
 
-	const bakes = Root.get("EclipseCameraBakes", false)
+	local bakes = Root.get("EclipseCameraBakes", false)
 	for _, folder in bakes and bakes:GetChildren() or {} do
-		const link = folder:FindFirstChild("Camera")
+		local link = folder:FindFirstChild("Camera")
 		if link and link:IsA("ObjectValue") and link.Value == object and folder:GetAttribute(ID) == old then
 			folder:SetAttribute(ID, new)
 		end
 	end
 
-	const exports = Root.get("EclipseCameraExports", false)
+	local exports = Root.get("EclipseCameraExports", false)
 	for _, target in exports and exports:GetChildren() or {} do
-		const link = target:FindFirstChild("EclipseCameraSource")
+		local link = target:FindFirstChild("EclipseCameraSource")
 		if
 			link
 			and link:IsA("ObjectValue")
@@ -71,7 +71,7 @@ local function identity(object, used, migrate)
 		id = HttpService:GenerateGUID(false)
 		object:SetAttribute(ID, id)
 	elseif used and used[id] and used[id] ~= object then
-		const fresh = HttpService:GenerateGUID(false)
+		local fresh = HttpService:GenerateGUID(false)
 		if migrate then
 			migrateIdentity(object, id, fresh)
 		else
@@ -93,19 +93,19 @@ local function liveIndex()
 		return liveCache.ids
 	end
 
-	const ids = {}
-	const Root = require("root")
-	const Preview = require("rig")
-	const step = require("State").ProjectWorkStep
+	local ids = {}
+	local Root = require("root")
+	local Preview = require("rig")
+	local step = require("State").ProjectWorkStep
 	for _, scope in { workspace, Root.get("EclipseCameras", false), Root.get("EclipseEffectStorage", false) } do
 		for index, candidate in scope and scope:GetDescendants() or {} do
 			if step and index % 4096 == 0 then
 				step()
 			end
 
-			const id = candidate:GetAttribute(ID)
+			local id = candidate:GetAttribute(ID)
 			if typeof(id) == "string" and id ~= "" and Preview.original(candidate) == candidate then
-				const list = ids[id]
+				local list = ids[id]
 				if list then
 					table.insert(list, candidate)
 				else
@@ -120,8 +120,8 @@ local function liveIndex()
 end
 
 local function linkedRigs()
-	const linked = {}
-	const folder = require("root").get(SAVE_ROOTS[1], false)
+	local linked = {}
+	local folder = require("root").get(SAVE_ROOTS[1], false)
 	for _, value in folder and folder:GetDescendants() or {} do
 		if value.Name == "Rig" and value:IsA("ObjectValue") and value.Value then
 			linked[value.Value] = true
@@ -137,12 +137,12 @@ function Storage.claimIdentity(object)
 		return nil
 	end
 
-	const id = object:GetAttribute(ID)
+	local id = object:GetAttribute(ID)
 	if typeof(id) ~= "string" or id == "" then
 		return identity(object)
 	end
 
-	const holders = {}
+	local holders = {}
 	for _, candidate in liveIndex()[id] or {} do
 		if candidate ~= object and candidate:GetAttribute(ID) == id and candidate:IsDescendantOf(game) then
 			table.insert(holders, candidate)
@@ -421,11 +421,11 @@ function Storage.resolveRigs(folder, scope)
 	local function savedElsewhere(id)
 		if not known then
 			known = {}
-			const saves = require("root").get(SAVE_ROOTS[1], false)
+			local saves = require("root").get(SAVE_ROOTS[1], false)
 			for _, save in saves and saves:GetChildren() or {} do
-				const rigs = save:FindFirstChild("Rigs")
+				local rigs = save:FindFirstChild("Rigs")
 				for _, other in rigs and rigs:GetChildren() or {} do
-					const value = other:GetAttribute("RigId")
+					local value = other:GetAttribute("RigId")
 					if typeof(value) == "string" then
 						known[value] = true
 					end
@@ -433,7 +433,7 @@ function Storage.resolveRigs(folder, scope)
 			end
 
 			for _, other in folder:GetChildren() do
-				const value = other:GetAttribute("RigId")
+				local value = other:GetAttribute("RigId")
 				if typeof(value) == "string" then
 					known[value] = true
 				end
@@ -492,7 +492,7 @@ function Storage.resolveRigs(folder, scope)
 			end
 
 			local function unclaimed(candidate)
-				const current = candidate:GetAttribute(ID)
+				local current = candidate:GetAttribute(ID)
 				return not id
 					or typeof(current) ~= "string"
 					or current == ""

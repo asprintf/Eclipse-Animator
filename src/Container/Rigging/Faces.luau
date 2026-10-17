@@ -31,7 +31,7 @@ local function modified()
 end
 
 local function isSelected(rig, id)
-	const ids = selection[rig]
+	local ids = selection[rig]
 	return ids ~= nil and ids[id] == true
 end
 
@@ -53,7 +53,7 @@ local function setSelected(rig, id, value)
 end
 
 local function cloneSelection(source)
-	const copy = {}
+	local copy = {}
 	for rig, ids in source do
 		copy[rig] = table.clone(ids)
 	end
@@ -62,12 +62,12 @@ local function cloneSelection(source)
 end
 
 local function selectedKeys()
-	const result = {}
+	local result = {}
 	for rig, ids in selection do
-		const track = rig.Parent and Events.all()[rig]
-		const keys = track and track.FaceKeys
+		local track = rig.Parent and Events.all()[rig]
+		local keys = track and track.FaceKeys
 		for id in ids do
-			const key = keys and keys[id]
+			local key = keys and keys[id]
 			if key then
 				table.insert(result, { rig = rig, id = id, key = key })
 			end
@@ -327,7 +327,7 @@ function Faces.delete(timeline, rig, id)
 end
 
 local function deleteSelected(timeline)
-	const byRig = {}
+	local byRig = {}
 	for _, entry in selectedKeys() do
 		byRig[entry.rig] = byRig[entry.rig] or {}
 		table.insert(byRig[entry.rig], entry.id)
@@ -351,7 +351,7 @@ local function deleteSelected(timeline)
 end
 
 function Faces.move(timeline, moving, offset)
-	const byRig = {}
+	local byRig = {}
 	for _, item in moving do
 		byRig[item.rig] = byRig[item.rig] or {}
 		table.insert(byRig[item.rig], item)
@@ -361,8 +361,8 @@ function Faces.move(timeline, moving, offset)
 	History.batch("Move face keys", function()
 		for rig, items in byRig do
 			commit(timeline, rig, function(keys)
-				const targets = {}
-				const movingIds = {}
+				local targets = {}
+				local movingIds = {}
 				for _, item in items do
 					targets[item.frame + offset] = true
 					movingIds[item.id] = true
@@ -375,9 +375,9 @@ function Faces.move(timeline, moving, offset)
 				end
 
 				for _, item in items do
-					const key = keys[item.id]
+					local key = keys[item.id]
 					if key then
-						const moved = table.clone(key)
+						local moved = table.clone(key)
 						moved.Frame = item.frame + offset
 						keys[item.id] = moved
 						last = math.max(last, moved.Frame)
@@ -390,7 +390,7 @@ function Faces.move(timeline, moving, offset)
 end
 
 local function pasteFaces(timeline, anchor, reverse)
-	const rigs = State.getAllRigs()
+	local rigs = State.getAllRigs()
 	local span = 0
 	if reverse then
 		for _, entry in clipboard do
@@ -402,10 +402,10 @@ local function pasteFaces(timeline, anchor, reverse)
 		end
 	end
 
-	const byRig = {}
+	local byRig = {}
 	for _, entry in clipboard do
 		if entry.rig.Parent and table.find(rigs, entry.rig) then
-			const frame = anchor + (if reverse then span - entry.offset else entry.offset)
+			local frame = anchor + (if reverse then span - entry.offset else entry.offset)
 			if frame >= 0 then
 				byRig[entry.rig] = byRig[entry.rig] or {}
 				table.insert(byRig[entry.rig], { frame = frame, image = entry.image })
@@ -418,10 +418,10 @@ local function pasteFaces(timeline, anchor, reverse)
 	end
 
 	Faces.closeEditor()
-	const pasted = {}
+	local pasted = {}
 	local last = 0
 	for rig, items in byRig do
-		const ids = {}
+		local ids = {}
 		commit(timeline, rig, function(keys, track)
 			track.FacesEnabled = true
 			for _, item in items do
@@ -431,7 +431,7 @@ local function pasteFaces(timeline, anchor, reverse)
 					end
 				end
 
-				const id = Http:GenerateGUID(false)
+				local id = Http:GenerateGUID(false)
 				keys[id] = { Id = id, Frame = item.frame, Image = item.image }
 				table.insert(ids, id)
 				last = math.max(last, item.frame)
@@ -745,7 +745,7 @@ function Faces.clear()
 end
 
 function Faces.captureCopy()
-	const result = {}
+	local result = {}
 	for _, entry in selectedKeys() do
 		table.insert(result, { rig = entry.rig, frame = entry.key.Frame, image = entry.key.Image })
 	end
@@ -843,15 +843,15 @@ function Faces.install(timeline)
 	if boxSelect then
 		function timeline:SelectKeyframesInSelectionBox(point, ...)
 			local result = boxSelect(self, point, ...)
-			const chosen = cloneSelection(boxBase)
+			local chosen = cloneSelection(boxBase)
 			local minX, minY, maxX, maxY = self:GetSelectionBounds(point)
-			const scale = self.refs and self.refs.Scale
+			local scale = self.refs and self.refs.Scale
 			if minX and scale then
-				const factor = Motion.scale(scale)
+				local factor = Motion.scale(scale)
 				for rig, row in rows do
 					for id, button in row.buttons do
-						const center = button.AbsolutePosition + button.AbsoluteSize * 0.5
-						const p = (center - scale.AbsolutePosition) / factor
+						local center = button.AbsolutePosition + button.AbsoluteSize * 0.5
+						local p = (center - scale.AbsolutePosition) / factor
 						if
 							inside(button, center)
 							and p.X >= minX
@@ -903,7 +903,7 @@ function Faces.install(timeline)
 			return paste(self, reverse, ...)
 		end
 
-		const anchor = self:TimeToFrame(self:GetState().CurrentTime)
+		local anchor = self:TimeToFrame(self:GetState().CurrentTime)
 		local args = table.pack(...)
 		return History.batch(reverse and "Paste reversed" or "Paste keys", function()
 			local pasted = paste(self, reverse, table.unpack(args, 1, args.n))
@@ -918,7 +918,7 @@ function Faces.install(timeline)
 				return pasteFlipped(self, ...)
 			end
 
-			const anchor = self:TimeToFrame(self:GetState().CurrentTime)
+			local anchor = self:TimeToFrame(self:GetState().CurrentTime)
 			local args = table.pack(...)
 			return History.batch("Paste flipped", function()
 				local pasted = pasteFlipped(self, table.unpack(args, 1, args.n))
@@ -958,8 +958,8 @@ function Faces.beginDrag(timeline, rig, id, point)
 
 	timeline:UpdateDeleteButtonState()
 	Faces.refresh(timeline)
-	const moving = {}
-	const rigs = {}
+	local moving = {}
+	local rigs = {}
 	local minimum = math.huge
 	for _, entry in selectedKeys() do
 		table.insert(moving, {

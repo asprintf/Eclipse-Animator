@@ -9,12 +9,12 @@ local API = {}
 local refs, endpoint, registry
 local connections = {}
 local busy = false
-const VERSION = 2
-const ACTIONS = { "Add", "AddObject", "ListTracks", "ListProperties", "Select", "SetKeyframe", "SetEasing", "GetCurrentFrame", "GetCurrentTime", "GetFPS", "Batch", "BeginBatch", "EndBatch", "HistoryRecord", "RevertChanges" }
-const EDITS = { Add = true, AddObject = true, SetKeyframe = true, SetEasing = true, Batch = true }
-const CHANGE_LIMIT = 256
-const pending = {}
-const pendingOrder = {}
+local VERSION = 2
+local ACTIONS = { "Add", "AddObject", "ListTracks", "ListProperties", "Select", "SetKeyframe", "SetEasing", "GetCurrentFrame", "GetCurrentTime", "GetFPS", "Batch", "BeginBatch", "EndBatch", "HistoryRecord", "RevertChanges" }
+local EDITS = { Add = true, AddObject = true, SetKeyframe = true, SetEasing = true, Batch = true }
+local CHANGE_LIMIT = 256
+local pending = {}
+local pendingOrder = {}
 local batch = nil
 
 local function owner(motor)
@@ -147,10 +147,10 @@ local function onTimeline(object)
 end
 
 local function captured(fn)
-    const entries = {}
-    const ok, result = pcall(History.capture, entries, fn)
+    local entries = {}
+    local ok, result = pcall(History.capture, entries, fn)
     if not ok then
-        const reverted, issue = pcall(History.revertGroup, entries)
+        local reverted, issue = pcall(History.revertGroup, entries)
         if not reverted then warn("Eclipse API could not roll back a failed request:", issue) end
         error(result, 0)
     end
@@ -158,13 +158,13 @@ local function captured(fn)
 end
 
 local function commit(name, entries)
-    const entry = History.commitGroup(name, entries)
+    local entry = History.commitGroup(name, entries)
     if batch and entry then table.insert(batch.entries, entry) end
 end
 
 local function remember(entries)
     if #entries == 0 then return nil end
-    const id = game:GetService("HttpService"):GenerateGUID(false)
+    local id = game:GetService("HttpService"):GenerateGUID(false)
     pending[id] = { entries = entries, generation = History.generation() }
     table.insert(pendingOrder, id)
     while #pendingOrder > CHANGE_LIMIT do
@@ -174,11 +174,11 @@ local function remember(entries)
 end
 
 local function take(request)
-    const ids = request.Changes or { request.Change }
+    local ids = request.Changes or { request.Change }
     assert(typeof(ids) == "table" and #ids > 0, "Changes must list Change ids returned by edits made with Record = false")
-    const found, seen = {}, {}
+    local found, seen = {}, {}
     for _, id in ids do
-        const change = pending[id]
+        local change = pending[id]
         assert(change and not seen[id], "Unknown or already used Change id: " .. tostring(id))
         assert(change.generation == History.generation(), "Change " .. tostring(id) .. " belongs to a project that is no longer open")
         seen[id] = true
@@ -202,19 +202,19 @@ local function property(object, name)
 end
 
 local function addObject(request)
-    const object = target(request.Target)
-    const names = request.Properties or {}
+    local object = target(request.Target)
+    local names = request.Properties or {}
     assert(typeof(names) == "table" and #names <= 200, "Properties must be a list of property names")
     assert(object:IsA("Model") or object:IsA("BasePart") or #Tracks.catalog(object) > 0, "Unsupported timeline object")
-    const wanted, list = {}, {}
+    local wanted, list = {}, {}
     for _, name in names do
         if not wanted[property(object, name)] then
             wanted[name] = true
             table.insert(list, name)
         end
     end
-    const fresh = Tracks.propertyOnly(object) and #Tracks.list(placed(object), true, true) == 0
-    const entries, result = captured(function()
+    local fresh = Tracks.propertyOnly(object) and #Tracks.list(placed(object), true, true) == 0
+    local entries, result = captured(function()
         local rig = placed(object)
         local added = false
         if not onTimeline(rig) then
@@ -223,11 +223,11 @@ local function addObject(request)
             assert(onTimeline(rig), "Object could not be added to the timeline")
             added = true
         end
-        const Settings = require("PropertySettings")
+        local Settings = require("PropertySettings")
         for _, name in list do
             if not Tracks.enabled(rig, name) then Settings.setEnabled(rig, name, true) end
         end
-        const first = added and fresh and #list > 0 and Tracks.catalog(rig)[1]
+        local first = added and fresh and #list > 0 and Tracks.catalog(rig)[1]
         if first and not wanted[first.id] and Tracks.enabled(rig, first.id) then
             Settings.setEnabled(rig, first.id, false)
         end
@@ -256,12 +256,12 @@ local function perform(action, request)
         end
         return result
     elseif action == "ListProperties" then
-        const rig = placed(target(request.Target))
-        const enabled = {}
+        local rig = placed(target(request.Target))
+        local enabled = {}
         if onTimeline(rig) then
             for _, motor in Tracks.list(rig) do enabled[motor.PropertyId] = true end
         end
-        const result = {}
+        local result = {}
         for _, def in Tracks.catalog(rig) do
             table.insert(result, { Property = def.id, Label = def.label, Kind = def.kind, Enabled = enabled[def.id] == true })
         end
@@ -279,15 +279,15 @@ local function perform(action, request)
     elseif action == "SetEasing" then
         return edit(request, true)
     elseif action == "Batch" then
-        const name = label(request.Name, "API batch")
-        const steps = request.Actions
+        local name = label(request.Name, "API batch")
+        local steps = request.Actions
         assert(typeof(steps) == "table" and #steps > 0 and #steps <= 1000, "Actions must be a list of 1 to 1000 { Action = string, Request = table } steps")
-        const entries, results = captured(function()
-            const out = {}
+        local entries, results = captured(function()
+            local out = {}
             for index, step in steps do
                 assert(typeof(step) == "table" and EDITS[step.Action] and step.Action ~= "Batch", "Batch step " .. tostring(index) .. " must be Add, AddObject, SetKeyframe or SetEasing")
                 assert(step.Request == nil or typeof(step.Request) == "table", "Batch step " .. tostring(index) .. " Request must be a table")
-                const ok, value = pcall(perform, step.Action, step.Request or {})
+                local ok, value = pcall(perform, step.Action, step.Request or {})
                 if not ok then error("Batch step " .. tostring(index) .. " (" .. step.Action .. ") failed: " .. clean(value), 0) end
                 out[index] = value
             end
@@ -302,20 +302,20 @@ end
 local function dispatch(action, request)
     assert(refs, "Eclipse API is closed")
     if action == "GetInfo" then
-        return { Version = VERSION, Build = "v1.0961", Active = refs.Active(), Actions = table.clone(ACTIONS), Batching = batch ~= nil }
+        return { Version = VERSION, Build = "v1.0962", Active = refs.Active(), Actions = table.clone(ACTIONS), Batching = batch ~= nil }
     end
     assert(typeof(request) == "table", "Request must be a table")
     if action == "EndBatch" then
         assert(batch, "No batch is open; call BeginBatch first")
-        const open = batch
+        local open = batch
         batch = nil
-        const merged = open.generation == History.generation() and History.merge(open.name, open.entries)
+        local merged = open.generation == History.generation() and History.merge(open.name, open.entries)
         return { Name = open.name, Edits = #open.entries, UndoSteps = merged and 1 or #open.entries }
     end
     assert(refs.Active() and refs.State.Rig and refs.State.Timeline, "Open an animation in Eclipse first")
     if action == "GetCurrentFrame" or action == "GetCurrentTime" or action == "GetFPS" then
-        const timeline = refs.State.Timeline
-        const raw = timeline:GetState()
+        local timeline = refs.State.Timeline
+        local raw = timeline:GetState()
         return { Frame = timeline:TimeToFrame(raw.CurrentTime), Time = raw.CurrentTime, FPS = raw.FPS }
     end
     assert(not require("BlenderEdit").blocked() and not refs.State.Timeline:IsExportLocked(), "Eclipse is busy")
@@ -325,21 +325,21 @@ local function dispatch(action, request)
         batch = { name = label(request.Name, "API batch"), entries = {}, generation = History.generation() }
         return { Name = batch.name }
     elseif action == "HistoryRecord" then
-        const name = label(request.Name, "API edit")
-        const changes = take(request)
-        const entries = {}
+        local name = label(request.Name, "API edit")
+        local changes = take(request)
+        local entries = {}
         for _, change in changes do table.move(change.entries, 1, #change.entries, #entries + 1, entries) end
         commit(name, entries)
         return { Name = name, Count = #changes }
     elseif action == "RevertChanges" then
-        const changes = take(request)
+        local changes = take(request)
         for index = #changes, 1, -1 do History.revertGroup(changes[index].entries) end
         return { Count = #changes }
     end
     if EDITS[action] then
         assert(request.Record == nil or typeof(request.Record) == "boolean", "Record must be true or false")
         if request.Record == false or batch then
-            const entries, result = captured(function() return perform(action, request) end)
+            local entries, result = captured(function() return perform(action, request) end)
             if request.Record == false then
                 result.Change = remember(entries)
             else

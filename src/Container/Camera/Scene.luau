@@ -122,7 +122,7 @@ function Scene.all()
 end
 
 local function ownerRig(part)
-	const rigs = refs.State.getAllRigs()
+	local rigs = refs.State.getAllRigs()
 	if table.find(rigs, part) then
 		return nil
 	end

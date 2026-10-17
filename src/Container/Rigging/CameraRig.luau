@@ -590,7 +590,7 @@ function CameraRig.restore(entry, scope)
 	return rig
 end
 
-const CAMERA_MARKS = {
+local CAMERA_MARKS = {
 	"EclipseCameraOwned",
 	"EclipseCameraTypeBeforeControl",
 	"EclipseCameraFOVBeforeControl",
@@ -609,7 +609,7 @@ local function enumNamed(enum, name, fallback)
 end
 
 local function leased(camera)
-	const folder = game:GetService("CoreGui"):FindFirstChild("EclipseCameraLeases")
+	local folder = game:GetService("CoreGui"):FindFirstChild("EclipseCameraLeases")
 	for _, lease in folder and folder:GetChildren() or {} do
 		if lease:IsA("ObjectValue") and lease.Value == camera then
 			return true
@@ -633,13 +633,13 @@ function CameraRig.releaseCamera(camera)
 		return false
 	end
 
-	const kind = enumNamed(
+	local kind = enumNamed(
 		Enum.CameraType,
 		camera:GetAttribute("EclipseCameraTypeBeforeControl"),
 		Enum.CameraType.Custom
 	)
 	camera.CameraType = kind == Enum.CameraType.Scriptable and Enum.CameraType.Custom or kind
-	const fov = camera:GetAttribute("EclipseCameraFOVBeforeControl")
+	local fov = camera:GetAttribute("EclipseCameraFOVBeforeControl")
 	if typeof(fov) == "number" and fov == fov and fov >= 1 and fov <= 120 then
 		camera.FieldOfViewMode = enumNamed(
 			Enum.FieldOfViewMode,
@@ -685,7 +685,7 @@ function CameraRig.startView(rig, getCamera)
 		end
 
 		if not saved[camera] then
-			const Recovery = require("Recovery")
+			local Recovery = require("Recovery")
 			if camera.CameraType == Enum.CameraType.Scriptable and not Recovery.owns(camera) then
 				CameraRig.releaseCamera(camera)
 				if camera.CameraType == Enum.CameraType.Scriptable and not Recovery.owns(camera) then

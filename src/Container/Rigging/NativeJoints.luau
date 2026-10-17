@@ -285,7 +285,7 @@ function Joints.applyWorlds(rig, desired)
 	end
 
 	local map, parts, seen = {}, {}, {}
-	const welds = {}
+	local welds = {}
 	local passive = RigTraversal.passiveMotors(rig)
 
 	local function part(value)
@@ -362,7 +362,7 @@ function Joints.applyWorlds(rig, desired)
 	end
 
 	if #welds > 0 then
-		const reached = {}
+		local reached = {}
 		for value, joint in map do
 			reached[value] = true
 			reached[joint.Part0] = true
@@ -379,14 +379,14 @@ function Joints.applyWorlds(rig, desired)
 
 	local worlds, visiting = {}, {}
 
-	const Parenting = require("Parenting")
+	local Parenting = require("Parenting")
 
 	local function world(value)
 		if worlds[value] then
 			return worlds[value]
 		end
 
-		const joint = map[value]
+		local joint = map[value]
 		if
 			desired[value]
 			and (

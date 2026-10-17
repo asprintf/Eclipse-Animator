@@ -21,8 +21,8 @@ local publishing = false
 local rowViews = {}
 local Z = 230
 local HALFTONE = "rbxassetid://71635441690027"
-const PUBLISH_FOLDER = "EclipsePublish"
-const publishCopies = setmetatable({}, { __mode = "k" })
+local PUBLISH_FOLDER = "EclipsePublish"
+local publishCopies = setmetatable({}, { __mode = "k" })
 
 local function make(class, parent, name, properties)
 	local object = Instance.new(class)
@@ -127,25 +127,25 @@ local function clearPublishCopies()
 		publishCopies[source] = nil
 	end
 
-	const folder = require("root").get(PUBLISH_FOLDER)
+	local folder = require("root").get(PUBLISH_FOLDER)
 	if folder then
 		folder:Destroy()
 	end
 end
 
 local function publishable(result)
-	const source = result.sequence
+	local source = result.sequence
 	if not source or not source.Parent then
 		return result
 	end
 
-	const previous = publishCopies[source]
+	local previous = publishCopies[source]
 	if previous then
 		previous:Destroy()
 		publishCopies[source] = nil
 	end
 
-	const ok, copy = pcall(require("Animation").publishCopy, source)
+	local ok, copy = pcall(require("Animation").publishCopy, source)
 	if not ok then
 		warn("[Eclipse export] Publishing the full export because a clean copy failed: " .. tostring(copy))
 		return result
@@ -341,10 +341,10 @@ function Results.open()
 				Results.publish(index)
 			end)
 
-			const notice = result.sequence:GetAttribute("EclipseExportNotice")
+			local notice = result.sequence:GetAttribute("EclipseExportNotice")
 			if typeof(notice) == "string" and notice ~= "" then
 				row.Size = UDim2.new(1, -8, 0, 100)
-				const line = text(
+				local line = text(
 					row,
 					"Notice",
 					notice,
@@ -380,8 +380,8 @@ function Results.open()
 	)
 	footer.TextWrapped = true
 	footer.TextTruncate = Enum.TextTruncate.None
-	const groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
-	const ownership = text(
+	local groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
+	local ownership = text(
 		body,
 		"Ownership",
 		if groupOwned

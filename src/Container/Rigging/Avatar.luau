@@ -40,7 +40,7 @@ function Avatar.init(options)
 	end
 
 	local function fetch(message, method, ...)
-		const ok, result = pcall(method, Players, ...)
+		local ok, result = pcall(method, Players, ...)
 		if not ok then
 			fail(message, result)
 		end
@@ -159,7 +159,7 @@ function Avatar.init(options)
 			return cache[id]
 		end
 
-		const description = fetch(
+		local description = fetch(
 			"Roblox didn't send this avatar, try again",
 			Players.GetHumanoidDescriptionFromUserIdAsync,
 			id
@@ -197,12 +197,12 @@ function Avatar.init(options)
 				or fetch("no user named " .. text, Players.GetUserIdFromNameAsync, text)
 		end
 
-		const name = fetch("no user with id " .. id, Players.GetNameFromUserIdAsync, id)
+		local name = fetch("no user with id " .. id, Players.GetNameFromUserIdAsync, id)
 		names[text:lower()] = id
 		local data = avatarData(id)
 		local humanoid = rig and rig:FindFirstChildOfClass("Humanoid")
 		if not humanoid and bodyMode == "ORIGINAL" and not data.rigType then
-			const original = fetch(
+			local original = fetch(
 				"Roblox couldn't build this avatar, try again",
 				Players.CreateHumanoidModelFromUserIdAsync,
 				id
@@ -419,8 +419,8 @@ function Avatar.init(options)
 				busy = false
 				if not ok then
 					clearDonor()
-					const message, detail = reason(err)
-					const action = if not commit then "load" elseif rig then "replace" else "spawn"
+					local message, detail = reason(err)
+					local action = if not commit then "load" elseif rig then "replace" else "spawn"
 					card.TargetName.Text = "couldn't " .. action .. ": " .. message
 					warn(
 						"couldn't " .. action .. " the avatar: " .. message
@@ -540,7 +540,7 @@ function Avatar.init(options)
 	end)
 	input.PlaceholderText = "Username / User ID"
 	if not card.TargetName:FindFirstChildOfClass("UITextSizeConstraint") then
-		const limit = Instance.new("UITextSizeConstraint")
+		local limit = Instance.new("UITextSizeConstraint")
 		limit.MaxTextSize = card.TargetName.TextSize
 		limit.MinTextSize = 7
 		limit.Parent = card.TargetName

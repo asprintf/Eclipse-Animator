@@ -6,7 +6,7 @@ local Input = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-const folder = Storage:FindFirstChild("EclipseCutscenes") or Storage:WaitForChild("EclipseCutscenes", 30)
+local folder = Storage:FindFirstChild("EclipseCutscenes") or Storage:WaitForChild("EclipseCutscenes", 30)
 if not folder then
 	return
 end

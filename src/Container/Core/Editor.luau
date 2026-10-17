@@ -413,7 +413,7 @@ function Editor.open(timeline, track, id, anchor)
 	)
 	round(tabBar, 5)
 	outline(tabBar, 0.35)
-	const tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
+	local tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
 	for index, tabTitle in tabTitles do
 		local tab = button(
 			tabBar,

@@ -216,8 +216,8 @@ return function(Timeline)
 		local width = self:GetVisibleTimelineWidth()
 		local pixelScale = scale.AbsoluteSize.X / math.max(1, width + 40)
 		local origin = scale.AbsolutePosition.X + 20 * pixelScale
-		const maxFrame = math.max(0, self:GetMaxFrame())
-		const frame = math.floor((point.X - origin) / math.max(width * pixelScale, 1) * maxFrame + 0.5)
+		local maxFrame = math.max(0, self:GetMaxFrame())
+		local frame = math.floor((point.X - origin) / math.max(width * pixelScale, 1) * maxFrame + 0.5)
 		if frame ~= frame then
 			return 0
 		end
@@ -450,7 +450,7 @@ return function(Timeline)
 			maximum = math.max(maximum, entry.frame)
 		end
 
-		const limit = math.max(self:GetMaxFrame(), maximum)
+		local limit = math.max(self:GetMaxFrame(), maximum)
 		local drag = { point = point, entries = entries, snapshots = snapshots, changed = false }
 		self._eventDrag = drag
 		local moveConnection, endConnection
@@ -888,11 +888,11 @@ return function(Timeline)
 	local lastFrame = Timeline.GetLastKeyframeFrame
 
 	local function playableEventSpan()
-		const Organization = require("Organization")
+		local Organization = require("Organization")
 		local last
 		for _, track in Events.all() do
-			const trackEnabled = Events.isEnabled(track)
-			const rigEnabled = trackEnabled or Organization.isEnabled(track.Rig)
+			local trackEnabled = Events.isEnabled(track)
+			local rigEnabled = trackEnabled or Organization.isEnabled(track.Rig)
 			for _, event in track.Events do
 				if event.Enabled == false or not rigEnabled then
 					continue
@@ -913,10 +913,10 @@ return function(Timeline)
 	end
 
 	function Timeline:GetLastKeyframeFrame(playback)
-		const playable = playback == true
+		local playable = playback == true
 		local key, event = lastFrame(self), Events.lastFrame(playable, playable)
 		if playable then
-			const span = playableEventSpan()
+			local span = playableEventSpan()
 			if span then
 				event = math.max(event or 0, span)
 			end
@@ -1013,10 +1013,10 @@ return function(Timeline)
 	require("EventTrackList").install(Timeline)
 
 	function Timeline:CopySelectedKeyframes()
-		const Faces, Tracks = require("Faces"), require("EventTrackList")
-		const keys, keyBase = self:CaptureSelectedKeyframes()
-		const events = self:GetSelectedEvents()
-		const faces = Faces.captureCopy()
+		local Faces, Tracks = require("Faces"), require("EventTrackList")
+		local keys, keyBase = self:CaptureSelectedKeyframes()
+		local events = self:GetSelectedEvents()
+		local faces = Faces.captureCopy()
 		local base = keys and keyBase or math.huge
 		for _, entry in events do
 			base = math.min(base, entry.event.Frame)
@@ -1027,7 +1027,7 @@ return function(Timeline)
 		end
 
 		if base == math.huge then
-			const subtitle = Tracks.captureCopy()
+			local subtitle = Tracks.captureCopy()
 			if not subtitle then
 				require("Notification").show(
 					"COPY",

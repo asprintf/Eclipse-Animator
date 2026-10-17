@@ -15,10 +15,10 @@ local GraphCurves
 local VECTOR_HANDLES = { Vector = true, Free = true }
 local SMOOTH_HANDLES = { Automatic = true, Aligned = true, AutoClamped = true }
 local FALLBACK_HANDLE = "AutoClamped"
-const handleNames = {}
-const channelViews = {}
-const fieldViews = {}
-const automaticViews = {}
+local handleNames = {}
+local channelViews = {}
+local fieldViews = {}
+local automaticViews = {}
 
 local function normalizeHandleName(name)
 	if type(name) ~= "string" then

@@ -92,14 +92,14 @@ local function write(object, key, value)
 end
 
 local EffectObjects = require("Objects")
-const EmitKeys = require("EmitKeys")
+local EmitKeys = require("EmitKeys")
 local nodes = setmetatable({}, { __mode = "k" })
 local folders = setmetatable({}, { __mode = "k" })
 local owners = setmetatable({}, { __mode = "k" })
 local meshes = setmetatable({}, { __mode = "k" })
-const hooks = setmetatable({}, { __mode = "k" })
-const shifts = setmetatable({}, { __mode = "k" })
-const placed = setmetatable({}, { __mode = "k" })
+local hooks = setmetatable({}, { __mode = "k" })
+local shifts = setmetatable({}, { __mode = "k" })
+local placed = setmetatable({}, { __mode = "k" })
 local schemas = {
 	{ "Model", { "CFrame", "Scale", "Transparency", "Color", "Reflectance" } },
 	{
@@ -355,14 +355,14 @@ function Tracks.readValue(rig, id)
 	end
 
 	if EmitKeys.supports(rig, id) then
-		const folder = Tracks.folder(rig, false)
-		const node = folder and folder:FindFirstChild(id)
-		const current = node and node:GetAttribute("Current")
+		local folder = Tracks.folder(rig, false)
+		local node = folder and folder:FindFirstChild(id)
+		local current = node and node:GetAttribute("Current")
 		if current ~= nil then
 			return current
 		end
 
-		const saved = node and node:GetAttribute("Default")
+		local saved = node and node:GetAttribute("Default")
 		return saved and Document.unpack(saved) or EmitKeys.default(rig)
 	end
 
@@ -909,9 +909,9 @@ function Tracks.setValue(motor, value)
 end
 
 local defaultCache = setmetatable({}, { __mode = "k" })
-const inertRows = setmetatable({}, { __mode = "k" })
-const unreadable = setmetatable({}, { __mode = "k" })
-const UNREADABLE = "EclipsePropertiesUnreadable"
+local inertRows = setmetatable({}, { __mode = "k" })
+local unreadable = setmetatable({}, { __mode = "k" })
+local UNREADABLE = "EclipsePropertiesUnreadable"
 
 local function sameInert(previous, current)
 	if type(previous) ~= "table" or #previous ~= #current then
@@ -1484,8 +1484,50 @@ function Tracks.beginPose(rig, raw, time, loopEnd, propertySamples)
 
 end
 
+local function ownsFacialTrack(motor, raw, samples)
+	if not motor.Definition.facial then
+		return true
+	end
+
+	local owners = samples and samples.facialOwners
+	if not owners then
+		owners = {}
+		local State = require("State")
+		for _, rig in State.getAllRigs and State.getAllRigs() or { motor.Rig } do
+			local controls = Tracks.faceControls(rig)
+			if not controls then
+				continue
+			end
+			local entries = owners[controls]
+			if not entries then
+				entries = {}
+				owners[controls] = entries
+			end
+			for _, candidate in Tracks.list(rig, false, true) do
+				if not candidate.Definition.facial then
+					continue
+				end
+				local keyed = next(require("Policy").activeBucket(raw.Keyframes[candidate]) or {}) ~= nil
+				local previous = entries[candidate.PropertyId]
+				if not previous or keyed and not previous.keyed
+					or keyed == previous.keyed and rig:IsDescendantOf(previous.motor.Rig)
+				then
+					entries[candidate.PropertyId] = { motor = candidate, keyed = keyed }
+				end
+			end
+		end
+		if samples then
+			samples.facialOwners = owners
+		end
+	end
+	local entries = owners[Tracks.faceControls(motor.Rig)]
+	local entry = entries and entries[motor.PropertyId]
+	return not entry or entry.motor == motor
+end
+
 function Tracks.apply(rig, raw, time, loopEnd, propertySamples, skipTransform)
 	local Target = require("Target")
+	local facialSamples = propertySamples or {}
 	Target.invalidatePropertySamples(propertySamples, rig)
 	local list = Tracks.list(rig)
 	local clockMotor, clockRank
@@ -1509,6 +1551,9 @@ function Tracks.apply(rig, raw, time, loopEnd, propertySamples, skipTransform)
 
 	for _, motor in list do
 		if motor.PropertyId ~= "CFrame" then
+			if not ownsFacialTrack(motor, raw, facialSamples) then
+				continue
+			end
 			if isClock(rig, motor.PropertyId) and motor ~= clockMotor then
 				continue
 			end
@@ -1635,13 +1680,13 @@ function Tracks.snapshot(rig, raw, withKeys)
 end
 
 local function clockRow(row)
-	const copy = table.clone(row)
+	local copy = table.clone(row)
 	copy.default = assert(clockValue(copy.default), "Invalid saved time of day")
 	if copy.keys then
-		const keys = {}
+		local keys = {}
 		for frame, key in copy.keys do
-			const entry = table.clone(key)
-			const value = entry.PropertyValue ~= nil
+			local entry = table.clone(key)
+			local value = entry.PropertyValue ~= nil
 					and assert(clockValue(entry.PropertyValue), "Invalid saved time key")
 				or entry.C0.X
 			entry.PropertyValue = value
@@ -1666,12 +1711,12 @@ local function usableRow(rig, row)
 		row = clockRow(row)
 	end
 
-	const definition = Tracks.definition(rig, row.id)
+	local definition = Tracks.definition(rig, row.id)
 	if not definition or row.keys ~= nil and type(row.keys) ~= "table" then
 		return nil
 	end
 
-	const probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
+	local probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
 	if not Tracks.validate(probe, row.default) then
 		return nil
 	end
@@ -1686,7 +1731,7 @@ local function usableRow(rig, row)
 end
 
 function Tracks.restore(rig, data, timeline, sanitize)
-	const tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
+	local tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
 	data = type(data) == "table" and data or {}
 	rig:SetAttribute("EclipseIndividualParts", data.individualParts)
 	require("PartRig").restoreChoice(rig, data.partChoices)
@@ -1698,16 +1743,16 @@ function Tracks.restore(rig, data, timeline, sanitize)
 		end
 	end
 
-	const sources = table.clone(tracks)
+	local sources = table.clone(tracks)
 	if type(data.inert) == "table" then
 		for _, row in data.inert do
 			table.insert(sources, row)
 		end
 	end
 
-	const inert, restored = {}, {}
+	local inert, restored = {}, {}
 	for _, source in sources do
-		const usable, row = pcall(usableRow, rig, source)
+		local usable, row = pcall(usableRow, rig, source)
 		if not usable or not row or restored[row.id] then
 			table.insert(inert, source)
 			continue
@@ -1768,7 +1813,7 @@ function Tracks.write(sequence, rig, raw)
 		old:Destroy()
 	end
 
-	const previous = sequence:FindFirstChild(UNREADABLE)
+	local previous = sequence:FindFirstChild(UNREADABLE)
 	if previous and previous ~= unreadable[rig] then
 		previous:Destroy()
 	end
@@ -1777,8 +1822,8 @@ function Tracks.write(sequence, rig, raw)
 		Chunks.write(sequence, "EclipseProperties", Document.pack(Tracks.snapshot(rig, raw, true)))
 	end
 
-	const kept = unreadable[rig]
-	const copy = kept and kept:Clone()
+	local kept = unreadable[rig]
+	local copy = kept and kept:Clone()
 	if copy then
 		copy.Name = UNREADABLE
 		copy.Parent = sequence
@@ -1808,7 +1853,7 @@ function Tracks.placement(rig, row)
 		return nil
 	end
 
-	const home = require("RigPose").settledHome(rig)
+	local home = require("RigPose").settledHome(rig)
 	if typeof(home) ~= "CFrame" or home:FuzzyEq(row.default, 1e-4) then
 		return nil
 	end
@@ -1855,11 +1900,11 @@ end
 
 function Tracks.read(sequence, rig, timeline, sanitize)
 	local folder = sequence:FindFirstChild("EclipseProperties")
-	const kept = sequence:FindFirstChild(UNREADABLE)
+	local kept = sequence:FindFirstChild(UNREADABLE)
 	unreadable[rig] = kept and kept:Clone() or nil
 	local data = { version = 1, tracks = {} }
 	if folder then
-		const ok, decoded = pcall(function()
+		local ok, decoded = pcall(function()
 			return Document.unpack(Chunks.read(folder))
 		end)
 		if ok and type(decoded) == "table" and decoded.version == 1 and type(decoded.tracks) == "table" then
@@ -1906,7 +1951,14 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 
 	shifts[sequence] = nil
 	for _, row in data.tracks do
-		const placement = Tracks.placement(rig, row)
+		for _, key in type(row) == "table" and type(row.keys) == "table" and row.keys or {} do
+			if type(key) == "table" then
+				require("Target").retargetKey(key, rig, sequence)
+			end
+		end
+	end
+	for _, row in data.tracks do
+		local placement = Tracks.placement(rig, row)
 		if placement then
 			for _, key in type(row.keys) == "table" and row.keys or {} do
 				Tracks.shiftKey(key, placement, timeline)

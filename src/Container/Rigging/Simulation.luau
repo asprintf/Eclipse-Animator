@@ -8,10 +8,10 @@ local Timing = require("Timing")
 local RunService = game:GetService("RunService")
 local Simulation = {}
 local Path = require("Path")
-const REST_SPEED = 0.05
-const COLLAPSE_SPIN = 1.2
-const WARM_STEP = 0.001
-const WARM_TIME = 3
+local REST_SPEED = 0.05
+local COLLAPSE_SPIN = 1.2
+local WARM_STEP = 0.001
+local WARM_TIME = 3
 
 local function finite(value, low, high)
 	return typeof(value) == "number" and value == value and value >= low and value <= high
@@ -131,15 +131,15 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 	local activeCount = 0
 	local retired, lastPose, stepParts, guides = {}, {}, {}, {}
 	local released, freed = {}, {}
-	const report = { removed = 0, reanchored = 0, held = 0, stepped = 0, frozen = false }
+	local report = { removed = 0, reanchored = 0, held = 0, stepped = 0, frozen = false }
 	local sweep
 	local dt = (settings.speed or 1) / settings.fps
 	local restoreCollide, collisionGroups, movers = {}, {}, {}
-	const extras, proxyOwner, proxies = {}, {}, {}
+	local extras, proxyOwner, proxies = {}, {}, {}
 	local PhysicsService = game:GetService("PhysicsService")
 
 	local function apart(a, b)
-		const ignore = Instance.new("NoCollisionConstraint")
+		local ignore = Instance.new("NoCollisionConstraint")
 		ignore.Part0, ignore.Part1, ignore.Parent = a, b, folder
 	end
 
@@ -175,12 +175,12 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			proxyOwner[part] = part
 			table.insert(proxies, part)
 			for _, item in body.attached or {} do
-				const source = item.part
+				local source = item.part
 				if not source.Parent or not source:IsA("BasePart") then
 					continue
 				end
 
-				const extra = Instance.fromExisting(source)
+				local extra = Instance.fromExisting(source)
 				extra.Name = source.Name
 				extra.Size = source.Size
 				extra.CFrame = body.frame * item.offset
@@ -191,7 +191,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				extra.Massless = true
 				extra.CustomPhysicalProperties = part.CustomPhysicalProperties
 				extra.Parent = folder
-				const weld = Instance.new("WeldConstraint")
+				local weld = Instance.new("WeldConstraint")
 				weld.Part0, weld.Part1, weld.Parent = part, extra, folder
 				table.insert(extras[part], extra)
 				proxyOwner[extra] = part
@@ -417,12 +417,12 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 		end
 
 		local function awaken(frame)
-			const first = next(freed)
+			local first = next(freed)
 			if step or not first then
 				return
 			end
 
-			const probe = Instance.new("Part")
+			local probe = Instance.new("Part")
 			probe.Name = "EclipsePhysicsProbe"
 			probe.Size = Vector3.one * 0.2
 			probe.CFrame = CFrame.new(first.Position)
@@ -431,8 +431,8 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				false, false, false, false
 			probe.Parent = folder
 			probe.AssemblyLinearVelocity = Vector3.yAxis * 50
-			const origin = probe.Position
-			const deadline = os.clock() + WARM_TIME
+			local origin = probe.Position
+			local deadline = os.clock() + WARM_TIME
 			repeat
 				RunService.Heartbeat:Wait()
 				checkpoint(frame)
@@ -447,12 +447,12 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 		folder.Parent = workspace
 		if #proxies > #parts then
-			const query = OverlapParams.new()
+			local query = OverlapParams.new()
 			query.FilterType = Enum.RaycastFilterType.Include
 			query.FilterDescendantsInstances = proxies
 			query.RespectCanCollide = true
 			for _, extra in proxies do
-				const holder = proxyOwner[extra]
+				local holder = proxyOwner[extra]
 				if holder == extra then
 					continue
 				end
@@ -500,7 +500,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 		sweep.FilterDescendantsInstances = { folder }
 		sweep.RespectCanCollide = true
 		if not settings.hold then
-			const children, steered = {}, {}
+			local children, steered = {}, {}
 			for _, link in links do
 				if bySource[link.a] and bySource[link.b] then
 					children[bySource[link.b]] = true
@@ -508,7 +508,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 
 			local function bottom(part)
-				const frame, size = bodyFor[part].frame, part.Size * 0.5
+				local frame, size = bodyFor[part].frame, part.Size * 0.5
 				return frame.Y
 					- math.abs(frame.RightVector.Y) * size.X
 					- math.abs(frame.UpVector.Y) * size.Y
@@ -516,7 +516,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 
 			for _, guide in settings.guides or (settings.guide and { settings.guide } or {}) do
-				const body = bodies[guide.index]
+				local body = bodies[guide.index]
 				steered[body.group or body.part] = true
 			end
 
@@ -527,7 +527,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 				local resting = true
 				for _, part in members do
-					const motion = initialVelocity[part]
+					local motion = initialVelocity[part]
 					if
 						motion.linear.Magnitude > REST_SPEED
 						or motion.angular.Magnitude > REST_SPEED
@@ -549,8 +549,8 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 					end
 
 					center /= #members
-					const pivot = Vector3.new(center.X, low, center.Z)
-					const spin = bodyFor[root].frame.RightVector * COLLAPSE_SPIN
+					local pivot = Vector3.new(center.X, low, center.Z)
+					local spin = bodyFor[root].frame.RightVector * COLLAPSE_SPIN
 					for _, part in members do
 						initialVelocity[part] = {
 							linear = spin:Cross(bodyFor[part].frame.Position - pivot),

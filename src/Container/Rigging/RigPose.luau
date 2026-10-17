@@ -6,20 +6,20 @@ local RigTraversal = require("RigTraversal")
 
 local Pose = {}
 
-const HOME_C1 = "EclipseAnimatorDefaultC1"
-const LOADED_C1 = "EclipseAnimatorLoadedC1"
-const OBJECT_ENABLED = "EclipseObjectJointEnabled"
-const STAMP_TOKEN = "EclipseAnimatorStampToken"
-const JOINT_STAMPS = {
+local HOME_C1 = "EclipseAnimatorDefaultC1"
+local LOADED_C1 = "EclipseAnimatorLoadedC1"
+local OBJECT_ENABLED = "EclipseObjectJointEnabled"
+local STAMP_TOKEN = "EclipseAnimatorStampToken"
+local JOINT_STAMPS = {
 	"EclipseAnimatorDefaultC0",
 	"EclipseRigRestC0",
 	HOME_C1,
 	LOADED_C1,
 	"EclipseJointBeforePreview",
 }
-const PART_STAMPS = { "EclipseAnimatorDefaultSize", "EclipsePoseBeforePreview" }
-const homes = setmetatable({}, { __mode = "k" })
-const bonds = setmetatable({}, { __mode = "k" })
+local PART_STAMPS = { "EclipseAnimatorDefaultSize", "EclipsePoseBeforePreview" }
+local homes = setmetatable({}, { __mode = "k" })
+local bonds = setmetatable({}, { __mode = "k" })
 
 function Pose.rememberRest(joint, rest)
 	if typeof(rest) == "CFrame" then
@@ -41,12 +41,12 @@ function Pose.applyLoadedC1(motor, c1)
 end
 
 function Pose.restoreLoadedC1(motor)
-	const home = motor:GetAttribute(HOME_C1)
+	local home = motor:GetAttribute(HOME_C1)
 	if home == nil then
 		return
 	end
 
-	const loaded = motor:GetAttribute(LOADED_C1)
+	local loaded = motor:GetAttribute(LOADED_C1)
 	if
 		typeof(home) == "CFrame"
 		and (typeof(loaded) ~= "CFrame" or motor.C1:FuzzyEq(loaded, 1e-5))
@@ -119,24 +119,24 @@ function Pose.captureHome(rig)
 end
 
 function Pose.settledHome(rig)
-	const home = rig and homes[rig]
+	local home = rig and homes[rig]
 	return home and home.settled and home.pivot or nil
 end
 
 function Pose.unsettleHome(rig)
-	const home = rig and homes[rig]
+	local home = rig and homes[rig]
 	if home then
 		home.settled = false
 	end
 end
 
 function Pose.restoreHome(rig)
-	const home = rig and homes[rig]
+	local home = rig and homes[rig]
 	if not home or not rig.Parent then
 		return
 	end
 
-	const Properties = require("Properties")
+	local Properties = require("Properties")
 	local scaled, placed = false, false
 	for _, motor in Properties.list(rig, true, true) do
 		if motor.PropertyId == "Scale" then
@@ -348,14 +348,14 @@ local function bridged(joint)
 end
 
 local function link(links, part, target, offset, motor)
-	const current = links[part]
+	local current = links[part]
 	if not current or motor and not current.motor then
 		links[part] = { part = target, offset = offset, motor = motor }
 	end
 end
 
 local function weldable(rig, joint)
-	const a, b = joint.Part0, joint.Part1
+	local a, b = joint.Part0, joint.Part1
 	return joint.Enabled
 		and a ~= nil
 		and b ~= nil
@@ -375,13 +375,13 @@ function Pose.bondOffset(rig, weld)
 		bonds[rig] = list
 	end
 
-	const a, b = weld.Part0, weld.Part1
+	local a, b = weld.Part0, weld.Part1
 	local record = list[weld]
 	if not record or record.part0 ~= a or record.part1 ~= b then
 		record = { part0 = a, part1 = b, offset = a.CFrame:ToObjectSpace(b.CFrame) }
 		list[weld] = record
 	else
-		const root = a.AssemblyRootPart
+		local root = a.AssemblyRootPart
 		if root and root == b.AssemblyRootPart then
 			record.offset = a.CFrame:ToObjectSpace(b.CFrame)
 		end
@@ -409,14 +409,14 @@ function Pose.releaseBonds(rig)
 end
 
 function Pose.spreadWelds(rig, welds, reached, attach)
-	const edges = {}
+	local edges = {}
 	for _, weld in welds do
 		if not weldable(rig, weld) then
 			continue
 		end
 
-		const a, b = weld.Part0, weld.Part1
-		const offset = Pose.bondOffset(rig, weld)
+		local a, b = weld.Part0, weld.Part1
+		local offset = Pose.bondOffset(rig, weld)
 		if not edges[a] then
 			edges[a] = {}
 		end
@@ -433,8 +433,8 @@ function Pose.spreadWelds(rig, welds, reached, attach)
 		return
 	end
 
-	const queue = {}
-	const queued = {}
+	local queue = {}
+	local queued = {}
 	for _, weld in welds do
 		for _, part in { weld.Part0, weld.Part1 } do
 			if edges[part] and reached[part] and not queued[part] then
@@ -447,10 +447,10 @@ function Pose.spreadWelds(rig, welds, reached, attach)
 	local index = 1
 	local function spread()
 		while index <= #queue do
-			const part = queue[index]
+			local part = queue[index]
 			index += 1
 			for _, edge in edges[part] do
-				const other = edge[1]
+				local other = edge[1]
 				if not reached[other] then
 					reached[other] = true
 					attach(other, part, edge[2])
@@ -463,12 +463,12 @@ function Pose.spreadWelds(rig, welds, reached, attach)
 	spread()
 	for _, weld in welds do
 		local seed = weld.Part0
-		const other = weld.Part1
+		local other = weld.Part1
 		if not seed or not other or not edges[seed] or reached[seed] or reached[other] then
 			continue
 		end
 
-		const accessory = seed:FindFirstAncestorOfClass("Accessory")
+		local accessory = seed:FindFirstAncestorOfClass("Accessory")
 		if accessory and not other:IsDescendantOf(accessory) then
 			seed = other
 		end
@@ -480,15 +480,15 @@ function Pose.spreadWelds(rig, welds, reached, attach)
 end
 
 local function collectLinks(rig, objects, native)
-	const passive = RigTraversal.passiveMotors(rig)
-	const links = {}
-	const welds = {}
-	const constraints = {}
+	local passive = RigTraversal.passiveMotors(rig)
+	local links = {}
+	local welds = {}
+	local constraints = {}
 	for _, joint in objects do
 		if joint:IsA("JointInstance") then
-			const a = joint.Part0
-			const b = joint.Part1
-			const proxy = native and bridged(joint)
+			local a = joint.Part0
+			local b = joint.Part1
+			local proxy = native and bridged(joint)
 			if
 				not a
 				or not b
@@ -499,14 +499,14 @@ local function collectLinks(rig, objects, native)
 				continue
 			end
 
-			const motor = joint:IsA("Motor6D")
+			local motor = joint:IsA("Motor6D")
 			if not motor then
 				table.insert(welds, joint)
 				continue
 			end
 
-			const transform = not proxy and joint.Transform or CFrame.identity
-			const accessory = a:FindFirstAncestorOfClass("Accessory")
+			local transform = not proxy and joint.Transform or CFrame.identity
+			local accessory = a:FindFirstAncestorOfClass("Accessory")
 			if passive[joint] or accessory and not b:IsDescendantOf(accessory) then
 				link(links, a, b, joint.C1 * transform:Inverse() * joint.C0:Inverse(), motor)
 			else
@@ -519,7 +519,7 @@ local function collectLinks(rig, objects, native)
 		end
 	end
 
-	const reached = {}
+	local reached = {}
 	for part, entry in links do
 		reached[part] = true
 		reached[entry.part] = true
@@ -553,7 +553,7 @@ local function collectLinks(rig, objects, native)
 				}
 			end
 		else
-			const accessory = a.Parent:FindFirstAncestorOfClass("Accessory")
+			local accessory = a.Parent:FindFirstAncestorOfClass("Accessory")
 			if accessory and not b:IsDescendantOf(accessory) then
 				a, b = b, a
 			end
@@ -568,8 +568,8 @@ local function collectLinks(rig, objects, native)
 end
 
 local function resolver(links)
-	const worlds = {}
-	const visiting = {}
+	local worlds = {}
+	local visiting = {}
 	local function world(part)
 		local frame = worlds[part]
 		if frame then
@@ -581,7 +581,7 @@ local function resolver(links)
 		end
 
 		visiting[part] = true
-		const entry = links[part]
+		local entry = links[part]
 		frame = entry and world(entry.part) * entry.offset or part.CFrame
 		visiting[part] = nil
 		worlds[part] = frame
@@ -592,35 +592,35 @@ local function resolver(links)
 end
 
 function Pose.syncAccessories(rig)
-	const cached = layout(rig)
+	local cached = layout(rig)
 	if not cached.rooted then
 		refreshRoots(cached)
 	end
 
-	const roots = cached.roots
+	local roots = cached.roots
 	if #roots < 2 then
 		return
 	end
 
-	const transforms = cached.transforms
+	local transforms = cached.transforms
 	for _, motor in cached.motors do
-		const transform = motor.Transform
+		local transform = motor.Transform
 		if transforms[motor] ~= transform then
 			transforms[motor] = transform
 			cached.posed = true
 		end
 	end
 
-	const c0s = cached.c0s
-	const c1s = cached.c1s
+	local c0s = cached.c0s
+	local c1s = cached.c1s
 	for _, joint in cached.joints do
-		const c0 = joint.C0
+		local c0 = joint.C0
 		if c0s[joint] ~= c0 then
 			c0s[joint] = c0
 			cached.posed = true
 		end
 
-		const c1 = joint.C1
+		local c1 = joint.C1
 		if c1s[joint] ~= c1 then
 			c1s[joint] = c1
 			cached.posed = true
@@ -632,15 +632,15 @@ function Pose.syncAccessories(rig)
 	end
 
 	cached.posed = false
-	const world = resolver(collectLinks(rig, cached.objects, true))
-	const parts = {}
-	const frames = {}
+	local world = resolver(collectLinks(rig, cached.objects, true))
+	local parts = {}
+	local frames = {}
 	for _, part in roots do
 		if not part.Parent then
 			continue
 		end
 
-		const frame = world(part)
+		local frame = world(part)
 		if not part.CFrame:FuzzyEq(frame, 1e-6) then
 			table.insert(parts, part)
 			table.insert(frames, frame)
@@ -704,17 +704,17 @@ function Pose.resolve(selected, items)
 end
 
 function Pose.assemble(rig)
-	const cached = layout(rig)
-	const world = resolver(collectLinks(rig, cached.objects, false))
-	const parts = {}
-	const frames = {}
-	const moved = {}
+	local cached = layout(rig)
+	local world = resolver(collectLinks(rig, cached.objects, false))
+	local parts = {}
+	local frames = {}
+	local moved = {}
 	for _, part in cached.parts do
 		if not part.Parent then
 			continue
 		end
 
-		const frame = world(part)
+		local frame = world(part)
 		if not part.CFrame:FuzzyEq(frame, 1e-5) then
 			table.insert(parts, part)
 			table.insert(frames, frame)
@@ -725,7 +725,7 @@ function Pose.assemble(rig)
 	local loose = false
 	for _, part in parts do
 		if not part.Anchored then
-			const root = part.AssemblyRootPart
+			local root = part.AssemblyRootPart
 			if not root or root == part or not root.Anchored or not moved[root] then
 				loose = true
 				break
@@ -805,7 +805,7 @@ function Pose.claimStamp(rig, object)
 		return
 	end
 
-	const token = Pose.stampToken(rig)
+	local token = Pose.stampToken(rig)
 	if object:GetAttribute(STAMP_TOKEN) ~= token then
 		object:SetAttribute(STAMP_TOKEN, token)
 	end
@@ -850,17 +850,17 @@ function Pose.dropForeignStamps(rig)
 		return
 	end
 
-	const token = rig:GetAttribute(STAMP_TOKEN)
-	const legacy = {}
-	const complete = { joint = true, part = true }
+	local token = rig:GetAttribute(STAMP_TOKEN)
+	local legacy = {}
+	local complete = { joint = true, part = true }
 	for _, object in RigTraversal.rigDescendants(rig) do
-		const names, primary = stampKind(object)
+		local names, primary = stampKind(object)
 		if not names then
 			continue
 		end
 
-		const group = object:IsA("BasePart") and "part" or "joint"
-		const owner = object:GetAttribute(STAMP_TOKEN)
+		local group = object:IsA("BasePart") and "part" or "joint"
+		local owner = object:GetAttribute(STAMP_TOKEN)
 		local stamped = false
 		for _, name in names do
 			if
