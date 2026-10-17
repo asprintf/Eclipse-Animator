@@ -111,11 +111,13 @@ local secondaryButtonRefs = {}
 local optionRefreshers = {}
 local paramSlots = {}
 local parametersFrame = nil
+local resetBezierButton
 local parametersEmptyLabel = nil
 local parametersEmptyText, curvePreviewFrame
 local bezierHandle1 = nil
 local bezierHandle2 = nil
 local pendingDragSnapshots = nil
+local handleDragging = false
 local cameraValueRow, cameraValueField, valuePanel
 local refreshParametersUI
 
@@ -153,6 +155,10 @@ local function pointInFrame(x, y, frame)
 	local pos = frame.AbsolutePosition
 	local size = frame.AbsoluteSize
 	return x >= pos.X and x <= pos.X + size.X and y >= pos.Y and y <= pos.Y + size.Y
+end
+
+local function pointerHeld()
+	return handleDragging or UserInputService.isPointerHeld()
 end
 
 local function asString(v)
@@ -315,6 +321,9 @@ local function resolveSelectedOptionForSubMenu(subMenuName)
 				if
 					not (source._MixedFields and source._MixedFields[field])
 					and asString(source[field] or Defaults[field]) == row.apply.value
+					and not (field == "EasingDirection" and row.apply.value == "Automatic"
+						and Easing.styleName(source.EasingStyle or Defaults.EasingStyle) == "Bezier"
+						and not ChannelEasing.isAutomaticBezier(source))
 				then
 					return row.id
 				end
@@ -519,6 +528,7 @@ local function wireDropdownButtonWithSubFrame(btn, subFrame, offset)
 	subFrame.Visible = false
 
 	local logicallyHovered = false
+	local pinned = false
 	local pollConn = nil
 
 	local activeBgTween = nil
@@ -634,7 +644,9 @@ local function wireDropdownButtonWithSubFrame(btn, subFrame, offset)
 
 		pollConn = RunService.Heartbeat:Connect(function()
 			local mp = UserInputService:GetMouseLocation()
-			if not isMouseInHotZone(mp) then
+			if isMouseInHotZone(mp) then
+				pinned = pointerHeld()
+			elseif not pinned and not handleDragging then
 				logicallyHovered = false
 				applyClosed()
 				subFrame.Visible = false
@@ -677,6 +689,7 @@ local function wireDropdownButtonWithSubFrame(btn, subFrame, offset)
 
 	local function reset()
 		stopPolling()
+		pinned = false
 		if logicallyHovered then
 			logicallyHovered = false
 			if activeBgTween then
@@ -738,7 +751,7 @@ end
 local function wireAllButtons(root, buttonRefs, onOptionClick)
 	local dropdownsFolder = root.Parent
 	for _, desc in ipairs(root:GetDescendants()) do
-		if desc:IsA("GuiButton") then
+		if desc:IsA("GuiButton") and desc ~= resetBezierButton then
 			local hasArrow = desc:FindFirstChild("Arrow") ~= nil
 			local subFrame = nil
 			if hasArrow and dropdownsFolder then
@@ -837,7 +850,9 @@ local function close(flushPending)
 		end
 
 		picker.frame.Visible = false
-		picker.frame.Parent = picker.parent
+		if picker.frame.Parent and picker.parent.Parent then
+			picker.frame.Parent = picker.parent
+		end
 		picker.frame.Position = picker.position
 		picker.frame.AnchorPoint = picker.anchor
 		for object, z in picker.zindexes or {} do
@@ -1352,6 +1367,7 @@ refreshParametersUI = function()
 	local source = getEffectiveCurveSource()
 	local style = resolveSelectedOptionForSubMenu("InterpolationMode")
 	local layout = PARAM_LAYOUTS[style]
+	if resetBezierButton then resetBezierButton.Visible = style == "Bezier" end
 
 	if parametersEmptyLabel then
 		parametersEmptyLabel.Visible = (layout == nil)
@@ -1422,7 +1438,36 @@ local function recordParameterHistory(before, after, description)
 	end, description, nil)
 end
 
+function KeyframeMenu.resetBezier()
+    if not opened then return end
+    if editingDefaults then
+        setCurveSetting("BezierPoints", getDefaultBezierPoints())
+        defaultCurveDraft = curveSettings()
+    else
+        if not frozenSelection or #frozenSelection == 0 then return end
+        local before, after = {}, {}
+        for _, kd in frozenSelection do before[kd] = snapshotKeyDataEasing(kd) end
+        editEasingTargets(function(kd)
+            if Easing.styleName(kd.EasingStyle or Defaults.EasingStyle) == "Bezier" then kd.BezierPoints = getDefaultBezierPoints() end
+        end)
+        for _, kd in frozenSelection do after[kd] = snapshotKeyDataEasing(kd) end
+        if snapshotsDiffer(before, after) then
+            State.currentProjectSaved = false
+            recordParameterHistory(before, after, "Reset Bezier parameters")
+        end
+    end
+    refreshParametersUI()
+    refreshCurveGraph(true)
+    if not editingDefaults then refreshAnimationAfterEasingChange() end
+end
+
 local function onBezierHandleChange(phase, idx, gx, gy)
+	if phase == "begin" then
+		handleDragging = true
+	elseif phase == "end" then
+		handleDragging = false
+	end
+
 	if not opened then
 		return
 	end
@@ -1580,7 +1625,7 @@ local function applyOptionToFrozenSelection(subMenuName, optionName)
 
 	editEasingTargets(function(kd)
 		if rowDef and rowDef.apply then
-			kd[rowDef.apply.field] = rowDef.apply.value
+			ChannelEasing.setOption(kd, rowDef.apply.field, rowDef.apply.value)
 		elseif subMenuName == "InterpolationMode" then
 			if optionName == "Confirm" then
 			else
@@ -1738,6 +1783,14 @@ function KeyframeMenu.init(refs)
 		local cc = paramsFrame and paramsFrame:FindFirstChild("ContentContainer")
 		parametersFrame = paramsFrame
 		local paramsHeader = paramsFrame and paramsFrame:FindFirstChild("Header")
+		if paramsHeader then
+			local label
+			resetBezierButton, label = require("Tool").button(paramsHeader, "ResetBezier", "RESET", UDim2.new(), UDim2.new(0, 46, 1, -4), KeyframeMenu.resetBezier)
+			resetBezierButton.AnchorPoint = Vector2.new(0.5, 0.5)
+			resetBezierButton.Position = UDim2.new(1, -27, 0.5, 0)
+			label.TextSize = 9
+			resetBezierButton.Visible = false
+		end
 		parametersEmptyLabel = paramsHeader and paramsHeader:FindFirstChild("Empty") or nil
 		if parametersEmptyLabel then
 			parametersEmptyText = parametersEmptyLabel.Text
@@ -1890,9 +1943,22 @@ function KeyframeMenu.init(refs)
 	local Timeline = State.Timeline
 
 	local function actionCopy()
-		if Timeline and Timeline.CopySelectedKeyframes then
-			Timeline:CopySelectedKeyframes()
+		if not Timeline or not Timeline.CopySelectedKeyframes then
+			return
 		end
+
+		const kfs = frozenSelection
+		if
+			kfs
+			and #kfs > 0
+			and not frozenIsChannelOnly
+			and #Timeline:GetSelectedKeyframesList() == 0
+			and not Timeline:HasAnySelectedChannelKeyframes()
+		then
+			Timeline:SetSelectedKeyframes(kfs)
+		end
+
+		Timeline:CopySelectedKeyframes()
 	end
 
 	local function actionPaste()
@@ -2137,7 +2203,7 @@ function KeyframeMenu.openCurvePicker(owner, values, callback, anchor, button, o
 		end)
 	)
 	if anchor and button then
-		local leftAt
+		local leftAt, pinned = nil, false
 		table.insert(
 			curvePicker.connections,
 			RunService.Heartbeat:Connect(function()
@@ -2155,6 +2221,9 @@ function KeyframeMenu.openCurvePicker(owner, values, callback, anchor, button, o
 					curvePickerHotZone(mp, p, s, b, bs)
 					or focused and focused:IsDescendantOf(frame)
 				then
+					leftAt = nil
+					pinned = pointerHeld()
+				elseif pinned or handleDragging then
 					leftAt = nil
 				else
 					leftAt = leftAt or os.clock()

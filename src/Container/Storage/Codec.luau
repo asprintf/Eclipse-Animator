@@ -10,7 +10,7 @@ local function number(value)
 	return string.format("%.17g", value)
 end
 
-function Codec.encode(value, seen, depth)
+function Codec.encode(value, seen, depth, compact)
 	local kind = typeof(value)
 	if kind == "nil" then
 		return "nil"
@@ -35,7 +35,7 @@ function Codec.encode(value, seen, depth)
 	local function call(name, values)
 		local parts = {}
 		for _, v in values do
-			table.insert(parts, Codec.encode(v, seen, depth))
+			table.insert(parts, Codec.encode(v, seen, depth, compact))
 		end
 
 		return name .. "(" .. table.concat(parts, ", ") .. ")"
@@ -120,6 +120,30 @@ function Codec.encode(value, seen, depth)
 
 		return Codec.encode(a) < Codec.encode(b)
 	end)
+	if compact and #keys > 0 and #keys == #value then
+		local array = true
+		for i, key in keys do
+			if key ~= i then
+				array = false
+				break
+			end
+		end
+		if array then
+			local flat = true
+			for i, item in value do
+				rows[i] = Codec.encode(item, seen, depth + 1, compact)
+				if type(item) == "table" or rows[i]:find("\n", 1, true) then
+					flat = false
+				end
+			end
+			seen[value] = nil
+			if flat then
+				return "{ " .. table.concat(rows, ", ") .. " }"
+			end
+			return "{\n" .. indent .. table.concat(rows, ",\n" .. indent) .. ",\n" .. string.rep("\t", depth) .. "}"
+		end
+	end
+
 	local keywords = {
 		["and"] = true,
 		["break"] = true,
@@ -149,10 +173,10 @@ function Codec.encode(value, seen, depth)
 				and key:match("^[%a_][%w_]*$")
 				and not keywords[key]
 				and key
-			or "[" .. Codec.encode(key, seen, depth + 1) .. "]"
+			or "[" .. Codec.encode(key, seen, depth + 1, compact) .. "]"
 		table.insert(
 			rows,
-			indent .. name .. " = " .. Codec.encode(value[key], seen, depth + 1) .. ","
+			indent .. name .. " = " .. Codec.encode(value[key], seen, depth + 1, compact) .. ","
 		)
 	end
 

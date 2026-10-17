@@ -51,7 +51,7 @@ local function keyboardCoasting()
 end
 
 local function keyboardFiltering()
-	return keyboardCoasting() or not nativeCamera and movementHeld() or arrowHeld() or Preferences.get("DisableCameraWASD") == true
+	return keyboardCoasting() or arrowHeld() or Preferences.get("DisableCameraWASD") == true
 		or Preferences.get("DisableCameraQE") == true
 end
 
@@ -81,6 +81,8 @@ local function commandModifier()
 			Enum.KeyCode.RightAlt,
 			Enum.KeyCode.LeftMeta,
 			Enum.KeyCode.RightMeta,
+			Enum.KeyCode.LeftSuper,
+			Enum.KeyCode.RightSuper,
 		}
 	do
 		if Input:IsKeyDown(key) then
@@ -112,8 +114,7 @@ local function needsKeyboardGuard()
 	end
 
 	for _, key in { Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Q, Enum.KeyCode.E } do
-		if Input:IsKeyDown(key) and (blocked(key) or not nativeCamera and allowed() and not commandModifier()
-			and not (EditorInput.isCapturedKey and EditorInput.isCapturedKey(key))) then
+		if Input:IsKeyDown(key) and blocked(key) then
 			return true
 		end
 	end
@@ -121,7 +122,7 @@ local function needsKeyboardGuard()
 end
 
 local function nativeHeld()
-	return not (drag and drag.fly) and not needsKeyboardGuard()
+	return not (drag and drag.fly) and not (parked and Preferences.get("BlenderCameraBeta")) and not needsKeyboardGuard()
 		and (nativeRight or not nativeCamera and Input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2))
 end
 
@@ -154,7 +155,7 @@ local function uiHeld()
 end
 
 local function yieldWalking()
-	if needsKeyboardGuard() then
+	if needsKeyboardGuard() or Preferences.get("BlenderCameraBeta") and (drag or parked) then
 		return false
 	end
 
@@ -458,7 +459,7 @@ local function consumeMotion(current)
 	if current.fly then
 		current.lookReverse = current.lookReverse
 			or (if current.frame.UpVector.Y < 0 then -1 else 1)
-		current.frame, current.pitchAxis = Math.rotateView(
+		current.frame, current.pitchAxis = Math.lookView(
 			current.frame,
 			current.delta,
 			0.005,
@@ -510,7 +511,7 @@ local function releaseCamera(previous, reason)
 end
 
 function Navigation.stop(keepCamera, reason)
-	local retain = keepCamera and needsKeyboardGuard()
+	local retain = keepCamera and (needsKeyboardGuard() or Preferences.get("BlenderCameraBeta"))
 	local previous = drag
 	drag = nil
 	if layer then
@@ -562,6 +563,21 @@ yieldNative = function(reason)
 	end
 
 	Navigation.stop(false, reason or "native RMB navigation")
+end
+
+local function captureWheel(view)
+	local targets = Focus.targets(refs.State)
+	if #targets == 0 and typeof(refs.State.currentRig) == "Instance" then
+		targets = { refs.State.currentRig }
+	end
+	local bounds = Focus.bounds(targets)
+	local center = bounds and bounds.Position
+	local depth = center and (center - view.CFrame.Position):Dot(view.CFrame.LookVector)
+	local pivot = depth and depth > 0.05 and view.CFrame.Position + view.CFrame.LookVector * depth or nil
+	local pose = Math.capture(view, pivot)
+	pose.pivot = pose.frame.Position + pose.frame.LookVector * pose.depth
+	pose.distance = pose.depth
+	return pose
 end
 
 local function capture(camera, view)
@@ -668,7 +684,8 @@ function Navigation.begin(point, processed, wheelOnly, fly, holdOnly)
 
 	local keyboardOnly = holdOnly or fly
 
-	local cameraPose = pose
+	local cameraPose = wheelOnly and not keyboardOnly and captureWheel(view)
+		or pose
 		or (keyboardOnly and Math.capture(view, view.Focus.Position, 4) or capture(camera, view))
 	drag = {
 		keyboardOnly = keyboardOnly,
@@ -748,8 +765,7 @@ end
 
 local function moveKeyboard(current, dt)
 	if
-		not keyboardFiltering()
-		or commandModifier()
+		commandModifier()
 		or Input:GetFocusedTextBox()
 		or EditorInput.isCapturingKeys()
 		or EditorInput.pointerInWidget()
@@ -833,7 +849,7 @@ function Navigation.step(dt)
 		return
 	end
 
-	if not needsKeyboardGuard() and parked then
+	if not needsKeyboardGuard() and not Preferences.get("BlenderCameraBeta") and parked then
 		Navigation.stop(false, "native permitted movement")
 	end
 
@@ -898,7 +914,7 @@ function Navigation.step(dt)
 				end
 			end
 
-			if walking and not keyboardFiltering() and allowed() then
+			if walking and not keyboardFiltering() and not Preferences.get("BlenderCameraBeta") and allowed() then
 				Navigation.stop(false, "native keyboard navigation")
 				anchor = nil
 				idle = {}
@@ -998,6 +1014,10 @@ function Navigation.step(dt)
 		current.zoomTarget = nil
 	end
 
+	if current.wheelOnly then
+		current.pose.pivot = current.pose.frame.Position + current.pose.frame.LookVector * current.pose.depth
+	end
+
 	current.frame, current.focus = current.pose.frame, CFrame.new(current.pose.pivot)
 	moveKeyboard(current, dt)
 	applyPose(current)
@@ -1029,6 +1049,7 @@ local function aimZoom(current, point)
 		+ direction * (depth / math.max(0.00001, direction:Dot(pose.frame.LookVector)))
 	Math.aimZoom(pose, direction, center)
 	current.zoomPoint = point
+	current.zoomToMouse = Preferences.get("BlenderZoomToMouse") == true
 end
 
 function Navigation.wheel(steps, point)
@@ -1088,9 +1109,13 @@ function Navigation.wheel(steps, point)
 		return true
 	end
 
-	if not drag.pose.zoomPivot then
+	local zoomToMouse = Preferences.get("BlenderZoomToMouse") == true
+	if not drag.pose.zoomPivot or drag.zoomToMouse ~= zoomToMouse
+		or zoomToMouse and drag.zoomPoint ~= point
+	then
+		local remaining = drag.zoomTarget and drag.zoomTarget / drag.pose.distance
 		aimZoom(drag, point)
-		drag.zoomTarget = nil
+		drag.zoomTarget = remaining and drag.pose.distance * remaining or nil
 	end
 
 	local targetPose = table.clone(drag.pose)
@@ -1613,7 +1638,7 @@ function Navigation.init(options)
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			nativeRight = true
 			pointerInput = input
-			if allowed() and (not nativeCamera or needsKeyboardGuard()) then
+			if allowed() and (needsKeyboardGuard() or Preferences.get("BlenderCameraBeta")) then
 				Navigation.stop(true)
 				if Navigation.begin(Input:GetMouseLocation(), processed, false, true) then
 					pointerInput = input
@@ -1736,7 +1761,7 @@ function Navigation.init(options)
 		releaseGizmo()
 	end)
 	connect(Input.InputEnded, function(input)
-		if (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.Down) and not keyboardFiltering() then
+		if (input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.Down) and not keyboardFiltering() and not Preferences.get("BlenderCameraBeta") then
 			Navigation.stop(false, "timeline arrow released")
 		end
 
@@ -1843,7 +1868,8 @@ function Navigation.init(options)
 				then
 					nativeRight = false
 					pointerInput = nil
-					Navigation.stop(false, "pointer gesture ended")
+					consumeMotion(drag)
+					Navigation.stop(allowed(), "pointer gesture ended")
 				end
 			end
 		end)

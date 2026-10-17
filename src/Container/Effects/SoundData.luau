@@ -38,7 +38,7 @@ function Data.playback(sound)
 end
 
 function Data.new()
-	return { AudioId = "", Volume = 0.5, Speed = 1, Duration = 0 }
+	return { AudioId = "", Volume = 0.5, Speed = 1, Duration = 0, Looped = false }
 end
 
 function Data.copy(sounds)
@@ -53,6 +53,7 @@ function Data.copy(sounds)
 				Volume = Data.volume(sound.Volume),
 				Speed = Data.speed(sound.Speed),
 				Duration = number(sound.Duration, 0, 0, 86400),
+                Looped = sound.Looped == true,
 			})
 		end
 	end
@@ -83,6 +84,7 @@ function Data.write(parent, sounds)
 		item:SetAttribute("Volume", sound.Volume)
 		item:SetAttribute("Speed", sound.Speed)
 		item:SetAttribute("Duration", sound.Duration)
+        item:SetAttribute("Looped", sound.Looped == true)
 		item.Parent = folder
 	end
 
@@ -103,6 +105,7 @@ function Data.read(parent)
 			Volume = Data.volume(item:GetAttribute("Volume")),
 			Speed = Data.speed(item:GetAttribute("Speed")),
 			Duration = number(item:GetAttribute("Duration"), 0, 0, 86400),
+            Looped = item:GetAttribute("Looped") == true,
 		})
 	end
 

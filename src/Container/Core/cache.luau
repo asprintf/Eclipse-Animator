@@ -104,6 +104,7 @@ function Mode.withPose(callback)
 	poseCache = scrubCache
 
 	poseCache.hs = setmetatable({}, { __mode = "k" })
+	poseCache.eligible = setmetatable({}, { __mode = "k" })
 	local results = table.pack(pcall(callback))
 	poseCache = nil
 	if not results[1] then
@@ -122,7 +123,7 @@ function Mode.isHead(motor)
 		and (motor.Part0.Name == "Torso" or motor.Part0.Name == "UpperTorso")
 end
 
-function Mode.isEligible(motor)
+local function eligible(motor)
 	if typeof(motor) == "Instance" then
 		return motor:IsA("Motor6D")
 			and motor.Part0 ~= nil
@@ -137,6 +138,21 @@ function Mode.isEligible(motor)
 	return typeof(motor) == "table"
 		and (motor.IsEclipseBoneMotor or motor.IsEclipseArmatureControl)
 		and not motor.IsTranslationOnly
+end
+
+function Mode.isEligible(motor)
+	local memo = poseCache and motor ~= nil and poseCache.eligible
+	if not memo then
+		return eligible(motor)
+	end
+
+	local value = memo[motor]
+	if value == nil then
+		value = eligible(motor)
+		memo[motor] = value
+	end
+
+	return value
 end
 
 function Mode.authored(motor, bucket, time)
@@ -191,7 +207,7 @@ function Mode.inherits(motor, time)
 	return true
 end
 
-function Mode.isEnabled(motor, bucket, time)
+local function enabledAt(motor, bucket, time)
 	if not Mode.isEligible(motor) then
 		return false
 	end
@@ -264,6 +280,23 @@ function Mode.isEnabled(motor, bucket, time)
 	end
 
 	return result
+end
+
+function Mode.isEnabled(motor, bucket, time)
+	local memo = poseCache and motor ~= nil and poseCache.hs
+	local saved = memo and memo[motor]
+	if saved and saved.time == time and saved.bucket == bucket then
+		return saved.value
+	end
+
+	local value = enabledAt(motor, bucket, time)
+	if saved then
+		saved.time, saved.bucket, saved.value = time, bucket, value
+	elseif memo then
+		memo[motor] = { time = time, bucket = bucket, value = value }
+	end
+
+	return value
 end
 
 return Mode

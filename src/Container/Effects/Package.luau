@@ -646,39 +646,6 @@ local function subtitleRows(entries)
 	return rows
 end
 
-local function emitRows(rows)
-	local out = {}
-	for _, row in rows do
-		local plain = true
-		local steps = {}
-		for _, step in row.Path do
-			if
-				step.Name:find("/", 1, true)
-				or step.Name:match("#%d+$")
-				or step.Class:find(".", 1, true)
-			then
-				plain = false
-				break
-			end
-
-			table.insert(
-				steps,
-				step.Class .. "." .. step.Name .. (step.Index > 1 and ("#" .. step.Index) or "")
-			)
-		end
-
-		if not plain then
-			table.insert(out, row)
-		elseif row.Mode == "Exact" then
-			table.insert(out, table.concat(steps, "/"))
-		else
-			table.insert(out, { Mode = row.Mode, Path = table.concat(steps, "/") })
-		end
-	end
-
-	return out
-end
-
 local function eventRows(events, rigNames, sources)
 	local rows = {}
 	for _, event in events do
@@ -707,10 +674,6 @@ local function eventRows(events, rigNames, sources)
 
 		if #(data.Sounds or {}) > 0 then
 			table.insert(row, { "Sounds", data.Sounds })
-		end
-
-		if #(data.Emits or {}) > 0 then
-			table.insert(row, { "Emit", emitRows(data.Emits) })
 		end
 
 		if #(event.Markers or {}) > 0 then
@@ -822,8 +785,7 @@ end
 local guide = [====[
 Eclipse cutscene
 
-This module is yours. Edit it like any other script; the plugin only reads Baked when
-you export again.
+This module is yours. Edit it like any other script!! the plugin only reads Baked when you export again.
 
 ----PLAY IT
 
@@ -854,7 +816,7 @@ Frame values are frames at Cutscene.FPS. Move them, and the cutscene follows.
 Events      Begin runs at Frame, End runs at Frame + Duration. Both get rig, event, parameter
             and context. Custom code uses normal Roblox globals and receives the real rig instance.
             Native waits/tweens use real time; custom code owns cleanup for objects and tasks it creates.
-            Use the built-in Emit, Sounds and Markers tracks for cutscene timing and seeking.
+            Use the built-in Sounds and Markers tracks for cutscene timing and seeking.
             Delete a row or add Enabled = false to skip it.
 Subtitles   Text, Speaker, Frame and Duration. Style holds whatever you changed from the default
             look. Entrance, Exit, InFrames, OutFrames and Keys appear only when they differ.
@@ -887,6 +849,16 @@ cutscene needs is inside the package.
 
 Audio, image, mesh and animation IDs need permission in your experience. Editable meshes need
 the Mesh & Image APIs setting. Restart Play after changing exported ModuleScripts.
+
+----REMOVING CUTSCENES
+
+Eclipse only adds runtime objects when you export a cutscene. If you no longer use cutscenes,
+delete all of these and nothing from Eclipse runs in your game:
+  ReplicatedStorage.EclipseCutscenes (every cutscene and EclipseCutsceneRuntime)
+  StarterPlayer.StarterPlayerScripts.EclipseCutsceneHandler
+The handler only builds its button panel when a Buttons cutscene exists, and it only hides
+the Roblox top bar and core UI while a cutscene plays and you press ctrl + H. It restores
+them when the cutscene stops. Eclipse never changes StarterGui or other place settings.
 ]====]
 
 function Package.build(refs, options, progress)
@@ -988,7 +960,7 @@ function Package.build(refs, options, progress)
 			local function part()
 				local copy = table.clone(track)
 				copy.Samples = batch
-				local source = Codec.encode(copy, nil, 1)
+				local source = Codec.encode(copy, nil, 1, true)
 				if size + #source > 180000 then
 					flush()
 				end
@@ -1000,7 +972,7 @@ function Package.build(refs, options, progress)
 			end
 
 			for _, sample in track.Samples do
-				local encoded = Codec.encode(sample)
+				local encoded = Codec.encode(sample, nil, nil, true)
 				if bytes + #encoded > 90000 and #batch > 0 then
 					part()
 				end
@@ -1127,6 +1099,9 @@ local replacedHandlers = {
 	["96cccde649fe6596"] = true,
 	["8f83073bbcd7000b"] = true,
 	["98d9c1cd71a93c8d"] = true,
+	["78b505c570beeae9"] = true,
+	["d56cbb750e927ad9"] = true,
+	["3b97cf45da39e009"] = true,
 }
 
 local function isGenerated(source)
@@ -1135,6 +1110,35 @@ end
 
 local function isReplaceable(source)
 	return replacedHandlers[fingerprint(source)] == true
+end
+
+function Package.refreshHandlers()
+	const starter = game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")
+	if not starter then
+		return 0
+	end
+
+	const source = HandlerTemplate.Source
+	local count = 0
+	for _, object in starter:GetChildren() do
+		if
+			object:IsA("LocalScript")
+			and object:GetAttribute("EclipseCutsceneHandler") == 1
+			and object.Source ~= source
+			and isReplaceable(object.Source)
+		then
+			const ok = pcall(function()
+				Editor:UpdateSourceAsync(object, function()
+					return source
+				end)
+			end)
+			if ok and object.Source == source then
+				count += 1
+			end
+		end
+	end
+
+	return count
 end
 function Package.installHandler(proposed)
 	local starter = game:GetService("StarterPlayer"):FindFirstChildOfClass("StarterPlayerScripts")

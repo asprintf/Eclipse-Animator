@@ -268,6 +268,8 @@ local OPTIONS = {
 		tip = "Show bone outlines through the rig. IK handles remain visible when this is off.",
 	},
 	{ key = "BoneSelectionAssist", label = "Bone Selection Assist" },
+	{ key = "BoneFrontIndicators", label = "Bone Front Indicators", tip = "Show a small arrow pointing along each bone or body part's forward direction." },
+	{ key = "SelectKeysWithRigParts", label = "Select Keys with Rig Parts", tip = "Selecting a rig part or bone also selects all its timeline keyframes. Off by default." },
 	{
 		key = "BoneSelectionRadius",
 		label = "Bone Selection Radius",
@@ -302,6 +304,17 @@ local OPTIONS = {
 		numeric = true,
 		tip = "0 (default) follows Studio's render rate. Set 5–240 to limit preview updates and reduce work. This does not change the animation's FPS.",
 	},
+	{
+		key = "CameraPreviewMaskOpacity",
+		label = "Camera Preview Mask Opacity",
+		numeric = true,
+		unit = "%",
+		min = 0,
+		max = 100,
+		step = 1,
+		tip = "Darkness of the area outside the camera frame in the camera previewer. 0% is fully clear, 100% is solid black. Default: 45%.",
+	},
+	{ key = "GreenScreenColor", label = "Green Screen Color", color = true },
 	{ key = "ShowBonesInCamera", label = "Show bones in camera" },
 	{ key = "NavigationGizmo", label = "Viewport navigation gizmo" },
 	{
@@ -329,6 +342,11 @@ local OPTIONS = {
 		label = "Keyframe Jump Step",
 		numeric = true,
 		tip = "Number of distinct keyframes moved by Shift+F / Shift+G (or your custom jump shortcuts).",
+	},
+	{
+		key = "JumpKeysOnSelectedRig",
+		label = "Jump Keys On Selected Rig",
+		tip = "Next / previous keyframe jumps only stop on keys of the selected rig: the rig of the selected track, bone, row or keyframe. With nothing selected, every key in the project is used. Pinned bones and Only Show Selected still take priority. Off by default.",
 	},
 	{ key = "DefaultTrackLength", label = "Default Track Length", numeric = true },
 	{ key = "GizmoSize", label = "Gizmo Size", numeric = true },
@@ -442,12 +460,12 @@ local OPTIONS = {
 	{
 		key = "VFXPausePreview",
 		label = "VFX pause preview",
-		tip = "keeps effects frozen while paused.",
+		tip = "Temporarily unavailable. Effects continue in real time instead of freezing when paused.",
 	},
 	{
 		key = "VFXScrubberPreview",
 		label = "VFX scrubber preview",
-		tip = "previews effects while scrubbing, including backwards.",
+		tip = "Temporarily unavailable. Effects emit during playback; scrubbing does not reconstruct them.",
 	},
 	{ key = "FacesByDefault", label = "Faces by default" },
 	{ key = "ShowFKIK", label = "Show FK/IK" },
@@ -490,6 +508,11 @@ local OPTIONS = {
 		tip = "lets you click the white motion path dots to edit their curve handles. turn it off to just look at your paths.",
 	},
 	{ key = "ScaleGizmo", label = "Sizing gizmo (Shift + T)" },
+	{
+		key = "ColorKeysByInterpolation",
+		label = "Color Keys by Interpolation",
+		tip = "Color timeline and graph keys by interpolation: linear green, constant red, Bezier blue, and easing families in distinct colors. Selection and disabled colors still take priority.",
+	},
 	{ key = "ShowLoadMessage", label = "Show load message in Output" },
 }
 
@@ -528,7 +551,9 @@ local GROUPS = {
 			"FrameStep",
 			"AltScrollFrameStep",
 			"KeyframeJumpStep",
+			"JumpKeysOnSelectedRig",
 			"UsePreviousEasing",
+			"ColorKeysByInterpolation",
 		},
 	},
 	{
@@ -542,11 +567,13 @@ local GROUPS = {
 			"SmoothIKTransitions",
 			"BoneStyle",
 			"BoneXRay",
+			"BoneFrontIndicators",
 			"FullBoneTransparency",
 			"HandleBoneTransparency",
 			"CustomBoneTransparency",
 			"ArmatureBoneTransparency",
 			"BoneSelectionAssist",
+			"SelectKeysWithRigParts",
 			"BoneSelectionRadius",
 			"HideBoneLines",
 			"AutomaticOnionSkin",
@@ -590,6 +617,8 @@ local GROUPS = {
 		keys = {
 			"ShowBonesInCamera",
 			"CameraPreviewFPS",
+			"CameraPreviewMaskOpacity",
+			"GreenScreenColor",
 			"CamTargetParentButton",
 			"ImagePreviewerNativeImageScale",
 		},
@@ -800,7 +829,7 @@ local function bindDrag(session, handle)
 	WindowMotion.resetOnOpen(session.window)
 	Chrome.bindDrag(session.window, handle, {
 		disabled = function()
-			return session.closing
+			return session.closing or session.window:GetAttribute("EclipseDocked") == true
 		end,
 		clamp = true,
 		threshold = 3,
@@ -809,7 +838,7 @@ local function bindDrag(session, handle)
 		end,
 	})
 	connect(session, session.window.Parent:GetPropertyChangedSignal("AbsoluteSize"), function()
-		if not session.closing then
+		if not session.closing and not session.window:GetAttribute("EclipseDocked") then
 			hideTip(session)
 			place(session, restingPosition(session))
 		end
@@ -862,157 +891,6 @@ function Editor.blenderSuggestion()
 	end
 
 	return "To get the full Blender feel, enable continuous timeline too."
-end
-
-local function hasAnimationEdits()
-	local state = require("State")
-	local timeline = state.Timeline
-	if not timeline or not state.currentRig then
-		return false
-	end
-
-	if require("History").hasAnimationEdits() then
-		return true
-	end
-
-	local raw = timeline:GetState()
-
-	local function changedKeys(tracks)
-		for motor, bucket in tracks or {} do
-			for frame, key in bucket do
-				if type(frame) ~= "number" or type(key) ~= "table" then
-					continue
-				end
-
-				if frame ~= 0 then
-					return true
-				end
-
-				local rest = (raw.DefaultPose or {})[motor]
-				if typeof(rest) ~= "CFrame" or typeof(key.C0) ~= "CFrame" then
-					return true
-				end
-
-				local delta = rest:ToObjectSpace(key.C0)
-				if
-					delta.Position.Magnitude > 1e-5
-					or (delta.RightVector - Vector3.xAxis).Magnitude > 1e-5
-					or (delta.UpVector - Vector3.yAxis).Magnitude > 1e-5
-				then
-					return true
-				end
-
-				if key.Disabled or key.IK or key.HS or key.HeadFollow then
-					return true
-				end
-
-				if
-					key.Parented ~= nil
-					and key.Parented ~= ((raw.ParentingDefaults or {})[motor] ~= false)
-				then
-					return true
-				end
-
-				local values = timeline:DecomposeC0(rest)
-				for _, points in { key.Channels or {}, key.GraphCurves or {} } do
-					for id, point in points do
-						if point.Disabled then
-							return true
-						end
-
-						local expected = values[id]
-						if id:sub(1, 4) == "rot_" then
-							local x, y, z =
-								require("GraphCurves").euler(rest, point.RotationOrder or "XYZ")
-							expected = ({ rot_x = x, rot_y = y, rot_z = z })[id]
-						end
-
-						if
-							type(point.Value) == "number"
-							and (expected == nil or math.abs(point.Value - expected) > 1e-5)
-						then
-							return true
-						end
-					end
-				end
-
-				for _, scale in key.WholePoseScale or {} do
-					if math.abs(scale - 1) > 1e-5 then
-						return true
-					end
-				end
-			end
-		end
-
-		return false
-	end
-
-	if changedKeys(raw.Keyframes) then
-		return true
-	end
-
-	for _, layer in raw.AnimationLayers and raw.AnimationLayers.layers or {} do
-		if changedKeys(layer.keys) then
-			return true
-		end
-	end
-
-	for _, entries in raw.CurveModifiers or {} do
-		for _, entry in entries do
-			if next(entry.Stack or {}) or entry.Off or entry.Muted or entry.Extrapolation then
-				return true
-			end
-		end
-	end
-
-	if #require("Cache").list(raw) > 0 then
-		return true
-	end
-
-	for _, track in require("Events").all() do
-		if next(track.Events or {}) or next(track.FaceKeys or {}) then
-			return true
-		end
-	end
-
-	return false
-end
-
-local function confirmPreferenceChange(session, key, value, apply)
-	local before = Preferences.get(key)
-	if key ~= "TransformChannels" or before == value or not hasAnimationEdits() then
-		apply()
-		return
-	end
-
-	local state = require("State")
-	local timeline, project = state.Timeline, state.currentAnimations
-	local keys = timeline:GetState().Keyframes
-	local verb = value and "enable" or "disable"
-	require("Confirm").open(
-		refs.ScreenGui,
-		refs.RigItemTemplate,
-		"WARNING",
-		"Are you sure you want to "
-			.. verb
-			.. " transform channels? This will likely mess up your existing animation.",
-		value and "Enable" or "Disable",
-
-		function()
-			if
-				session.closing
-				or not session.window.Parent
-				or state.Timeline ~= timeline
-				or state.currentAnimations ~= project
-				or timeline:GetState().Keyframes ~= keys
-				or Preferences.get(key) ~= before
-			then
-				return
-			end
-
-			apply()
-		end
-	)
 end
 
 function Editor.init(newRefs)
@@ -1229,7 +1107,7 @@ function Editor.open()
 	title.TextSize = 15
 	local dragHandle = make("TextButton", header, "DragHandle", {
 		Text = "",
-		Size = UDim2.new(1, -34, 1, 0),
+		Size = UDim2.new(1, -114, 1, 0),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
@@ -1501,6 +1379,7 @@ function Editor.open()
 	end
 
 	for index, option in OPTIONS do
+		local unavailable = Preferences.unavailableReason(option.key)
 		local row = make("Frame", scroll, option.key, {
 			Size = UDim2.new(1, 0, 0, 36),
 			LayoutOrder = option.order,
@@ -1517,6 +1396,11 @@ function Editor.open()
 			UDim2.new(1, option.choices and -170 or option.numeric and -134 or -96, 1, 0)
 		)
 		optionLabel.TextWrapped = true
+		if unavailable then
+			optionLabel.TextTransparency = 0.55
+			optionLabel.TextSize = 12
+			optionLabel.Text = option.label .. " (temporarily unavailable)"
+		end
 		optionLabel.TextYAlignment = Enum.TextYAlignment.Center
 		local dependent = option.dependsOn ~= nil or option.blenderOnly == true
 		if dependent then
@@ -1826,39 +1710,42 @@ function Editor.open()
 			mark.TextXAlignment = Enum.TextXAlignment.Center
 			mark.ZIndex = 104
 			session.controls[option.key] = toggle
+			if unavailable then
+				toggle.Active, toggle.Interactable, toggle.Selectable = false, false, false
+				toggle.AutoButtonColor = false
+				toggle.BackgroundTransparency = 0.65
+			end
 			connect(session, toggle.Activated, function()
-				if session.closing then
+				if session.closing or unavailable then
 					return
 				end
 
 				local enabling = Preferences.get(option.key) ~= true
-				confirmPreferenceChange(session, option.key, enabling, function()
-					local saved = Preferences.set(option.key, enabling)
-					if saved and enabling and option.key == "HideAnimatorDuringTransform" then
-						require("Notification").show(
-							"HIDE ANIMATOR",
-							"Will not affect docked mode.",
-							5
-						)
-					end
+				local saved = Preferences.set(option.key, enabling)
+				if saved and enabling and option.key == "HideAnimatorDuringTransform" then
+					require("Notification").show(
+						"HIDE ANIMATOR",
+						"Will not affect docked mode.",
+						5
+					)
+				end
 
-					if saved and enabling and option.key == "AutomaticOnionSkin" then
-						require("Notification").show(
-							"POSE GHOSTS",
-							"May cause performance issues. Disable if on a lower-end device.",
-							5
-						)
-					end
+				if saved and enabling and option.key == "AutomaticOnionSkin" then
+					require("Notification").show(
+						"POSE GHOSTS",
+						"May cause performance issues. Disable if on a lower-end device.",
+						5
+					)
+				end
 
-					if saved and enabling and option.key == "BlenderCameraBeta" then
-						local tip = Editor.blenderSuggestion()
-						if tip then
-							require("Notification").show("BLENDER CAMERA", tip, 10)
-						end
+				if saved and enabling and option.key == "BlenderCameraBeta" then
+					local tip = Editor.blenderSuggestion()
+					if tip then
+						require("Notification").show("BLENDER CAMERA", tip, 10)
 					end
+				end
 
-					refresh(option.key)
-				end)
+				refresh(option.key)
 			end)
 		end
 
@@ -1884,13 +1771,18 @@ function Editor.open()
 			"ThemeImg",
 			"Txt"
 		)
+		if unavailable then
+			reset.Active, reset.Interactable, reset.Selectable = false, false, false
+			reset.AutoButtonColor = false
+			reset.ImageTransparency = 0.65
+		end
 		local default = Preferences.defaults()[option.key]
 		table.insert(session.tips, {
 			button = reset,
 			text = "Reset to default: " .. tostring(default) .. (option.unit or ""),
 		})
 		connect(session, reset.Activated, function()
-			if session.closing then
+			if session.closing or unavailable then
 				return
 			end
 
@@ -1903,10 +1795,8 @@ function Editor.open()
 				control:ReleaseFocus()
 			end
 
-			confirmPreferenceChange(session, option.key, default, function()
-				Preferences.set(option.key, default)
-				refresh(option.key, true)
-			end)
+			Preferences.set(option.key, default)
+			refresh(option.key, true)
 		end)
 		if option.tip then
 			local info = tag(
@@ -1997,6 +1887,7 @@ function Editor.open()
 		session.hoverDialog = require("HoverDialog").initialize(tip, refs.HoverDialog.mouse)
 	end
 
+	require("Tool").attachPopup(window, header, refs, "PreferencesEditor", "PREFERENCES", Vector2.new(WIDTH, 320), Editor.close)
 	bindDrag(session, dragHandle)
 	for _, tip in session.tips do
 		bindTip(session, tip.button, tip.text)

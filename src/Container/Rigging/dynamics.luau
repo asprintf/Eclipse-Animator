@@ -34,26 +34,65 @@ function Bake.meshes(rig)
 	return found
 end
 
-local function roots(mesh)
-	local all, result, names = {}, {}, {}
-	for _, bone in mesh:GetDescendants() do
-		if dynamicBone(bone) then
-			assert(
-				not names[bone.Name],
-				"Bone Dynamics needs unique bone names within each mesh: " .. bone.Name
-			)
-			names[bone.Name] = bone
-			table.insert(all, bone)
+local function topmost(list)
+	const chosen, taken, result = {}, {}, {}
+	for _, object in list do
+		chosen[object] = true
+	end
+
+	for _, object in list do
+		local parent, covered = object.Parent, false
+		while parent and parent:IsA("Attachment") do
+			if chosen[parent] then
+				covered = true
+				break
+			end
+
+			parent = parent.Parent
+		end
+
+		if not covered and not taken[object] then
+			taken[object] = true
+			table.insert(result, object)
 		end
 	end
 
-	local configured = mesh:GetAttribute("Roots")
+	return result
+end
+
+local function sortByPath(owner, list)
+	const keys = {}
+	for _, object in list do
+		keys[object] = Bake.path(owner, object)
+	end
+
+	table.sort(list, function(a, b)
+		return keys[a] < keys[b]
+	end)
+	return list
+end
+
+local function roots(mesh)
+	const all, named = {}, {}
+	for _, bone in mesh:GetDescendants() do
+		if dynamicBone(bone) then
+			table.insert(all, bone)
+			named[bone.Name] = named[bone.Name] or {}
+			table.insert(named[bone.Name], bone)
+		end
+	end
+
+	const result = {}
+	const configured = mesh:GetAttribute("Roots")
 	if type(configured) == "string" and configured:match("%S") then
 		for name in configured:gmatch("[^,]+") do
-			name = name:match("^%s*(.-)%s*$")
-			table.insert(result, assert(names[name], "Missing Bone Dynamics root: " .. name))
+			for _, bone in named[name:match("^%s*(.-)%s*$")] or {} do
+				table.insert(result, bone)
+			end
 		end
-	else
+	end
+
+	if #result == 0 then
 		for _, bone in all do
 			if not bone.Parent:IsA("Bone") then
 				table.insert(result, bone)
@@ -61,19 +100,7 @@ local function roots(mesh)
 		end
 	end
 
-	for i, a in result do
-		for j, b in result do
-			assert(
-				i == j or (a ~= b and not a:IsDescendantOf(b)),
-				"Bone Dynamics roots must not overlap"
-			)
-		end
-	end
-
-	table.sort(result, function(a, b)
-		return a.Name < b.Name
-	end)
-	return result, all
+	return sortByPath(mesh, topmost(result)), all
 end
 
 Bake.roots = roots
@@ -119,25 +146,88 @@ function Bake.motors(rig)
 		end
 	end
 
-	table.sort(list, function(a, b)
-		return Bake.path(rig, a) < Bake.path(rig, b)
-	end)
-	return list
+	return sortByPath(rig, list)
 end
 
-function Bake.selection(rig, state)
-	local selected = {}
+local function chainsOf(rig, object, motors, add)
+	if typeof(object) ~= "Instance" or not (object == rig or object:IsDescendantOf(rig)) then
+		return
+	end
 
-	local function add(m)
-		local object = typeof(m) == "table" and rawget(m, "_bone") or m
+	if dynamicBone(object) or nativeMotor(object, rig) then
+		add(object)
+		return
+	end
+
+	local bones = false
+	for _, child in object:GetDescendants() do
+		if dynamicBone(child) then
+			add(child)
+			bones = true
+		end
+	end
+
+	if bones then
+		return
+	end
+
+	const part = object:IsA("BasePart")
+	for _, m in motors do
+		if m.Part1 == object or not part and m.Part1:IsDescendantOf(object) then
+			add(m)
+		end
+	end
+end
+
+local function encodeSelection(rig, objects)
+	const paths = {}
+	for _, object in topmost(objects) do
+		table.insert(paths, Bake.path(rig, object))
+	end
+
+	table.sort(paths)
+	return game.HttpService:JSONEncode(paths), #paths
+end
+
+local function collector(rig)
+	const objects, seen = {}, {}
+	return objects, function(m)
+		const object = typeof(m) == "table" and rawget(m, "_bone") or m
 		if
 			typeof(object) == "Instance"
+			and not seen[object]
 			and object:IsDescendantOf(rig)
 			and (dynamicBone(object) or nativeMotor(object, rig))
 		then
-			selected[Bake.path(rig, object)] = true
+			seen[object] = true
+			table.insert(objects, object)
 		end
 	end
+end
+
+function Bake.detect(rig)
+	if typeof(rig) ~= "Instance" or not rig.Parent then
+		return nil, 0
+	end
+
+	const objects, add = collector(rig)
+	local motors
+	for _, object in game:GetService("Selection"):Get() do
+		if object == rig or object:IsDescendantOf(rig) then
+			motors = motors or Bake.motors(rig)
+			chainsOf(rig, object, motors, add)
+		end
+	end
+
+	if #objects == 0 then
+		return nil, 0
+	end
+
+	return encodeSelection(rig, objects)
+end
+
+function Bake.selection(rig, state)
+	const objects, add = collector(rig)
 
 	for item in state.Rig and state.Rig._selectedItems or {} do
 		local row = item.parentBoneItem or item
@@ -155,46 +245,63 @@ function Bake.selection(rig, state)
 		end
 	end
 
+	local motors
 	for _, object in game:GetService("Selection"):Get() do
-		add(object)
-		if object:IsA("BasePart") then
-			for _, m in Bake.motors(rig) do
-				if m.Part1 == object then
-					add(m)
-				end
+		if object == rig or object:IsDescendantOf(rig) then
+			motors = motors or Bake.motors(rig)
+			chainsOf(rig, object, motors, add)
+		end
+	end
+
+	assert(
+		#objects > 0,
+		"Select the rig, a mesh, bones or Motor6D joints in the timeline or Explorer first"
+	)
+	return encodeSelection(rig, objects)
+end
+
+local function selectionMask(rig, encoded)
+	if type(encoded) ~= "string" or not encoded:match("%S") then
+		return nil
+	end
+
+	local ok, paths = pcall(game.HttpService.JSONDecode, game.HttpService, encoded)
+	if not ok or type(paths) ~= "table" then
+		paths = {}
+		for name in encoded:gmatch("[^,]+") do
+			table.insert(paths, (name:match("^%s*(.-)%s*$")))
+		end
+	end
+
+	const found, named = {}, {}
+	for _, object in rig:GetDescendants() do
+		if dynamicBone(object) or nativeMotor(object, rig) then
+			found[Bake.path(rig, object)] = object
+			named[object.Name] = named[object.Name] or {}
+			table.insert(named[object.Name], object)
+		end
+	end
+
+	const selected = {}
+	local matched = false
+	for _, path in paths do
+		if type(path) ~= "string" then
+			continue
+		end
+
+		const object = found[path]
+		if object then
+			selected[object] = true
+			matched = true
+		else
+			for _, candidate in named[path] or {} do
+				selected[candidate] = true
+				matched = true
 			end
 		end
 	end
 
-	local paths = {}
-	for path in selected do
-		table.insert(paths, path)
-	end
-
-	table.sort(paths)
-	assert(#paths > 0, "Select bones or Motor6D joints in the timeline or Explorer first")
-	return game.HttpService:JSONEncode(paths), #paths
-end
-
-local function selectionMask(rig, encoded)
-	if not encoded or encoded == "" then
-		return nil
-	end
-
-	local paths = game.HttpService:JSONDecode(encoded)
-	assert(type(paths) == "table" and #paths > 0, "Select at least one chain")
-	local found = {}
-	for _, object in rig:GetDescendants() do
-		if dynamicBone(object) or nativeMotor(object, rig) then
-			found[Bake.path(rig, object)] = object
-		end
-	end
-
-	local selected = {}
-	for _, path in paths do
-		selected[assert(found[path], "A selected chain changed. Select the chains again.")] = true
-	end
-
+	assert(matched, "The selected chains no longer exist. Select the chains again.")
 	return selected
 end
 
@@ -226,16 +333,28 @@ local function boneRoots(mesh, mask)
 		end
 	end
 
-	local names = {}
-	for _, bone in all do
-		assert(
-			not names[bone.Name],
-			"Bone Dynamics needs unique bone names within each mesh: " .. bone.Name
-		)
-		names[bone.Name] = true
+	return selected, all
+end
+
+local function mirror(source, copy, map)
+	const copies = copy:GetChildren()
+	local at = 1
+	for _, child in source:GetChildren() do
+		if not child.Archivable then
+			continue
+		end
+
+		const other = copies[at]
+		if not other or other.Name ~= child.Name or other.ClassName ~= child.ClassName then
+			break
+		end
+
+		at += 1
+		map[child] = other
+		mirror(child, other, map)
 	end
 
-	return selected, all
+	return map
 end
 
 local function motorWorker(rig, motors, mask)
@@ -615,6 +734,7 @@ function Bake.run(refs, rig, settings, checkpoint, makeKey, previous)
 			end
 
 			local clone = assert(mesh:Clone(), "The skinned mesh must be archivable")
+			const copies = mirror(mesh, clone, {})
 			local worker = { mesh = mesh, clone = clone, pairs = {} }
 			table.insert(workers, worker)
 			for _, object in clone:GetDescendants() do
@@ -627,20 +747,31 @@ function Bake.run(refs, rig, settings, checkpoint, makeKey, previous)
 				end
 			end
 
-			local byName = {}
-			for _, bone in clone:GetDescendants() do
-				if dynamicBone(bone) then
-					byName[bone.Name] = bone
-				end
+			local function copyOf(bone)
+				const other = copies[bone]
+				return other and other:IsDescendantOf(clone) and other or nil
 			end
 
 			local cloneRoots = {}
 			for _, bone in selected do
-				table.insert(cloneRoots, byName[bone.Name])
+				const other = copyOf(bone)
+				if other then
+					table.insert(cloneRoots, other)
+				end
+			end
+
+			if #cloneRoots == 0 then
+				table.remove(workers)
+				clone:Destroy()
+				continue
 			end
 
 			for _, bone in all do
-				local other = byName[bone.Name]
+				local other = copyOf(bone)
+				if not other then
+					continue
+				end
+
 				other.CFrame = bone.CFrame * bone.Transform
 				other.Transform = CFrame.identity
 				local included = false

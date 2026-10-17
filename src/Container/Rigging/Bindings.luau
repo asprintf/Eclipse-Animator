@@ -1025,6 +1025,14 @@ return {
 		Dispatch = true,
 	},
 	{
+		Action = "R15ToR6",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "R15 to R6",
+		Dispatch = true,
+	},
+	{
 		Action = "ImportToRig",
 		Key = false,
 		Modifiers = {},

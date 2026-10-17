@@ -236,7 +236,7 @@ function Notification.show(header, description, duration, category)
 			and duration < math.huge
 			and duration
 		or Behavior.NotificationDuration
-	task.delay(math.min(lifetime, category == "GreasePencilFirstOpen" and 7 or 5), function()
+	task.delay(math.min(lifetime, (category == "GreasePencilFirstOpen" or category == "UpdateAvailable") and 7 or 5), function()
 		Notification.remove(notif)
 	end)
 	return notif

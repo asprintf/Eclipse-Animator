@@ -85,6 +85,7 @@ function Sounds.prepare(timeline, isCurrent)
 
 				sound.Name = "EclipseEventSound"
 				sound.SoundId = id
+				sound.Looped = data.Looped == true
 				sound.Volume = Data.volume(data.Volume)
 				sound.PlaybackSpeed = Data.speed(data.Speed)
 				sound.Archivable = false
@@ -173,11 +174,13 @@ function Sounds.play(rig, event, elapsed, timeline)
 		local speed = Data.speed(data.Speed)
 		local offset = math.max(0, elapsed) * speed
 		stop(entry)
-		if not rig.Parent or offset >= sound.TimeLength then
+		if not rig.Parent or sound.TimeLength <= 0 or not data.Looped and offset >= sound.TimeLength then
 			continue
 		end
 
-		sound.Volume = Data.volume(data.Volume)
+		sound.Looped = data.Looped == true
+        if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
+        sound.Volume = Data.volume(data.Volume)
 		sound.PlaybackSpeed = speed
 		sound.TimePosition = offset
 		active[entry] = true
@@ -227,12 +230,14 @@ function Sounds.scrub(timeline, time)
 				local sound = entry.sound
 				local speed = Data.speed(data.Speed)
 				local offset = (time - start) * speed
-				if sound.SoundId ~= id or not sound.IsLoaded or offset >= sound.TimeLength then
+				if sound.SoundId ~= id or not sound.IsLoaded or sound.TimeLength <= 0 or not data.Looped and offset >= sound.TimeLength then
 					continue
 				end
 
 				wanted[entry] = true
-				sound.Volume = Data.volume(data.Volume)
+				sound.Looped = data.Looped == true
+        if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
+        sound.Volume = Data.volume(data.Volume)
 				sound.PlaybackSpeed = speed
 				if
 					not active[entry]

@@ -8,6 +8,10 @@ local Timing = require("Timing")
 local RunService = game:GetService("RunService")
 local Simulation = {}
 local Path = require("Path")
+const REST_SPEED = 0.05
+const COLLAPSE_SPIN = 1.2
+const WARM_STEP = 0.001
+const WARM_TIME = 3
 
 local function finite(value, low, high)
 	return typeof(value) == "number" and value == value and value >= low and value <= high
@@ -126,11 +130,18 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 	local held, groups, initialVelocity, bodyFor = {}, {}, {}, {}
 	local activeCount = 0
 	local retired, lastPose, stepParts, guides = {}, {}, {}, {}
-	local released = {}
+	local released, freed = {}, {}
+	const report = { removed = 0, reanchored = 0, held = 0, stepped = 0, frozen = false }
 	local sweep
 	local dt = (settings.speed or 1) / settings.fps
 	local restoreCollide, collisionGroups, movers = {}, {}, {}
+	const extras, proxyOwner, proxies = {}, {}, {}
 	local PhysicsService = game:GetService("PhysicsService")
+
+	local function apart(a, b)
+		const ignore = Instance.new("NoCollisionConstraint")
+		ignore.Part0, ignore.Part1, ignore.Parent = a, b, folder
+	end
 
 	local ok, result = xpcall(function()
 		for _, body in bodies do
@@ -160,6 +171,33 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			part.Parent = folder
 			bySource[body.part] = part
 			table.insert(parts, part)
+			extras[part] = {}
+			proxyOwner[part] = part
+			table.insert(proxies, part)
+			for _, item in body.attached or {} do
+				const source = item.part
+				if not source.Parent or not source:IsA("BasePart") then
+					continue
+				end
+
+				const extra = Instance.fromExisting(source)
+				extra.Name = source.Name
+				extra.Size = source.Size
+				extra.CFrame = body.frame * item.offset
+				extra.Anchored, extra.Transparency, extra.Locked = false, 1, true
+				extra.CanCollide, extra.CanTouch, extra.CanQuery, extra.CastShadow =
+					true, false, false, false
+				extra.CollisionGroup = "Default"
+				extra.Massless = true
+				extra.CustomPhysicalProperties = part.CustomPhysicalProperties
+				extra.Parent = folder
+				const weld = Instance.new("WeldConstraint")
+				weld.Part0, weld.Part1, weld.Parent = part, extra, folder
+				table.insert(extras[part], extra)
+				proxyOwner[extra] = part
+				table.insert(proxies, extra)
+			end
+
 			poses[body.part] = { [settings.first] = body.frame }
 			lastPose[part] = body.frame
 			held[part] = settings.hold == true
@@ -240,7 +278,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				local weld = Instance.new("WeldConstraint")
 
 				weld.Part0, weld.Part1, weld.Parent = a, b, folder
-			else
+			elseif not link.loose then
 				local aa = Instance.new("Attachment")
 
 				aa.CFrame, aa.Parent = a.CFrame:ToObjectSpace(link.frame), a
@@ -286,6 +324,9 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 					table.insert(collisionGroups, name)
 					for _, part in byKey[key] do
 						part.CollisionGroup = name
+						for _, extra in extras[part] do
+							extra.CollisionGroup = name
+						end
 					end
 				end
 
@@ -308,6 +349,16 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 						local ignore = Instance.new("NoCollisionConstraint")
 
 						ignore.Part0, ignore.Part1, ignore.Parent = a, parts[j], folder
+						for _, other in extras[parts[j]] do
+							apart(a, other)
+						end
+
+						for _, extra in extras[a] do
+							apart(extra, parts[j])
+							for _, other in extras[parts[j]] do
+								apart(extra, other)
+							end
+						end
 					end
 
 					budget(settings.first)
@@ -322,6 +373,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 			held[part] = nil
 			part.Anchored = false
+			freed[part] = true
 			activeCount += 1
 			table.insert(released, part)
 			part.AssemblyLinearVelocity = initialVelocity[part].linear
@@ -336,10 +388,20 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				if not retired[part] and not part:IsDescendantOf(folder) then
 					retired[part] = true
 					held[part] = nil
+					report.removed += 1
 				end
 
 				if not retired[part] then
+					if freed[part] and part.Anchored then
+						part.Anchored = false
+						report.reanchored += 1
+					end
+
 					table.insert(stepParts, part)
+					for _, extra in extras[part] do
+						table.insert(stepParts, extra)
+					end
+
 					if not part.Anchored then
 						activeCount += 1
 					end
@@ -354,7 +416,57 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 		end
 
+		local function awaken(frame)
+			const first = next(freed)
+			if step or not first then
+				return
+			end
+
+			const probe = Instance.new("Part")
+			probe.Name = "EclipsePhysicsProbe"
+			probe.Size = Vector3.one * 0.2
+			probe.CFrame = CFrame.new(first.Position)
+			probe.Anchored, probe.Transparency, probe.Locked = false, 1, true
+			probe.CanCollide, probe.CanTouch, probe.CanQuery, probe.CastShadow =
+				false, false, false, false
+			probe.Parent = folder
+			probe.AssemblyLinearVelocity = Vector3.yAxis * 50
+			const origin = probe.Position
+			const deadline = os.clock() + WARM_TIME
+			repeat
+				RunService.Heartbeat:Wait()
+				checkpoint(frame)
+				liveParts()
+				table.insert(stepParts, probe)
+				workspace:StepPhysics(WARM_STEP, stepParts)
+			until probe.Position ~= origin or os.clock() >= deadline
+
+			report.frozen = probe.Position == origin
+			probe:Destroy()
+		end
+
 		folder.Parent = workspace
+		if #proxies > #parts then
+			const query = OverlapParams.new()
+			query.FilterType = Enum.RaycastFilterType.Include
+			query.FilterDescendantsInstances = proxies
+			query.RespectCanCollide = true
+			for _, extra in proxies do
+				const holder = proxyOwner[extra]
+				if holder == extra then
+					continue
+				end
+
+				for _, other in workspace:GetPartsInPart(extra, query) do
+					if proxyOwner[other] ~= holder then
+						apart(extra, other)
+					end
+				end
+
+				budget(settings.first)
+			end
+		end
+
 		if settings.selfCollision ~= false then
 			local query = OverlapParams.new()
 			query.FilterType = Enum.RaycastFilterType.Include
@@ -388,6 +500,66 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 		sweep.FilterDescendantsInstances = { folder }
 		sweep.RespectCanCollide = true
 		if not settings.hold then
+			const children, steered = {}, {}
+			for _, link in links do
+				if bySource[link.a] and bySource[link.b] then
+					children[bySource[link.b]] = true
+				end
+			end
+
+			local function bottom(part)
+				const frame, size = bodyFor[part].frame, part.Size * 0.5
+				return frame.Y
+					- math.abs(frame.RightVector.Y) * size.X
+					- math.abs(frame.UpVector.Y) * size.Y
+					- math.abs(frame.LookVector.Y) * size.Z
+			end
+
+			for _, guide in settings.guides or (settings.guide and { settings.guide } or {}) do
+				const body = bodies[guide.index]
+				steered[body.group or body.part] = true
+			end
+
+			for group, members in groups do
+				if #members < 2 or steered[group] then
+					continue
+				end
+
+				local resting = true
+				for _, part in members do
+					const motion = initialVelocity[part]
+					if
+						motion.linear.Magnitude > REST_SPEED
+						or motion.angular.Magnitude > REST_SPEED
+					then
+						resting = false
+						break
+					end
+				end
+
+				if resting then
+					local root, center, low = members[1], Vector3.zero, math.huge
+					for _, part in members do
+						if children[root] and not children[part] then
+							root = part
+						end
+
+						center += bodyFor[part].frame.Position
+						low = math.min(low, bottom(part))
+					end
+
+					center /= #members
+					const pivot = Vector3.new(center.X, low, center.Z)
+					const spin = bodyFor[root].frame.RightVector * COLLAPSE_SPIN
+					for _, part in members do
+						initialVelocity[part] = {
+							linear = spin:Cross(bodyFor[part].frame.Position - pivot),
+							angular = spin,
+						}
+					end
+				end
+			end
+
 			for _, part in parts do
 				release(part)
 			end
@@ -486,6 +658,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			})
 		end
 
+		awaken(settings.first)
 		table.clear(released)
 		local impulses = {}
 		for frame = settings.first + 1, settings.last do
@@ -635,6 +808,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				end
 
 				table.clear(released)
+				awaken(frame)
 			end
 
 			for _, impulse in impulses do
@@ -681,6 +855,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 
 			if activeCount > 0 then
+				report.stepped += 1
 				if step then
 					step(dt, stepParts)
 				else
@@ -860,6 +1035,12 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 		end
 
+		for _, part in parts do
+			if held[part] and not retired[part] then
+				report.held += 1
+			end
+		end
+
 		return poses
 	end, debug.traceback)
 	folder:Destroy()
@@ -879,7 +1060,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 	end
 
 	assert(ok, result)
-	return result
+	return result, report
 end
 
 return Simulation

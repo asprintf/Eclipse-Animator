@@ -1,4 +1,5 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -165,6 +166,15 @@ local function advance(q, v)
 	return normalize(multiply(q, expPure({ x = v.X, y = v.Y, z = v.Z, w = 0 })))
 end
 
+local function limited(v, limit)
+	const length = v.Magnitude
+	if length ~= length or length == math.huge then
+		return Vector3.zero
+	end
+
+	return if length > limit then v * (limit / length) else v
+end
+
 local function velocity(before, current, after, leftTime, rightTime, leftLength, rightLength, mode)
 	if not before or not after then
 		return Vector3.zero
@@ -212,8 +222,9 @@ function Quaternion.automaticBezier(segment, before, previous, following, after)
 			segment.nextRight,
 			segment.nextHandle
 		)
-	local a = advance(previous, out * segment.prevRight)
-	local b = advance(following, -incoming * segment.nextLeft)
+	const reach = math.min(rotationVector(previous, following).Magnitude * 0.5, math.pi * 0.5)
+	local a = advance(previous, limited(out * segment.prevRight, reach))
+	local b = advance(following, limited(-incoming * segment.nextLeft, reach))
 	local u = segment.u
 	local p, q, r = slerp(previous, a, u), slerp(a, b, u), slerp(b, following, u)
 	return normalize(slerp(slerp(p, q, u), slerp(q, r, u), u))

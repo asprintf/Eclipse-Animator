@@ -44,10 +44,32 @@ local function recover(constraint)
 	constraint:SetAttribute("EclipseConstraintRestC0", nil)
 end
 
+local function restoreMotor(motor)
+	local rest = motor:GetAttribute("EclipseConstraintBorrowedC0")
+	if typeof(rest) == "CFrame" then
+		local owner, scale = motor.Parent, 1
+		local original = motor:GetAttribute("EclipseConstraintBorrowedScale")
+		while original and owner do
+			if owner:IsA("Model") and owner:GetAttribute("EclipseNativeJointScale") then
+				scale = owner:GetScale() / original
+				break
+			end
+			owner = owner.Parent
+		end
+		motor.C0 = rescale(rest, scale)
+		motor.C1 = rescale(motor:GetAttribute("EclipseConstraintBorrowedC1") or motor.C1, scale)
+		motor:SetAttribute("EclipseConstraintBorrowedScale", nil)
+		motor:SetAttribute("EclipseConstraintBorrowedC0", nil)
+		motor:SetAttribute("EclipseConstraintBorrowedC1", nil)
+	else
+		motor:Destroy()
+	end
+end
+
 function Joints.recover(scope)
 	for _, motor in RigTraversal.descendants(scope) do
-		if motor:IsA("Motor6D") and motor:GetAttribute("EclipseConstraintProxy") then
-			motor:Destroy()
+		if motor:IsA("Motor6D") and (motor:GetAttribute("EclipseConstraintProxy") or motor:GetAttribute("EclipseConstraintBorrowedC0")) then
+			restoreMotor(motor)
 		end
 	end
 
@@ -74,7 +96,7 @@ local function remove(entry)
 	end
 
 	for constraint, row in entry.rows do
-		row.motor:Destroy()
+		restoreMotor(row.motor)
 		if constraint.Parent then
 			recover(constraint)
 		end
@@ -157,7 +179,7 @@ function Joints.prepare(rig)
 	local ok, err = xpcall(function()
 		for constraint, row in entry.rows do
 			if not constraint:IsDescendantOf(rig) or not row.motor.Parent then
-				row.motor:Destroy()
+				restoreMotor(row.motor)
 				if constraint.Parent then
 					recover(constraint)
 				end
@@ -166,14 +188,17 @@ function Joints.prepare(rig)
 			end
 		end
 
-		local occupied = {}
+		local occupied, claimed = {}, {}
+		for _, row in entry.rows do
+			if row.motor.Part1 then claimed[row.motor.Part1] = true end
+		end
 		for _, motor in RigTraversal.rigDescendants(rig) do
 			if
 				motor:IsA("Motor6D")
 				and motor.Part1
 				and not motor:GetAttribute("EclipseConstraintProxy")
 			then
-				occupied[motor.Part1] = true
+				if not occupied[motor.Part1] or motor.Enabled then occupied[motor.Part1] = motor end
 			end
 		end
 
@@ -192,16 +217,25 @@ function Joints.prepare(rig)
 				or not b.Parent
 				or not a.Parent:IsA("BasePart")
 				or not b.Parent:IsA("BasePart")
-				or occupied[b.Parent]
+				or claimed[b.Parent]
+				or occupied[b.Parent] and (occupied[b.Parent].Enabled or occupied[b.Parent].Part0 ~= a.Parent)
 			then
 				continue
 			end
 
-			local motor = Instance.new("Motor6D")
-			motor.Name = constraint.Name
-			motor.Archivable = false
-			motor.Enabled = false
-			motor:SetAttribute("EclipseConstraintProxy", true)
+			local motor = occupied[b.Parent]
+			local borrowed = motor ~= nil
+			if borrowed then
+				motor:SetAttribute("EclipseConstraintBorrowedC0", motor.C0)
+				motor:SetAttribute("EclipseConstraintBorrowedC1", motor.C1)
+			motor:SetAttribute("EclipseConstraintBorrowedScale", rig:GetScale())
+			else
+				motor = Instance.new("Motor6D")
+				motor.Name = constraint.Name
+				motor.Archivable = false
+				motor.Enabled = false
+				motor:SetAttribute("EclipseConstraintProxy", true)
+			end
 			motor.C0 = a.CFrame * constraint.Transform
 			motor.C1 = b.CFrame
 			motor.Part0 = a.Parent
@@ -211,8 +245,9 @@ function Joints.prepare(rig)
 			constraint:SetAttribute("EclipseConstraintEnabled", constraint.Enabled)
 			constraint:SetAttribute("EclipseConstraintTransform", constraint.Transform)
 			constraint:SetAttribute("EclipseConstraintRestC0", a.CFrame)
-			motor.Parent = constraint.Parent
-			occupied[b.Parent] = true
+			if not borrowed then motor.Parent = constraint.Parent end
+			occupied[b.Parent] = motor
+			claimed[b.Parent] = true
 		end
 
 		entry.dirty = false
@@ -250,6 +285,7 @@ function Joints.applyWorlds(rig, desired)
 	end
 
 	local map, parts, seen = {}, {}, {}
+	const welds = {}
 	local passive = RigTraversal.passiveMotors(rig)
 
 	local function part(value)
@@ -266,7 +302,11 @@ function Joints.applyWorlds(rig, desired)
 			item:IsA("JointInstance")
 			and item.Part0
 			and item.Part1
-			and not (item:GetAttribute("EclipseAccessorySource") and not item.Enabled)
+			and (
+				item.Enabled
+				or item:GetAttribute("EclipseConstraintProxy")
+				or item:GetAttribute("EclipseConstraintBorrowedC0")
+			)
 		then
 			local accessory = item.Part0:FindFirstAncestorOfClass("Accessory")
 			if passive[item] or accessory and not item.Part1:IsDescendantOf(accessory) then
@@ -287,23 +327,9 @@ function Joints.applyWorlds(rig, desired)
 			and item.Part1
 			and not (item:GetAttribute("EclipseAccessorySource") and not item.Enabled)
 		then
-			local a, b = item.Part0, item.Part1
-			local accessory = a:FindFirstAncestorOfClass("Accessory")
-			if accessory and not b:IsDescendantOf(accessory) then
-				a, b = b, a
-			end
-
-			if item.Enabled and not map[b] then
-				map[b] = {
-					Part0 = a,
-					Part1 = b,
-					C0 = a.CFrame:ToObjectSpace(b.CFrame),
-					C1 = CFrame.identity,
-				}
-			end
-
-			part(a)
-			part(b)
+			table.insert(welds, item)
+			part(item.Part0)
+			part(item.Part1)
 		elseif
 			item:IsA("RigidConstraint")
 			and item.Enabled
@@ -335,19 +361,42 @@ function Joints.applyWorlds(rig, desired)
 		end
 	end
 
+	if #welds > 0 then
+		const reached = {}
+		for value, joint in map do
+			reached[value] = true
+			reached[joint.Part0] = true
+		end
+
+		require("RigPose").spreadWelds(rig, welds, reached, function(value, parent, offset)
+			map[value] = { Part0 = parent, Part1 = value, C0 = offset, C1 = CFrame.identity }
+		end)
+	end
+
 	for value in desired do
 		part(value)
 	end
 
 	local worlds, visiting = {}, {}
 
-	local function world(value)
-		if desired[value] then
-			return desired[value]
-		end
+	const Parenting = require("Parenting")
 
+	local function world(value)
 		if worlds[value] then
 			return worlds[value]
+		end
+
+		const joint = map[value]
+		if
+			desired[value]
+			and (
+				not joint
+				or typeof(joint) == "Instance"
+					and joint:IsA("Motor6D")
+					and Parenting.getDefault(joint) == false
+			)
+		then
+			return desired[value]
 		end
 
 		if visiting[value] then
@@ -355,7 +404,6 @@ function Joints.applyWorlds(rig, desired)
 		end
 
 		visiting[value] = true
-		local joint = map[value]
 		local frame = joint and world(joint.Part0) * joint.C0 * joint.C1:Inverse() or value.CFrame
 		visiting[value] = nil
 		worlds[value] = frame

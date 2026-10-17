@@ -29,6 +29,31 @@ end
 
 local TimelineState = State.Timeline
 
+local function jumpableMotor(motor)
+	if typeof(motor) == "Instance" then
+		return motor.Parent ~= nil
+	end
+
+	if typeof(motor) ~= "table" then
+		return false
+	end
+
+	if motor.IsEclipseProperty then
+		return true
+	end
+
+	const part = motor.Part1
+	return typeof(part) ~= "Instance" or part.Parent ~= nil
+end
+
+local function jumpableKey(bucket, at, key)
+	return type(at) == "number"
+		and at == at
+		and type(key) == "table"
+		and GraphCurves.hasKeyContent(bucket, key)
+		and GraphCurves.hasVisibleKey(bucket, key)
+end
+
 return function(Timeline)
 	function Timeline:GetJumpPinSelection()
 		local motors = {}
@@ -162,24 +187,67 @@ return function(Timeline)
 		end
 	end
 
+	function Timeline:GetJumpRigSelection()
+		const rigs = {}
+		const all = AppState.getAllRigs()
+		local function add(rig)
+			if typeof(rig) == "Instance" and table.find(all, rig) then
+				rigs[rig] = true
+			end
+		end
+
+		const owner = require("Layers").owner
+		for motor in self:GetJumpPinSelection() do
+			add(owner(motor))
+		end
+
+		for item in AppState.Rig and AppState.Rig._selectedItems or {} do
+			add((item.grandpa or item).linkedRigInstance)
+		end
+
+		if not next(rigs) then
+			add(require("SelectedRig").resolve(AppState, false))
+		end
+
+		return rigs
+	end
+
 	function Timeline:GetJumpKeyframe(frame, direction, step)
 		if self.jumpPin and self.jumpPin.rig ~= AppState.currentRig then
 			self.jumpPin = nil
 		end
 
 		step = math.max(1, math.floor(tonumber(step) or 1))
+		const filter = self.jumpPin and self.jumpPin.motors
+			or TimelineState.OnlyShowSelected and self:GetJumpPinSelection()
+			or nil
+		const filtered = filter ~= nil and next(filter) ~= nil
+		const rigs = not filtered
+				and require("Preferences").get("JumpKeysOnSelectedRig") == true
+				and self:GetJumpRigSelection()
+			or nil
+		const scoped = rigs ~= nil and next(rigs) ~= nil
+		const owner = require("Layers").owner
 		local frames, seen = {}, {}
 		local nearest
 		for motor, bucket in TimelineState.Keyframes do
-			if self.jumpPin and not self.jumpPin.motors[motor] then
+			if
+				filtered and not filter[motor]
+				or type(bucket) ~= "table"
+				or not jumpableMotor(motor)
+				or scoped and not rigs[owner(motor)]
+			then
 				continue
 			end
 
 			for at, key in bucket do
+				if not jumpableKey(bucket, at, key) then
+					continue
+				end
+
 				at = math.max(0, math.floor(at + 0.5))
 				if
 					not seen[at]
-					and GraphCurves.hasKeyContent(bucket, key)
 					and (direction == "Left" and at < frame or direction == "Right" and at > frame)
 				then
 					if step == 1 then
@@ -338,11 +406,7 @@ return function(Timeline)
 		navigation.library:SetAttribute("Selected", libraryOpen)
 		navigation.graph.BackgroundTransparency = graphOpen and 0 or 0.8
 		navigation.graph:SetAttribute("Selected", graphOpen)
-		local fill = graphOpen and Theme.get("Slider", Color3.fromRGB(85, 0, 127))
-			or Theme.get("Bg", Color3.fromRGB(15, 8, 20))
-		local brightness = fill.R * 0.2126 + fill.G * 0.7152 + fill.B * 0.0722
-		navigation.graph.Graph.ImageColor3 = brightness > 0.55 and Color3.new(0, 0, 0)
-			or Color3.new(1, 1, 1)
+		navigation.graph.Graph.ImageColor3 = Theme.get("Txt", Color3.fromRGB(235, 228, 242))
 		local hover = self.refs.UIHelpers and self.refs.UIHelpers.hoverDialog
 		if hover and hover.open and hover.causedElement == navigation.graph then
 			hover:updateText(graphOpen and "Hide Graph Editor" or "Show Graph Editor")
@@ -474,7 +538,7 @@ return function(Timeline)
 		graphIcon.Image = "rbxassetid://115309669017281"
 		graphIcon.ImageRectOffset = Vector2.zero
 		graphIcon.ImageRectSize = Vector2.zero
-		graphIcon:SetAttribute("ThemeImg", nil)
+		graphIcon:SetAttribute("ThemeImg", "Txt")
 		graphIcon.ImageTransparency = 0
 		graphIcon.Position = UDim2.fromScale(0.5, 0.5)
 		graphIcon.Size = UDim2.fromOffset(20, 20)

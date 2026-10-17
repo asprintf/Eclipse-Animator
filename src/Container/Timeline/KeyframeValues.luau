@@ -22,10 +22,6 @@ local function finite(value)
 end
 
 function Values.pose(key)
-	if Policy.channelsEnabled() and key.ChannelPoseC0 then
-		return key.ChannelPoseC0
-	end
-
 	return key.C0 or CFrame.identity
 end
 
@@ -77,12 +73,8 @@ function Values.size(key)
 			value = sampled and sampled[id] or 1
 		end
 
-		if Policy.channelsEnabled() then
-			if point and not point.Empty and point.Value ~= nil then
-				value = point.Value
-			end
-		elseif key.WholePoseScale and key.WholePoseScale[id] ~= nil then
-			value = key.WholePoseScale[id]
+		if point and not point.Empty and point.Value ~= nil then
+			value = point.Value
 		end
 
 		result[i] = base[axis] * value
@@ -157,26 +149,17 @@ function Values.edit(keys, group, axis, value)
 
 	for _, key in keys do
 		if group == "Size" then
-			if not Policy.channelsEnabled() and not key.WholePoseScale then
-				key.WholePoseScale = {}
-				for i, a in AXES do
-					key.WholePoseScale["scale_" .. a:lower()] = Values.size(key)[i] / Values.sizeBase(key)[a]
-				end
-			end
 			for i, id in ids do
 				local component = all and AXES[i] or axis
 				local ratio = (all and value[i] or value) / Values.sizeBase(key)[component]
-				if Policy.channelsEnabled() then
-					key.Channels = key.Channels or {}
-					key.Channels[id] = key.Channels[id] or {}
-					key.Channels[id].Value = ratio
-				else
+				key.Channels = key.Channels or {}
+				key.Channels[id] = key.Channels[id] or {}
+				key.Channels[id].Value = ratio
+				if key.WholePoseScale then
 					key.WholePoseScale[id] = ratio
 				end
 			end
-			if Policy.channelsEnabled() then
-				GraphCurves.recordPose(raw.Keyframes[key.Motor], key, Values.pose(key), ids)
-			end
+			GraphCurves.recordPose(raw.Keyframes[key.Motor], key, Values.pose(key), ids)
 
 			raw._motorHasScale[key.Motor] = nil
 		else
@@ -195,20 +178,16 @@ function Values.edit(keys, group, axis, value)
 				key.WorldCFrame = key.WorldCFrame * c1 * old:Inverse() * updated * c1:Inverse()
 			end
 
-			if Policy.channelsEnabled() then
-				key.ChannelPoseC0 = nil
-				if key.Channels then
-					local components = timeline:DecomposeC0(updated)
-					for _, id in ids do
-						key.Channels[id] = key.Channels[id] or {}
-						key.Channels[id].Value = components[id]
-					end
+			key.ChannelPoseC0 = nil
+			if key.Channels then
+				local components = timeline:DecomposeC0(updated)
+				for _, id in ids do
+					key.Channels[id] = key.Channels[id] or {}
+					key.Channels[id].Value = components[id]
 				end
-
-				GraphCurves.recordPose(raw.Keyframes[key.Motor], key, updated, ids)
-			elseif key.Channels then
-				key.ChannelPoseC0 = key.ChannelPoseC0 or key.C0
 			end
+
+			GraphCurves.recordPose(raw.Keyframes[key.Motor], key, updated, ids)
 
 			key.C0, key.Position, key.Rotation = updated, updated.Position, updated.Rotation
 		end

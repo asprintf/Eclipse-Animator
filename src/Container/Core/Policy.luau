@@ -10,6 +10,7 @@ local Physics = require("Cache")
 local Policy = {}
 local liveChannels
 local cache = setmetatable({}, { __mode = "k" })
+const POSE_IDS = { "loc_x", "loc_y", "loc_z", "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 
 function Policy.channelsEnabled()
 	if liveChannels ~= nil then
@@ -66,6 +67,19 @@ function Policy.isDisabled(key, id)
 	return false
 end
 
+function Policy.poseChannels(key, pose)
+	const channels = table.clone(key.Channels or {})
+	const q = Quaternion.fromCFrame(pose)
+	const values = { pose.X, pose.Y, pose.Z, q.w, q.x, q.y, q.z }
+	for index, id in POSE_IDS do
+		const channel = if channels[id] then table.clone(channels[id]) else {}
+		channel.Value = values[index]
+		channels[id] = channel
+	end
+
+	return channels
+end
+
 function Policy.invalidate(bucket)
 	require("cache").invalidate()
 	Physics.invalidate(bucket)
@@ -82,13 +96,12 @@ function Policy.activeBucket(bucket)
 		return nil
 	end
 
-	local order = require("GraphCurves").rotationOrder(bucket)
-	local channels = Policy.channelsEnabled() or order ~= nil
 	local saved = cache[bucket]
-	if saved and saved.channels == channels then
+	if saved then
 		return saved.bucket or bucket
 	end
 
+	local order = require("GraphCurves").rotationOrder(bucket)
 	local result, changed = {}, false
 	for frame, key in bucket do
 		if key.Disabled then
@@ -97,13 +110,13 @@ function Policy.activeBucket(bucket)
 		end
 
 		local filtered = key
-		if channels and key.ChannelPoseC0 then
+		if key.ChannelPoseC0 ~= nil and typeof(key.C0) == "CFrame" and key.ChannelPoseC0 ~= key.C0 then
 			filtered = table.clone(key)
-			filtered.C0 = key.ChannelPoseC0
-			filtered.Position, filtered.Rotation = filtered.C0.Position, filtered.C0.Rotation
+			filtered.ChannelPoseC0, filtered.GraphOnly = nil, nil
+			filtered.Channels = Policy.poseChannels(key, key.C0)
 		end
 
-		if channels and CameraRig.isTransform(key.Motor) and filtered.C0 and not key.GraphOnly then
+		if CameraRig.isTransform(key.Motor) and filtered.C0 and not key.GraphOnly then
 			filtered = table.clone(filtered)
 			filtered.Channels = table.clone(filtered.Channels or {})
 			local pose = filtered.C0
@@ -125,17 +138,7 @@ function Policy.activeBucket(bucket)
 			end
 		end
 
-		if not channels then
-			filtered = table.clone(key)
-			filtered.GraphCurves, filtered.GraphOnly =
-				key.BlenderCurve and key.GraphCurves or nil, nil
-			filtered.Channels = table.clone(key.Channels or {})
-			if key.WholePoseScale then
-				for id, value in key.WholePoseScale do
-					filtered.Channels[id] = { Value = value }
-				end
-			end
-		elseif Policy.isDisabled(key) then
+		if Policy.isDisabled(key) then
 			filtered = table.clone(filtered)
 			filtered.EulerRotationOrder = order
 			filtered.Channels = table.clone(filtered.Channels or {})
@@ -176,11 +179,9 @@ function Policy.activeBucket(bucket)
 			point.Motor, point.Part = key.Motor, key.Part
 			point.Button, point.KeyGroups, point.PhysicsLead, point.PhysicsTail = nil, nil, nil, nil
 			point.Channels = table.clone(point.Channels or {})
-			if channels then
-				for id in point.Channels do
-					if Policy.isDisabled(key, id) then
-						point.Channels[id] = nil
-					end
+			for id in point.Channels do
+				if Policy.isDisabled(key, id) then
+					point.Channels[id] = nil
 				end
 			end
 
@@ -207,7 +208,7 @@ function Policy.activeBucket(bucket)
 	end
 
 	result = changed and result or bucket
-	cache[bucket] = { channels = channels, bucket = changed and result or nil }
+	cache[bucket] = { bucket = changed and result or nil }
 	return result
 end
 

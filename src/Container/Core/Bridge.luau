@@ -16,6 +16,7 @@ local ownsSession = false
 local companionVersion
 local sequence, offset, bestRoundTrip = 0, 0, math.huge
 local lastHello = 0
+local lastSuccess = 0
 local reconnectDelay = 2
 local authFailed = false
 local lastStart
@@ -78,9 +79,11 @@ local function request(path, body)
 			end
 		end
 
-		connected = false
-		response = nil
-		changed()
+		if not connected or os.clock() - lastSuccess >= 6 or ok and (result.StatusCode == 403 or result.StatusCode == 401) then
+			connected = false
+			response = nil
+			changed()
+		end
 		return nil
 	end
 
@@ -90,6 +93,8 @@ local function request(path, body)
 		return nil
 	end
 
+	lastSuccess = os.clock()
+	accessError = nil
 	local elapsed = os.clock() - began
 
 	if path == "/hello" and typeof(data.now) == "number" then
@@ -107,7 +112,10 @@ local function hello()
 	lastHello = os.clock()
 	authFailed = false
 	local data = request("/hello")
-	if not data or data.app ~= "Eclipse Video" or data.protocol ~= 1 then
+	if not data then
+		return connected and typeof(token) == "string"
+	end
+	if data.app ~= "Eclipse Video" or data.protocol ~= 1 then
 		connected = false
 		ownsSession = false
 		return false
@@ -373,6 +381,7 @@ function Video.init(options)
 	sequence = 0
 	nextSend = 0
 	bestRoundTrip = math.huge
+	lastSuccess = 0
 	enabled = true
 	reconnectDelay = 2
 	accessError = nil

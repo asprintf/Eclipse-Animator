@@ -366,10 +366,10 @@ return function(Timeline)
 		end
 
 		if timeLabel then
-			local totalSeconds = math.floor(TimelineState.CurrentTime)
-			local minutes = math.floor(totalSeconds / 60)
-			local seconds = totalSeconds % 60
-			timeLabel.Text = string.format("%02d:%02d", minutes, seconds)
+			local milliseconds = math.floor(math.max(0, TimelineState.CurrentTime) * 1000 + 0.5)
+			local minutes = math.floor(milliseconds / 60000)
+			local seconds = math.floor(milliseconds / 1000) % 60
+			timeLabel.Text = string.format("%02d:%02d.%03d", minutes, seconds, milliseconds % 1000)
 		end
 	end
 
@@ -451,14 +451,11 @@ return function(Timeline)
 		end, TimelineState)
 
 		local hasDisabled = false
-		if KeyframePolicy.channelsEnabled() and motor:GetAttribute("EclipseChannelDisabledAny") then
+		if motor:GetAttribute("EclipseChannelDisabledAny") then
 			hasDisabled = true
 			table.clear(scratchDisabled)
 			for _, chId in ipairs(CHANNEL_IDS) do
-				if
-					KeyframePolicy.channelsEnabled()
-					and motor:GetAttribute("EclipseChannelDisabled_" .. chId)
-				then
+				if motor:GetAttribute("EclipseChannelDisabled_" .. chId) then
 					scratchDisabled[chId] = true
 				end
 			end
@@ -855,14 +852,11 @@ return function(Timeline)
 		end
 
 		local hasDisabled = false
-		if KeyframePolicy.channelsEnabled() and motor:GetAttribute("EclipseChannelDisabledAny") then
+		if motor:GetAttribute("EclipseChannelDisabledAny") then
 			hasDisabled = true
 			table.clear(scratchDisabled)
 			for _, chId in ipairs(SCALE_IDS) do
-				if
-					KeyframePolicy.channelsEnabled()
-					and motor:GetAttribute("EclipseChannelDisabled_" .. chId)
-				then
+				if motor:GetAttribute("EclipseChannelDisabled_" .. chId) then
 					scratchDisabled[chId] = true
 				end
 			end
@@ -1032,21 +1026,6 @@ return function(Timeline)
 			return imported, true
 		end
 
-		if not KeyframePolicy.channelsEnabled() and not GraphCurves.rotationOrder(bucket) then
-			local previous, following = Parenting.bounds(bucket, time)
-			local fallback = TimelineState.DefaultPose[motor] or motor.C0
-			if previous and following and previous ~= following then
-				local alpha =
-					math.clamp((time - previous.Time) / (following.Time - previous.Time), 0, 1)
-				return Interp.cframe(bucket, previous, following, alpha, "C0", loopEndTime)
-					or fallback,
-					true
-			end
-
-			local key = previous or following
-			return key and key.C0 or fallback, key ~= nil
-		end
-
 		TimelineState._evaluationBuckets = TimelineState._evaluationBuckets
 			or setmetatable({}, { __mode = "kv" })
 		if TimelineState._evaluationBuckets[motor] ~= bucket then
@@ -1134,8 +1113,6 @@ return function(Timeline)
 
 		TimelineState.LastPoseApplyClock = os.clock()
 
-		debug.profilebegin("EclipseAnimator_ApplyPoseAtTime")
-
 		local loopEndTime = self:IsLooping() and self:GetPlaybackEndTime() or nil
 
 		local function getEvaluatedMotorC0(motor, sampleTime)
@@ -1150,8 +1127,10 @@ return function(Timeline)
 				and self.refs.GetAllRigs
 				and self.refs.GetAllRigs()
 			or { rig }
+		local propertySamples = require("Target").propertySampleCache()
+		local placed = {}
 		for _, target in propertyRigs do
-			Properties.beginPose(target)
+			placed[target] = Properties.beginPose(target, TimelineState, time, loopEndTime, propertySamples)
 			require("Faces").apply(target, time, TimelineState.FPS)
 		end
 
@@ -1173,7 +1152,8 @@ return function(Timeline)
 
 		local propertyFiltered = {}
 		for _, motor in descendants do
-			local owner = CameraRig and CameraRig.owner(motor)
+			local name = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Name
+			local owner = (name == "FovPart" or name == "CamPart") and CameraRig and CameraRig.owner(motor)
 			local id = owner
 				and (
 					CameraRig.isFov(motor) and "FieldOfView"
@@ -1197,122 +1177,125 @@ return function(Timeline)
 			descendants = filtered
 		end
 
-		local evaluator = Parenting.newEvaluator(
-			descendants,
-			KeyframePolicy.activeTracks(TimelineState.Keyframes),
-			TimelineState.DefaultPose,
-			TimelineState.DefaultWorldPose,
-			TimelineState.ParentingDefaults,
+		local evaluator
+		require("MasterControl").withPose(propertyRigs, function()
+			evaluator = Parenting.newEvaluator(
+				descendants,
+				KeyframePolicy.activeTracks(TimelineState.Keyframes),
+				TimelineState.DefaultPose,
+				TimelineState.DefaultWorldPose,
+				TimelineState.ParentingDefaults,
 
-			function(motor, sampleTime)
-				return getEvaluatedMotorC0(motor, sampleTime)
-			end,
-			loopEndTime
-		)
-		local resolved = {}
-		for _, motor in ipairs(descendants) do
-			resolved[motor] = evaluator.localAt(motor, time)
-		end
-
-		local CurveModifiers = require("Mods")
-		local modifiersActive = CurveModifiers.any()
-		if modifiersActive then
+				function(motor, sampleTime)
+					return getEvaluatedMotorC0(motor, sampleTime)
+				end,
+				loopEndTime
+			)
+			local resolved = {}
 			for _, motor in ipairs(descendants) do
-				if CurveModifiers.entries(motor) then
-					local modified = CurveModifiers.applyC0(motor, time, TimelineState.FPS, function(
-						sampleTime
-					)
-						return evaluator.localAt(motor, sampleTime)
-					end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
-					if modified then
-						resolved[motor] = modified
+				resolved[motor] = evaluator.localAt(motor, time)
+			end
+
+			local CurveModifiers = require("Mods")
+			local modifiersActive = CurveModifiers.any()
+			if modifiersActive then
+				for _, motor in ipairs(descendants) do
+					if CurveModifiers.entries(motor) then
+						local modified = CurveModifiers.applyC0(motor, time, TimelineState.FPS, function(
+							sampleTime
+						)
+							return evaluator.localAt(motor, sampleTime)
+						end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
+						if modified then
+							resolved[motor] = modified
+						end
 					end
 				end
 			end
-		end
 
-		for _, motor in ipairs(descendants) do
-			local parented = LimbIK.isDriven(motor, time) or evaluator.isParentedAt(motor, time)
-			if motor:GetAttribute("TrackParent") ~= parented then
-				EventDependencies.poseAttribute(motor, "TrackParent", parented)
-			end
-
-			motor.C0 = resolved[motor]
-			local part = motor.Part1
-			local defaultSize = part and TimelineState.DefaultSize[part]
-			if
-				part
-				and defaultSize
-				and not (typeof(motor) == "table" and motor.IsEclipseMasterControl)
-			then
-				local scale = getEvaluatedPartScale(motor)
-				if modifiersActive and CurveModifiers.entries(motor) then
-					local modified, any = CurveModifiers.applyScale(motor, time, TimelineState.FPS, function(
-						sampleTime
-					)
-						return self:EvaluateMotorScale(motor, sampleTime, nil, loopEndTime)
-					end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
-					if any then
-						scale = modified
-					end
+			for _, motor in ipairs(descendants) do
+				local parented = LimbIK.isDriven(motor, time) or evaluator.isParentedAt(motor, time)
+				if motor:GetAttribute("TrackParent") ~= parented then
+					EventDependencies.poseAttribute(motor, "TrackParent", parented)
 				end
 
-				if typeof(motor) == "table" and motor.IsEclipseArmatureControl then
-					motor.InputScale = scale
-							and Vector3.new(
-								scale.scale_x or 1,
-								scale.scale_y or 1,
-								scale.scale_z or 1
-							)
-						or Vector3.one
-				else
-					EventDependencies.poseWrite(
-						part,
-						"Size",
-						scale
+				motor.C0 = resolved[motor]
+				local part = motor.Part1
+				local defaultSize = part and TimelineState.DefaultSize[part]
+				if
+					part
+					and defaultSize
+					and not (typeof(motor) == "table" and motor.IsEclipseMasterControl)
+				then
+					local scale = getEvaluatedPartScale(motor)
+					if modifiersActive and CurveModifiers.entries(motor) then
+						local modified, any = CurveModifiers.applyScale(motor, time, TimelineState.FPS, function(
+							sampleTime
+						)
+							return self:EvaluateMotorScale(motor, sampleTime, nil, loopEndTime)
+						end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
+						if any then
+							scale = modified
+						end
+					end
+
+					if typeof(motor) == "table" and motor.IsEclipseArmatureControl then
+						motor.InputScale = scale
 								and Vector3.new(
-									defaultSize.X * (scale.scale_x or 1),
-									defaultSize.Y * (scale.scale_y or 1),
-									defaultSize.Z * (scale.scale_z or 1)
+									scale.scale_x or 1,
+									scale.scale_y or 1,
+									scale.scale_z or 1
 								)
-							or defaultSize
-					)
+							or Vector3.one
+					else
+						EventDependencies.poseWrite(
+							part,
+							"Size",
+							scale
+									and Vector3.new(
+										defaultSize.X * (scale.scale_x or 1),
+										defaultSize.Y * (scale.scale_y or 1),
+										defaultSize.Z * (scale.scale_z or 1)
+									)
+								or defaultSize
+						)
+					end
 				end
 			end
-		end
 
-		local function applyRigControls(targetRig)
-			if ArmatureRuntime.isRig(targetRig) then
-				ArmatureRuntime.setTime(targetRig, time)
-				ArmatureAnimation.applyProperties(targetRig, time * TimelineState.FPS)
-				ArmatureRuntime.evaluate(targetRig)
+			local function applyRigControls(targetRig)
+				if ArmatureRuntime.isRig(targetRig) then
+					ArmatureRuntime.setTime(targetRig, time)
+					ArmatureAnimation.applyProperties(targetRig, time * TimelineState.FPS)
+					ArmatureRuntime.evaluate(targetRig)
+				else
+					LimbIK.apply(targetRig, time, true, getEvaluatedMotorC0, evaluator.worldAt)
+				end
+			end
+
+			if allRigs and #allRigs > 1 then
+				for _, targetRig in allRigs do
+					applyRigControls(targetRig)
+				end
 			else
-				LimbIK.apply(targetRig, time, true, getEvaluatedMotorC0, evaluator.worldAt)
-			end
-		end
-
-		if allRigs and #allRigs > 1 then
-			for _, targetRig in allRigs do
-				applyRigControls(targetRig)
-			end
-		else
-			applyRigControls(rig)
-		end
-
-		if not (options and options.SkipControls) then
-			self:RefreshParentingControls(time, evaluator.isParentedAt, evaluator.childAt)
-			if self.refs.RefreshIKHierarchy then
-				self.refs.RefreshIKHierarchy()
+				applyRigControls(rig)
 			end
 
-			self:RefreshIKControls(time)
-			self:RefreshHeadStabilizerControls(time)
-		end
+			if not (options and options.SkipControls) then
+				self:RefreshParentingControls(time, evaluator.isParentedAt, evaluator.childAt)
+				if self.refs.RefreshIKHierarchy then
+					self.refs.RefreshIKHierarchy()
+				end
 
-		local propertySamples = require("Target").propertySampleCache()
+				self:RefreshIKControls(time)
+				self:RefreshHeadStabilizerControls(time)
+			end
+
+		end)
+
 		for _, target in propertyRigs do
 			require("PartRig").flush(target)
-			Properties.apply(target, TimelineState, time, loopEndTime, propertySamples)
+			Properties.apply(target, TimelineState, time, loopEndTime, propertySamples, placed[target])
 		end
 
 		for _, target in propertyRigs do
@@ -1332,7 +1315,5 @@ return function(Timeline)
 		for _, motor in descendants do
 			lastCFrames[motor] = motor.C0
 		end
-
-		debug.profileend()
 	end
 end

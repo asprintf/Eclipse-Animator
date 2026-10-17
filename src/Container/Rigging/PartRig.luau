@@ -44,29 +44,153 @@ function PartRig.enabled(model, raw)
 	return false
 end
 
-function PartRig.flush(model)
-	if not model then
-		return
+const layouts = setmetatable({}, { __mode = "k" })
+
+local function layout(model)
+	local entry = layouts[model]
+	if entry and entry.valid then
+		return entry
 	end
 
+	if entry then
+		for _, connection in entry.connections do
+			connection:Disconnect()
+		end
+	end
+
+	entry = {
+		valid = true,
+		posed = true,
+		joints = {},
+		bases = {},
+		transforms = {},
+		c0s = {},
+		c1s = {},
+		frames = {},
+		connections = {},
+	}
+
+	local function rebuild()
+		entry.valid = false
+	end
+
+	local function posed()
+		entry.posed = true
+	end
+
+	local function watch(signal, callback)
+		table.insert(entry.connections, signal:Connect(callback))
+	end
+
+	const seen = {}
+	watch(model.ChildAdded, rebuild)
+	watch(model.ChildRemoved, rebuild)
 	for _, root in model:GetChildren() do
+		watch(root:GetAttributeChangedSignal("EclipsePartRigRoot"), rebuild)
 		if not root:GetAttribute("EclipsePartRigRoot") then
 			continue
 		end
 
+		watch(root.ChildAdded, rebuild)
+		watch(root.ChildRemoved, rebuild)
 		for _, joint in root:GetChildren() do
-			if
-				joint:IsA("Motor6D")
-				and joint:GetAttribute("EclipsePartRigJoint")
-				and joint.Part0
-				and joint.Part1
-				and joint.Part1.Parent
-			then
-				local world = joint.Part0.CFrame * joint.C0 * joint.Transform * joint.C1:Inverse()
-				if joint.Part1.CFrame ~= world then
-					require("Recovery").captureJoint(joint)
-					joint.Part1.CFrame = world
-				end
+			watch(joint:GetAttributeChangedSignal("EclipsePartRigJoint"), rebuild)
+			if not joint:IsA("Motor6D") then
+				continue
+			end
+
+			watch(joint:GetPropertyChangedSignal("Part0"), rebuild)
+			watch(joint:GetPropertyChangedSignal("Part1"), rebuild)
+			if not joint:GetAttribute("EclipsePartRigJoint") then
+				continue
+			end
+
+			const part0 = joint.Part0
+			const part1 = joint.Part1
+			if not part0 or not part1 then
+				continue
+			end
+
+			table.insert(entry.joints, joint)
+			if not seen[part0] then
+				seen[part0] = true
+				table.insert(entry.bases, part0)
+				watch(part0:GetPropertyChangedSignal("CFrame"), posed)
+			end
+
+			if not seen[part1] then
+				seen[part1] = true
+				watch(part1:GetPropertyChangedSignal("CFrame"), posed)
+			end
+
+			watch(part1.AncestryChanged, posed)
+		end
+	end
+
+	layouts[model] = entry
+	return entry
+end
+
+function PartRig.flush(model, force)
+	if not model then
+		return
+	end
+
+	if force and layouts[model] then
+		layouts[model].valid = false
+	end
+
+	const cached = layout(model)
+	const joints = cached.joints
+	if #joints == 0 then
+		return
+	end
+
+	const frames = cached.frames
+	for _, part in cached.bases do
+		const frame = part.CFrame
+		if frames[part] ~= frame then
+			frames[part] = frame
+			cached.posed = true
+		end
+	end
+
+	const transforms = cached.transforms
+	const c0s = cached.c0s
+	const c1s = cached.c1s
+	for _, joint in joints do
+		const transform = joint.Transform
+		if transforms[joint] ~= transform then
+			transforms[joint] = transform
+			cached.posed = true
+		end
+
+		const c0 = joint.C0
+		if c0s[joint] ~= c0 then
+			c0s[joint] = c0
+			cached.posed = true
+		end
+
+		const c1 = joint.C1
+		if c1s[joint] ~= c1 then
+			c1s[joint] = c1
+			cached.posed = true
+		end
+	end
+
+	if not cached.posed then
+		return
+	end
+
+	cached.posed = false
+	for _, joint in joints do
+		const part0 = joint.Part0
+		const part1 = joint.Part1
+		if joint.Parent and part0 and part1 and part1.Parent then
+			const world = part0.CFrame * c0s[joint] * transforms[joint] * c1s[joint]:Inverse()
+			if part1.CFrame ~= world then
+				require("Recovery").captureJoint(joint)
+				part1.CFrame = world
 			end
 		end
 	end

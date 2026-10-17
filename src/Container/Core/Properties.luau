@@ -9,6 +9,78 @@ local Interp = require("Interp")
 local Camera = require("CameraRig")
 local Paths = require("Paths")
 local Tracks = {}
+local faces = setmetatable({}, { __mode = "k" })
+local faceNames = {
+	"ChinRaiser",
+	"ChinRaiserUpperLip",
+	"Corrugator",
+	"EyesLookDown",
+	"EyesLookLeft",
+	"EyesLookRight",
+	"EyesLookUp",
+	"FlatPucker",
+	"Funneler",
+	"JawDrop",
+	"JawLeft",
+	"JawRight",
+	"LeftBrowLowerer",
+	"LeftCheekPuff",
+	"LeftCheekRaiser",
+	"LeftDimpler",
+	"LeftEyeClosed",
+	"LeftEyeUpperLidRaiser",
+	"LeftInnerBrowRaiser",
+	"LeftLipCornerDown",
+	"LeftLipCornerPuller",
+	"LeftLipStretcher",
+	"LeftLowerLipDepressor",
+	"LeftNoseWrinkler",
+	"LeftOuterBrowRaiser",
+	"LeftUpperLipRaiser",
+	"LipPresser",
+	"LipsTogether",
+	"LowerLipSuck",
+	"MouthLeft",
+	"MouthRight",
+	"Pucker",
+	"RightBrowLowerer",
+	"RightCheekPuff",
+	"RightCheekRaiser",
+	"RightDimpler",
+	"RightEyeClosed",
+	"RightEyeUpperLidRaiser",
+	"RightInnerBrowRaiser",
+	"RightLipCornerDown",
+	"RightLipCornerPuller",
+	"RightLipStretcher",
+	"RightLowerLipDepressor",
+	"RightNoseWrinkler",
+	"RightOuterBrowRaiser",
+	"RightUpperLipRaiser",
+	"TongueDown",
+	"TongueOut",
+	"TongueUp",
+	"UpperLipSuck"
+}
+
+function Tracks.faceControls(rig)
+	if typeof(rig) ~= "Instance" then return nil end
+	if rig:IsA("FaceControls") then return rig end
+	if rig == workspace or not (rig:IsA("Model") or rig:IsA("BasePart")) then return nil end
+	local cached = faces[rig]
+	if cached and (cached.value and cached.value:IsDescendantOf(rig) or not cached.value and os.clock() - cached.time < 0.5) then return cached.value end
+	local head = rig:IsA("Model") and rig:FindFirstChild("Head", true) or rig
+	local value = head and head:FindFirstChildWhichIsA("FaceControls", true) or rig:FindFirstChildWhichIsA("FaceControls", true)
+	faces[rig] = { value = value, time = os.clock() }
+	return value
+end
+
+local function faceProperty(rig, id)
+	local name = id:match("^FaceControls%.(.+)$")
+	if not name or not table.find(faceNames, name) then return nil end
+	local controls = Tracks.faceControls(rig)
+	return controls, name
+end
 local EventDependencies = require("EventDependencies")
 
 local function write(object, key, value)
@@ -20,10 +92,14 @@ local function write(object, key, value)
 end
 
 local EffectObjects = require("Objects")
+const EmitKeys = require("EmitKeys")
 local nodes = setmetatable({}, { __mode = "k" })
 local folders = setmetatable({}, { __mode = "k" })
 local owners = setmetatable({}, { __mode = "k" })
 local meshes = setmetatable({}, { __mode = "k" })
+const hooks = setmetatable({}, { __mode = "k" })
+const shifts = setmetatable({}, { __mode = "k" })
+const placed = setmetatable({}, { __mode = "k" })
 local schemas = {
 	{ "Model", { "CFrame", "Scale", "Transparency", "Color", "Reflectance" } },
 	{
@@ -100,6 +176,7 @@ local schemas = {
 		"ParticleEmitter",
 		{
 			"Enabled",
+			"Emit",
 			"Rate",
 			"Lifetime",
 			"Speed",
@@ -264,8 +341,29 @@ local function clockValue(value)
 end
 
 function Tracks.readValue(rig, id)
+	local face, name = faceProperty(rig, id)
+	if face then return face[name] end
+	if name then
+		local folder = Tracks.folder(rig, false)
+		local node = folder and folder:FindFirstChild(id)
+		local current = node and node:GetAttribute("Current")
+		local saved = node and node:GetAttribute("Default")
+		return current or saved and Document.unpack(saved) or 0
+	end
 	if EffectObjects.is(rig) then
 		return EffectObjects.read(rig, id)
+	end
+
+	if EmitKeys.supports(rig, id) then
+		const folder = Tracks.folder(rig, false)
+		const node = folder and folder:FindFirstChild(id)
+		const current = node and node:GetAttribute("Current")
+		if current ~= nil then
+			return current
+		end
+
+		const saved = node and node:GetAttribute("Default")
+		return saved and Document.unpack(saved) or EmitKeys.default(rig)
 	end
 
 	if isClock(rig, id) then
@@ -431,6 +529,12 @@ function Tracks.catalog(rig)
 	end
 
 	local list, seen = {}, {}
+	local face = Tracks.faceControls(rig)
+	if face and face ~= rig then
+		for _, name in faceNames do
+			table.insert(list, { id = "FaceControls." .. name, label = name, kind = "number", facial = true })
+		end
+	end
 
 	local function add(id)
 		if seen[id] then
@@ -466,6 +570,7 @@ function Tracks.catalog(rig)
 				label = id,
 				kind = typeof(value),
 				enum = typeof(value) == "EnumItem" and value.EnumType or nil,
+				trigger = EmitKeys.supports(rig, id) or nil,
 			})
 		end
 	end
@@ -491,6 +596,10 @@ function Tracks.catalog(rig)
 end
 
 function Tracks.definition(rig, id)
+	local _, faceName = faceProperty(rig, id)
+	if faceName and (rig:IsA("Model") or rig:IsA("BasePart")) then
+		return { id = id, label = faceName, kind = "number", facial = true }
+	end
 	if rig:IsA("Lighting") and id == "TimeOfDay" then
 		return { id = id, label = id, kind = "number" }
 	end
@@ -578,9 +687,10 @@ function Tracks.folder(rig, create)
 		folder.Archivable = false
 		folders[rig] = folder
 		owners[folder] = rig
-		rig.Destroying:Once(function()
+		hooks[rig] = rig.Destroying:Once(function()
 			folders[rig] = nil
 			owners[folder] = nil
+			hooks[rig] = nil
 			folder:Destroy()
 		end)
 	end
@@ -684,6 +794,14 @@ function Tracks.validate(motor, value)
 		return false
 	end
 
+	if motor.Definition.facial or motor.Rig:IsA("FaceControls") then
+		return typeof(value) == "number" and value >= 0 and value <= 1
+	end
+
+	if id == "Depth" and EffectObjects.is(motor.Rig) then
+		return value >= 0.05 and value <= 10000
+	end
+
 	if id == "ZIndex" and EffectObjects.is(motor.Rig) then
 		return value >= -100 and value <= 100
 	end
@@ -708,12 +826,30 @@ function Tracks.validate(motor, value)
 		return value >= 1 and value <= 120
 	end
 
+	if motor.Definition.trigger then
+		return value >= 0 and value <= EmitKeys.LIMIT
+	end
+
 	return true
 end
 
 function Tracks.setValue(motor, value)
 	assert(Tracks.validate(motor, value), "Invalid " .. motor.PropertyId .. " value")
 	local rig, id = motor.Rig, motor.PropertyId
+	local face, name = faceProperty(rig, id)
+	if name then
+		motor.Part1:SetAttribute("Current", value)
+		if face and face[name] ~= value then write(face, name, value) end
+		return
+	end
+	if motor.Definition.trigger then
+		if motor.Part1:GetAttribute("Current") ~= value then
+			motor.Part1:SetAttribute("Current", value)
+		end
+
+		return
+	end
+
 	if EffectObjects.is(rig) then
 		EffectObjects.write(rig, id, value)
 		return
@@ -773,6 +909,23 @@ function Tracks.setValue(motor, value)
 end
 
 local defaultCache = setmetatable({}, { __mode = "k" })
+const inertRows = setmetatable({}, { __mode = "k" })
+const unreadable = setmetatable({}, { __mode = "k" })
+const UNREADABLE = "EclipsePropertiesUnreadable"
+
+local function sameInert(previous, current)
+	if type(previous) ~= "table" or #previous ~= #current then
+		return false
+	end
+
+	for index, row in current do
+		if previous[index] ~= row then
+			return false
+		end
+	end
+
+	return true
+end
 
 function Tracks.fromNode(node)
 	if not Tracks.isNode(node) then
@@ -863,6 +1016,13 @@ function Tracks.fromNode(node)
 end
 
 function Tracks.list(rig, includeDisabled, skipRequired)
+	if not skipRequired and Tracks.faceControls(rig) and not rig:IsA("FaceControls") then
+		local storage = Tracks.folder(rig, true)
+		for _, name in faceNames do
+			local id = "FaceControls." .. name
+			if not storage:FindFirstChild(id) then Tracks.enable(rig, id, true) end
+		end
+	end
 	if not skipRequired and Tracks.required(rig, "CFrame") then
 		local storage = Tracks.folder(rig, false)
 		local node = storage and storage:FindFirstChild("CFrame")
@@ -1236,7 +1396,7 @@ function Tracks.evaluate(motor, bucket, time, loopEnd)
 		return Tracks.decode(motor, previous.C0, previous.PropertyValue)
 	end
 
-	if table.find({ "string", "boolean", "EnumItem" }, motor.Definition.kind) then
+	if motor.Definition.trigger or table.find({ "string", "boolean", "EnumItem" }, motor.Definition.kind) then
 		return Tracks.decode(motor, previous.C0, previous.PropertyValue)
 	end
 
@@ -1283,7 +1443,9 @@ function Tracks.evaluate(motor, bucket, time, loopEnd)
 		Tracks.decode(motor, Interp.cframe(bucket, previous, following, alpha, "C0", loopEnd))
 	local id = motor.PropertyId
 	if typeof(value) == "number" then
-		if isClock(motor.Rig, id) then
+		if motor.Definition.facial or motor.Rig:IsA("FaceControls") then
+			value = math.clamp(value, 0, 1)
+		elseif isClock(motor.Rig, id) then
 			value = math.clamp(value, 0, 24)
 		elseif id == "Scale" then
 			value = math.clamp(value, 0.001, 10000)
@@ -1303,21 +1465,26 @@ function Tracks.evaluate(motor, bucket, time, loopEnd)
 	return value
 end
 
-function Tracks.beginPose(rig)
+function Tracks.beginPose(rig, raw, time, loopEnd, propertySamples)
 	for _, motor in Tracks.list(rig) do
 		if
 			(rig:IsA("Model") and rig.Parent ~= game)
 			and (
 				motor.PropertyId == "Scale"
-				or motor.PropertyId == "CFrame" and not Tracks.inheritedTransform(rig)
+				or motor.PropertyId == "CFrame" and not raw and not Tracks.inheritedTransform(rig)
 			)
 		then
 			Tracks.setValue(motor, motor.DefaultValue)
 		end
 	end
+	if raw and rig:IsA("Model") and not Tracks.inheritedTransform(rig) then
+		Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
+		return true
+	end
+
 end
 
-function Tracks.apply(rig, raw, time, loopEnd, propertySamples)
+function Tracks.apply(rig, raw, time, loopEnd, propertySamples, skipTransform)
 	local Target = require("Target")
 	Target.invalidatePropertySamples(propertySamples, rig)
 	local list = Tracks.list(rig)
@@ -1364,7 +1531,14 @@ function Tracks.apply(rig, raw, time, loopEnd, propertySamples)
 		end
 	end
 
-	for _, motor in list do
+	if not skipTransform then Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples) end
+
+	Target.invalidatePropertySamples(propertySamples, rig)
+end
+
+function Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
+
+	for _, motor in Tracks.list(rig) do
 		if motor.PropertyId == "CFrame" then
 			if Tracks.inheritedTransform(rig) and not next(raw.Keyframes[motor] or {}) then
 				continue
@@ -1390,11 +1564,14 @@ function Tracks.apply(rig, raw, time, loopEnd, propertySamples)
 		end
 	end
 
-	Target.invalidatePropertySamples(propertySamples, rig)
 end
 
 function Tracks.captureDefaults(rig)
 	for _, motor in Tracks.list(rig, true) do
+		local face, name = faceProperty(rig, motor.PropertyId)
+		if name and not face or motor.Definition.trigger then
+			continue
+		end
 		local value = Tracks.readValue(rig, motor.PropertyId)
 		if aggregate(rig, motor.PropertyId) and motor.PropertyId ~= "Color" then
 			value = 0
@@ -1447,6 +1624,7 @@ function Tracks.snapshot(rig, raw, withKeys)
 	return {
 		version = 1,
 		tracks = rows,
+		inert = inertRows[rig],
 		individualParts = rig:GetAttribute("EclipseIndividualParts"),
 		partChoices = require("PartRig").choice(rig),
 		camera = Camera.isRig(rig) and {
@@ -1456,8 +1634,60 @@ function Tracks.snapshot(rig, raw, withKeys)
 	}
 end
 
+local function clockRow(row)
+	const copy = table.clone(row)
+	copy.default = assert(clockValue(copy.default), "Invalid saved time of day")
+	if copy.keys then
+		const keys = {}
+		for frame, key in copy.keys do
+			const entry = table.clone(key)
+			const value = entry.PropertyValue ~= nil
+					and assert(clockValue(entry.PropertyValue), "Invalid saved time key")
+				or entry.C0.X
+			entry.PropertyValue = value
+			entry.C0 = Tracks.encode(value)
+			entry.Position = entry.C0.Position
+			entry.Rotation = entry.C0.Rotation
+			keys[frame] = entry
+		end
+
+		copy.keys = keys
+	end
+
+	return copy
+end
+
+local function usableRow(rig, row)
+	if type(row) ~= "table" or type(row.id) ~= "string" then
+		return nil
+	end
+
+	if isClock(rig, row.id) then
+		row = clockRow(row)
+	end
+
+	const definition = Tracks.definition(rig, row.id)
+	if not definition or row.keys ~= nil and type(row.keys) ~= "table" then
+		return nil
+	end
+
+	const probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
+	if not Tracks.validate(probe, row.default) then
+		return nil
+	end
+
+	for _, key in row.keys or {} do
+		if type(key) ~= "table" or not Tracks.validate(probe, Tracks.decode(probe, key.C0, key.PropertyValue)) then
+			return nil
+		end
+	end
+
+	return row
+end
+
 function Tracks.restore(rig, data, timeline, sanitize)
-	assert(data.version == 1 and type(data.tracks) == "table", "Invalid property tracks")
+	const tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
+	data = type(data) == "table" and data or {}
 	rig:SetAttribute("EclipseIndividualParts", data.individualParts)
 	require("PartRig").restoreChoice(rig, data.partChoices)
 	local raw = timeline:GetState()
@@ -1468,36 +1698,29 @@ function Tracks.restore(rig, data, timeline, sanitize)
 		end
 	end
 
-	for _, row in data.tracks do
-		if isClock(rig, row.id) then
-			row = table.clone(row)
-			row.default = assert(clockValue(row.default), "Invalid saved time of day")
-			if row.keys then
-				local keys = {}
-				for frame, key in row.keys do
-					local copy = table.clone(key)
-					local value = copy.PropertyValue ~= nil
-							and assert(clockValue(copy.PropertyValue), "Invalid saved time key")
-						or copy.C0.X
-					copy.PropertyValue = value
-					copy.C0 = Tracks.encode(value)
-					copy.Position = copy.C0.Position
-					copy.Rotation = copy.C0.Rotation
-					keys[frame] = copy
-				end
+	const sources = table.clone(tracks)
+	if type(data.inert) == "table" then
+		for _, row in data.inert do
+			table.insert(sources, row)
+		end
+	end
 
-				row.keys = keys
-			end
+	const inert, restored = {}, {}
+	for _, source in sources do
+		const usable, row = pcall(usableRow, rig, source)
+		if not usable or not row or restored[row.id] then
+			table.insert(inert, source)
+			continue
 		end
 
+		restored[row.id] = true
 		local motor = Tracks.enable(rig, row.id, row.enabled, raw)
 		wanted[motor] = true
 		if row.members and aggregate(rig, row.id) then
 			motor.Part1:SetAttribute("Members", Document.pack(row.members))
 		end
 
-		assert(Tracks.validate(motor, row.default), "Invalid property default")
-		Tracks.prepare(motor, row.default)
+		pcall(Tracks.prepare, motor, row.default)
 		motor.Part1:SetAttribute("Default", Document.pack(row.default))
 		motor:SetAttribute("EclipseDisabled", row.disabled and true or nil)
 		if not row.enabled then
@@ -1507,9 +1730,7 @@ function Tracks.restore(rig, data, timeline, sanitize)
 		raw.DefaultPose[motor] = Tracks.encode(row.default)
 		if row.keys then
 			for frame, key in row.keys do
-				local value = Tracks.decode(motor, key.C0, key.PropertyValue)
-				assert(Tracks.validate(motor, value), "Invalid saved property value")
-				Tracks.prepare(motor, value)
+				pcall(Tracks.prepare, motor, Tracks.decode(motor, key.C0, key.PropertyValue))
 				key.Motor = motor
 				key.Part = motor.Part1
 				key.Frame = frame
@@ -1523,10 +1744,21 @@ function Tracks.restore(rig, data, timeline, sanitize)
 	end
 
 	for _, motor in Tracks.list(rig, true) do
-		if not wanted[motor] and not Tracks.required(rig, motor.PropertyId) then
+		if not wanted[motor] and not motor.Definition.facial and not Tracks.required(rig, motor.PropertyId) then
 			Tracks.restoreValue(motor)
 			motor.Part1:SetAttribute("Enabled", false)
 		end
+	end
+
+	inertRows[rig] = if #inert > 0 then inert else nil
+	if #inert > 0 and not sameInert(data.inert, inert) then
+		warn(
+			"[Eclipse] "
+				.. rig.Name
+				.. ": kept "
+				.. #inert
+				.. " saved property track(s) this object can't use right now. They stay in the project and load again when the object supports them."
+		)
 	end
 end
 
@@ -1536,14 +1768,112 @@ function Tracks.write(sequence, rig, raw)
 		old:Destroy()
 	end
 
-	if Camera.isRig(rig) or #Tracks.list(rig, true) > 0 then
+	const previous = sequence:FindFirstChild(UNREADABLE)
+	if previous and previous ~= unreadable[rig] then
+		previous:Destroy()
+	end
+
+	if Camera.isRig(rig) or inertRows[rig] or #Tracks.list(rig, true) > 0 then
 		Chunks.write(sequence, "EclipseProperties", Document.pack(Tracks.snapshot(rig, raw, true)))
 	end
+
+	const kept = unreadable[rig]
+	const copy = kept and kept:Clone()
+	if copy then
+		copy.Name = UNREADABLE
+		copy.Parent = sequence
+	end
+end
+
+local function animatedModel(rig)
+	return rig:FindFirstChildOfClass("Humanoid") ~= nil
+		or rig:FindFirstChildOfClass("AnimationController") ~= nil
+		or rig:FindFirstChildWhichIsA("Motor6D", true) ~= nil
+		or rig:FindFirstChildWhichIsA("Bone", true) ~= nil
+		or rig:FindFirstChildWhichIsA("AnimationConstraint", true) ~= nil
+end
+
+function Tracks.placement(rig, row)
+	if
+		type(row) ~= "table"
+		or row.id ~= "CFrame"
+		or typeof(row.default) ~= "CFrame"
+		or typeof(rig) ~= "Instance"
+		or not rig:IsA("Model")
+		or rig.Parent == game
+		or Camera.isRig(rig)
+		or Tracks.inheritedTransform(rig)
+		or not animatedModel(rig)
+	then
+		return nil
+	end
+
+	const home = require("RigPose").settledHome(rig)
+	if typeof(home) ~= "CFrame" or home:FuzzyEq(row.default, 1e-4) then
+		return nil
+	end
+
+	return { source = row.default, target = home }
+end
+
+function Tracks.shiftKey(key, placement, timeline)
+	if
+		type(key) ~= "table"
+		or placed[key]
+		or key.CamTargetParent
+		or key.Parented == false
+		or typeof(key.C0) ~= "CFrame"
+	then
+		return
+	end
+
+	placed[key] = true
+	if typeof(key.PropertyValue) == "CFrame" then
+		key.PropertyValue = placement.target * placement.source:ToObjectSpace(key.PropertyValue)
+	end
+
+	require("PoseSpace").rebaseKey(key, placement.source, placement.target, timeline, 1)
+end
+
+function Tracks.shift(sequence)
+	return shifts[sequence]
+end
+
+function Tracks.forget()
+	for _, hook in hooks do
+		hook:Disconnect()
+	end
+
+	table.clear(hooks)
+	table.clear(folders)
+	table.clear(owners)
+	table.clear(nodes)
+	table.clear(inertRows)
+	table.clear(unreadable)
+	table.clear(shifts)
 end
 
 function Tracks.read(sequence, rig, timeline, sanitize)
 	local folder = sequence:FindFirstChild("EclipseProperties")
-	local data = folder and Document.unpack(Chunks.read(folder)) or { version = 1, tracks = {} }
+	const kept = sequence:FindFirstChild(UNREADABLE)
+	unreadable[rig] = kept and kept:Clone() or nil
+	local data = { version = 1, tracks = {} }
+	if folder then
+		const ok, decoded = pcall(function()
+			return Document.unpack(Chunks.read(folder))
+		end)
+		if ok and type(decoded) == "table" and decoded.version == 1 and type(decoded.tracks) == "table" then
+			data = decoded
+		else
+			unreadable[rig] = folder:Clone() or unreadable[rig]
+			warn(
+				"[Eclipse] "
+					.. rig.Name
+					.. ": the saved property tracks could not be read. They are kept unchanged in the project; everything else is open."
+			)
+		end
+	end
+
 	local sourceScale = sequence:GetAttribute("EclipseAuthoredScale")
 	if
 		(rig:IsA("Model") and rig.Parent ~= game)
@@ -1553,14 +1883,18 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		local ratio = rig:GetScale() / sourceScale
 		if ratio ~= 1 then
 			for _, row in data.tracks do
-				if row.id == "Scale" then
+				if type(row) == "table" and row.id == "Scale" and typeof(row.default) == "number" and type(row.keys or {}) == "table" then
 					row.default *= ratio
 					for _, key in row.keys or {} do
+						if type(key) ~= "table" then
+							continue
+						end
+
 						if typeof(key.PropertyValue) == "number" then
 							key.PropertyValue *= ratio
 						end
 
-						if key.C0 then
+						if typeof(key.C0) == "CFrame" then
 							key.C0 = CFrame.new(key.C0.Position * ratio) * key.C0.Rotation
 							key.Position = key.C0.Position
 						end
@@ -1570,6 +1904,21 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		end
 	end
 
+	shifts[sequence] = nil
+	for _, row in data.tracks do
+		const placement = Tracks.placement(rig, row)
+		if placement then
+			for _, key in type(row.keys) == "table" and row.keys or {} do
+				Tracks.shiftKey(key, placement, timeline)
+			end
+
+			row.default = placement.target
+			shifts[sequence] = placement
+			break
+		end
+	end
+
+	require("RigPose").unsettleHome(rig)
 	Tracks.restore(rig, data, timeline, sanitize)
 end
 

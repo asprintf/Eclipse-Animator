@@ -14,6 +14,7 @@ local State = require("State")
 local Avatar = require("Avatar")
 local Catalog = require("Catalog")
 local RigPose = require("RigPose")
+const MasterControl = require("MasterControl")
 local Layout = require("Layout")
 local Appearance = require("Appearance")
 local BoneMotor = require("BoneMotor")
@@ -203,13 +204,9 @@ local function placeModel(model, waypointName)
 		pos = camPos + cam.CFrame.LookVector * 14
 	end
 
-	local humanoidRoot = model:FindFirstChild("HumanoidRootPart")
-	if
-		model:FindFirstChildOfClass("Humanoid")
-		and humanoidRoot
-		and humanoidRoot:IsA("BasePart")
-	then
-		model.PrimaryPart = humanoidRoot
+	const rigRoot = MasterControl.root(model)
+	if rigRoot and (not model.PrimaryPart or rigRoot.Name == "HumanoidRootPart") then
+		model.PrimaryPart = rigRoot
 	end
 
 	RigPose.assemble(model)
@@ -244,9 +241,12 @@ local function placeModel(model, waypointName)
 
 	sanitizeCharacter(model)
 
-	local hrp = model:FindFirstChild("HumanoidRootPart")
-	if hrp and hrp:IsA("BasePart") then
-		hrp.Anchored = true
+	if
+		rigRoot
+		and rigRoot:IsDescendantOf(model)
+		and (rigRoot.Name == "HumanoidRootPart" or #rigRoot:GetJoints() > 0)
+	then
+		rigRoot.Anchored = true
 	end
 
 	Selection:Set({ model })
@@ -268,7 +268,7 @@ function HelperMenu.init()
 
 	miscGui = UI.MiscGUI
 	local storage = UI.EclipseGUI and UI.EclipseGUI:FindFirstChild("Storage")
-	frame = storage and storage:FindFirstChild("HelperFrame")
+	frame = WindowFX.solidify(storage and storage:FindFirstChild("HelperFrame"))
 	rigStore = storage and storage:FindFirstChild("HelperRigs")
 	if not miscGui or not frame then
 		return

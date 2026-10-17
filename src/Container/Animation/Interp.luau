@@ -1,3 +1,4 @@
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -8,22 +9,70 @@ local Easing = require("Easing")
 local Bezier = require("Bezier")
 local Quat = require("Quaternion")
 local ChannelEasing = require("ChannelEasing")
+local PoseCache = require("cache")
+local GraphCurves
 
 local VECTOR_HANDLES = { Vector = true, Free = true }
 local SMOOTH_HANDLES = { Automatic = true, Aligned = true, AutoClamped = true }
 local FALLBACK_HANDLE = "AutoClamped"
+const handleNames = {}
+const channelViews = {}
+const fieldViews = {}
+const automaticViews = {}
 
 local function normalizeHandleName(name)
 	if type(name) ~= "string" then
 		return nil
 	end
 
-	local stripped = string.gsub(name, "%s+", "")
-	if VECTOR_HANDLES[stripped] or SMOOTH_HANDLES[stripped] then
-		return stripped
+	local cached = handleNames[name]
+	if cached == nil then
+		local stripped = string.gsub(name, "%s+", "")
+		cached = (VECTOR_HANDLES[stripped] or SMOOTH_HANDLES[stripped]) and stripped or false
+		handleNames[name] = cached
 	end
 
-	return nil
+	return cached or nil
+end
+
+local function viewName(field, channelId)
+	if channelId then
+		local name = channelViews[channelId]
+		if not name then
+			name = "channel:" .. channelId
+			channelViews[channelId] = name
+		end
+
+		return name
+	end
+
+	if field then
+		local name = fieldViews[field]
+		if not name then
+			name = "field:" .. field
+			fieldViews[field] = name
+		end
+
+		return name
+	end
+
+	return "all"
+end
+
+local function automaticViewName(prefix, suffix)
+	local names = automaticViews[prefix]
+	if not names then
+		names = {}
+		automaticViews[prefix] = names
+	end
+
+	local name = names[suffix]
+	if not name then
+		name = prefix .. ":" .. suffix
+		names[suffix] = name
+	end
+
+	return name
 end
 
 local function resolveHandleName(keyData)
@@ -104,7 +153,7 @@ function Interp.index(bucket, field, channelId)
 		return nil
 	end
 
-	local cache = require("cache").poseCache()
+	local cache = PoseCache.poseCache()
 	if not cache or not cache.persistent then
 		return nil
 	end
@@ -116,7 +165,7 @@ function Interp.index(bucket, field, channelId)
 		cache.keyIndexes[bucket] = views
 	end
 
-	local name = channelId and ("channel:" .. channelId) or field and ("field:" .. field) or "all"
+	local name = viewName(field, channelId)
 	if views[name] ~= nil then
 		return views[name] or nil
 	end
@@ -500,9 +549,9 @@ end
 
 
 local function smoothedAutomaticValue(bucket, time, field, channelId, component, loopEndTime)
-	local cache = require("cache").poseCache()
+	local cache = PoseCache.poseCache()
 	local views
-	local name = (field or "channel") .. ":" .. (channelId or component)
+	local name = automaticViewName(field or "channel", channelId or component)
 	if cache and cache.persistent then
 		cache.automaticBezier = cache.automaticBezier or setmetatable({}, { __mode = "k" })
 		views = cache.automaticBezier[bucket]
@@ -558,19 +607,10 @@ local function smoothedAutomaticValue(bucket, time, field, channelId, component,
 		if views then views[name] = channel end
 	end
 	if channel then
-		return require("GraphCurves").value(channel, time, loopEndTime)
+		GraphCurves = GraphCurves or require("GraphCurves")
+		return GraphCurves.value(channel, time, loopEndTime)
 	end
 	return nil
-end
-
-local function smoothedAutomaticQuaternion(bucket, time, field, loopEndTime)
-	local values = {}
-	for id, component in QUATERNION_CHANNELS do
-		local value = smoothedAutomaticValue(bucket, time, field, field and nil or id, component, loopEndTime)
-		if value == nil then return nil end
-		values[component] = value
-	end
-	return Quat.normalize(values)
 end
 
 function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, following, loopEndTime)
@@ -620,8 +660,6 @@ function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 					end
 
 					if coupled and prevD.QuaternionInterpolationVersion ~= 1 then
-						local smoothed = smoothedAutomaticQuaternion(bucket, prevD.Time + alpha * (nextD.Time - prevD.Time), nil, loopEndTime)
-						if smoothed then return smoothed[component] end
 						return Quat.automaticBezier(
 							segment,
 							before and channelQuaternion(before),
@@ -656,8 +694,24 @@ function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 	return previous + (following - previous) * Easing.apply(alpha, prevD)
 end
 
+local function validTangent(value)
+	return typeof(value) == "Vector3" and value.Magnitude < 1e6
+end
+
+local function sanitizeTangents(key)
+	if key.PathTangentOut ~= nil and not validTangent(key.PathTangentOut) then
+		key.PathTangentOut = nil
+	end
+
+	if key.PathTangentIn ~= nil and not validTangent(key.PathTangentIn) then
+		key.PathTangentIn = nil
+	end
+end
+
 function Interp.tangents(bucket, prevD, nextD, loopEndTime, field)
 	field = field or "C0"
+	sanitizeTangents(prevD)
+	sanitizeTangents(nextD)
 	local prevTime = prevD.Time
 	local nextTime = nextD.Time
 	local segmentDt = (nextTime or 0) - (prevTime or 0)
@@ -721,6 +775,9 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 		return nil
 	end
 
+	sanitizeTangents(prevD)
+	sanitizeTangents(nextD)
+
 	if
 		prevCF == nextCF
 		and prevD.Time
@@ -756,41 +813,49 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 		and nextD.Time
 		and nextD.Time > prevD.Time
 	then
-		local prevPrevD, prevPrevTime, nextNextD, nextNextTime =
-			findFlankingData(bucket, prevD.Time, nextD.Time, field, loopEndTime)
-		local segment = automaticSegment(
-			prevPrevD,
-			prevPrevTime,
-			prevD,
-			nextD,
-			nextNextD,
-			nextNextTime,
-			rawAlpha
-		)
+		local time = prevD.Time + rawAlpha * (nextD.Time - prevD.Time)
+		local x = smoothedAutomaticValue(bucket, time, field, nil, "X", loopEndTime)
+		local y = smoothedAutomaticValue(bucket, time, field, nil, "Y", loopEndTime)
+		local z = smoothedAutomaticValue(bucket, time, field, nil, "Z", loopEndTime)
+		local position = x ~= nil and y ~= nil and z ~= nil and Vector3.new(x, y, z) or nil
+		local rotation
+		local segment = true
+		if not position or not rotation then
+			local prevPrevD, prevPrevTime, nextNextD, nextNextTime =
+				findFlankingData(bucket, prevD.Time, nextD.Time, field, loopEndTime)
+			segment = automaticSegment(
+				prevPrevD,
+				prevPrevTime,
+				prevD,
+				nextD,
+				nextNextD,
+				nextNextTime,
+				rawAlpha
+			)
+			if segment then
+				local beforeCF = prevPrevD and prevPrevD[field]
+				local afterCF = nextNextD and nextNextD[field]
+				position = position
+					or automaticPosition(
+						segment,
+						beforeCF and beforeCF.Position,
+						prevCF.Position,
+						nextCF.Position,
+						afterCF and afterCF.Position
+					)
+				rotation = rotation
+					or automaticRotation(
+						segment,
+						beforeCF,
+						prevCF,
+						nextCF,
+						afterCF,
+						prevD.QuaternionInterpolationVersion
+					)
+			end
+		end
+
 		if segment then
-			local beforeCF = prevPrevD and prevPrevD[field]
-			local afterCF = nextNextD and nextNextD[field]
-			local position = automaticPosition(
-				segment,
-				beforeCF and beforeCF.Position,
-				prevCF.Position,
-				nextCF.Position,
-				afterCF and afterCF.Position
-			)
-			local rotation = automaticRotation(
-				segment,
-				beforeCF,
-				prevCF,
-				nextCF,
-				afterCF,
-				prevD.QuaternionInterpolationVersion
-			)
-			local time = prevD.Time + rawAlpha * (nextD.Time - prevD.Time)
-			local x = smoothedAutomaticValue(bucket, time, field, nil, "X", loopEndTime)
-			local y = smoothedAutomaticValue(bucket, time, field, nil, "Y", loopEndTime)
-			local z = smoothedAutomaticValue(bucket, time, field, nil, "Z", loopEndTime)
-			if x ~= nil and y ~= nil and z ~= nil then position = Vector3.new(x, y, z) end
-			rotation = smoothedAutomaticQuaternion(bucket, time, field, loopEndTime) or rotation
 			return CFrame.new(
 				position.X,
 				position.Y,

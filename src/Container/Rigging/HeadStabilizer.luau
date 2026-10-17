@@ -211,7 +211,41 @@ function HeadStabilizer.solve(motor, rotation, motors, map)
 	MotorMath.restoreTrackParentLockedDescendants(locked)
 end
 
+const orderCache = setmetatable({}, { __mode = "k" })
+
+local function cachedOrder(motors, map)
+	local cached = orderCache[motors]
+	if not cached or cached.map ~= map then
+		return nil
+	end
+
+	local count = 0
+	for key, motor in motors do
+		count += 1
+		if cached.motors[key] ~= motor then
+			return nil
+		end
+	end
+
+	if count ~= cached.count then
+		return nil
+	end
+
+	for index, motor in cached.ordered do
+		if cached.parents[index] ~= (map[Parenting.realPart0(motor)] or false) then
+			return nil
+		end
+	end
+
+	return cached.ordered
+end
+
 function HeadStabilizer.ordered(motors, map)
+	local reused = cachedOrder(motors, map)
+	if reused then
+		return reused
+	end
+
 	local ordered, visited = {}, {}
 
 	local function visit(motor)
@@ -232,6 +266,17 @@ function HeadStabilizer.ordered(motors, map)
 		visit(motor)
 	end
 
+	local snapshot, parents, count = {}, {}, 0
+	for key, motor in motors do
+		count += 1
+		snapshot[key] = motor
+	end
+
+	for index, motor in ordered do
+		parents[index] = map[Parenting.realPart0(motor)] or false
+	end
+
+	orderCache[motors] = { map = map, motors = snapshot, parents = parents, count = count, ordered = ordered }
 	return ordered
 end
 

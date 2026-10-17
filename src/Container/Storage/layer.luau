@@ -38,17 +38,17 @@ function Layer.clear(part)
 	end
 end
 
-function Layer.project(cf, size, view, z, authoredView, authoredFov, renderFov, planar)
+function Layer.project(cf, size, view, z, authoredView, authoredFov, renderFov, planar, depth, widthScale)
 	local localCF = (authoredView or view):ToObjectSpace(cf)
 	if localCF.Z >= -0.01 then
 		return nil
 	end
 
-	local distance = 100 - math.clamp(z, -100, 100) * 0.4
+	local distance = depth and math.max(0.05, depth) or 100 - math.clamp(z, -100, 100) * 0.4
 	local factor = distance / -localCF.Z
 
 	local function dimensions(scale)
-		local result = size * scale
+		local result = size * scale * Vector3.new(widthScale or 1, 1, 1)
 		if
 			planar
 			and math.abs(localCF.LookVector.X) < 1e-5
@@ -71,7 +71,7 @@ function Layer.project(cf, size, view, z, authoredView, authoredFov, renderFov, 
 	return view * CFrame.new(localCF.Position * factor) * localCF.Rotation, dimensions(factor)
 end
 
-function Layer.update(part, enabled, z, planar)
+function Layer.update(part, enabled, z, planar, depth, referenceAspect)
 	local camera = workspace.CurrentCamera
 	if not enabled or not camera or not part:IsDescendantOf(workspace) then
 		Layer.clear(part)
@@ -87,7 +87,7 @@ function Layer.update(part, enabled, z, planar)
 		view,
 		fov,
 		camera.FieldOfView,
-		planar
+		planar, depth, referenceAspect and math.max(1, camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y) / referenceAspect) or 1
 	)
 	if not cf then
 		Layer.clear(part)
@@ -126,7 +126,7 @@ function Layer.update(part, enabled, z, planar)
 		if surface:IsA("SurfaceGui") and surface:GetAttribute("EclipseEffectSurface") then
 			surface.Adornee = proxy
 			surface.ZOffset = z
-			surface.AlwaysOnTop = true
+			surface.AlwaysOnTop = depth == nil
 			surface.MaxDistance = 0
 		end
 	end

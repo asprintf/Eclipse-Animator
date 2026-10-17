@@ -11,6 +11,7 @@ local Tool = require("Tool")
 local Theme = require("Theme")
 local Input = require("UserInputService")
 local Http = game:GetService("HttpService")
+local Motion = require("Motion")
 local Faces = { ICON = "" }
 
 function Faces.attach(image, key)
@@ -18,8 +19,63 @@ function Faces.attach(image, key)
 end
 
 local rows, originals = {}, {}
-local selected, clipboard, editor, drag, refs
+local clipboard, editor, drag, refs
+local selection = {}
 local Shortcuts = require("Shortcuts")
+
+local function modified()
+	return Input:IsKeyDown(Enum.KeyCode.LeftControl)
+		or Input:IsKeyDown(Enum.KeyCode.RightControl)
+		or Input:IsKeyDown(Enum.KeyCode.LeftShift)
+		or Input:IsKeyDown(Enum.KeyCode.RightShift)
+end
+
+local function isSelected(rig, id)
+	const ids = selection[rig]
+	return ids ~= nil and ids[id] == true
+end
+
+local function setSelected(rig, id, value)
+	local ids = selection[rig]
+	if value then
+		if not ids then
+			ids = {}
+			selection[rig] = ids
+		end
+
+		ids[id] = true
+	elseif ids then
+		ids[id] = nil
+		if next(ids) == nil then
+			selection[rig] = nil
+		end
+	end
+end
+
+local function cloneSelection(source)
+	const copy = {}
+	for rig, ids in source do
+		copy[rig] = table.clone(ids)
+	end
+
+	return copy
+end
+
+local function selectedKeys()
+	const result = {}
+	for rig, ids in selection do
+		const track = rig.Parent and Events.all()[rig]
+		const keys = track and track.FaceKeys
+		for id in ids do
+			const key = keys and keys[id]
+			if key then
+				table.insert(result, { rig = rig, id = id, key = key })
+			end
+		end
+	end
+
+	return result
+end
 
 function Faces.supports(rig)
 	local head = rig
@@ -215,7 +271,7 @@ local function commit(timeline, rig, mutate, label)
 	local track = Events.get(rig)
 	local before = Events.snapshot(track)
 	track.FaceKeys = track.FaceKeys or {}
-	mutate(track.FaceKeys)
+	mutate(track.FaceKeys, track)
 	Events.changed(track)
 	local after = Events.snapshot(track)
 
@@ -230,7 +286,7 @@ local function commit(timeline, rig, mutate, label)
 	local function restore(value)
 		Faces.closeEditor()
 		Events.restore(track, value)
-		selected = nil
+		table.clear(selection)
 		show()
 	end
 
@@ -244,7 +300,8 @@ end
 function Faces.set(timeline, rig, frame, image, id)
 	frame = math.max(0, math.floor(frame + 0.5))
 	id = id or Http:GenerateGUID(false)
-	commit(timeline, rig, function(keys)
+	commit(timeline, rig, function(keys, track)
+		track.FacesEnabled = true
 		for old, key in keys do
 			if old ~= id and key.Frame == frame then
 				keys[old] = nil
@@ -263,10 +320,137 @@ function Faces.delete(timeline, rig, id)
 	end
 
 	Faces.closeEditor()
-	selected = nil
+	setSelected(rig, id, false)
 	commit(timeline, rig, function(keys)
 		keys[id] = nil
 	end, "Delete face key")
+end
+
+local function deleteSelected(timeline)
+	const byRig = {}
+	for _, entry in selectedKeys() do
+		byRig[entry.rig] = byRig[entry.rig] or {}
+		table.insert(byRig[entry.rig], entry.id)
+	end
+
+	table.clear(selection)
+	if next(byRig) == nil then
+		return false
+	end
+
+	Faces.closeEditor()
+	for rig, ids in byRig do
+		commit(timeline, rig, function(keys)
+			for _, id in ids do
+				keys[id] = nil
+			end
+		end, #ids > 1 and "Delete face keys" or "Delete face key")
+	end
+
+	return true
+end
+
+function Faces.move(timeline, moving, offset)
+	const byRig = {}
+	for _, item in moving do
+		byRig[item.rig] = byRig[item.rig] or {}
+		table.insert(byRig[item.rig], item)
+	end
+
+	local last = 0
+	History.batch("Move face keys", function()
+		for rig, items in byRig do
+			commit(timeline, rig, function(keys)
+				const targets = {}
+				const movingIds = {}
+				for _, item in items do
+					targets[item.frame + offset] = true
+					movingIds[item.id] = true
+				end
+
+				for other, key in keys do
+					if not movingIds[other] and targets[key.Frame] then
+						keys[other] = nil
+					end
+				end
+
+				for _, item in items do
+					const key = keys[item.id]
+					if key then
+						const moved = table.clone(key)
+						moved.Frame = item.frame + offset
+						keys[item.id] = moved
+						last = math.max(last, moved.Frame)
+					end
+				end
+			end, #items > 1 and "Move face keys" or "Move face key")
+		end
+	end)
+	timeline:EnsureTimelineEnd(last)
+end
+
+local function pasteFaces(timeline, anchor, reverse)
+	const rigs = State.getAllRigs()
+	local span = 0
+	if reverse then
+		for _, entry in clipboard do
+			span = math.max(span, entry.offset)
+		end
+
+		for _, entry in timeline:GetState()._KeyframeClipboard or {} do
+			span = math.max(span, entry.offsetFrame or 0)
+		end
+	end
+
+	const byRig = {}
+	for _, entry in clipboard do
+		if entry.rig.Parent and table.find(rigs, entry.rig) then
+			const frame = anchor + (if reverse then span - entry.offset else entry.offset)
+			if frame >= 0 then
+				byRig[entry.rig] = byRig[entry.rig] or {}
+				table.insert(byRig[entry.rig], { frame = frame, image = entry.image })
+			end
+		end
+	end
+
+	if next(byRig) == nil then
+		return false
+	end
+
+	Faces.closeEditor()
+	const pasted = {}
+	local last = 0
+	for rig, items in byRig do
+		const ids = {}
+		commit(timeline, rig, function(keys, track)
+			track.FacesEnabled = true
+			for _, item in items do
+				for old, key in keys do
+					if key.Frame == item.frame then
+						keys[old] = nil
+					end
+				end
+
+				const id = Http:GenerateGUID(false)
+				keys[id] = { Id = id, Frame = item.frame, Image = item.image }
+				table.insert(ids, id)
+				last = math.max(last, item.frame)
+			end
+		end, #items > 1 and "Paste face keys" or "Paste face key")
+		pasted[rig] = ids
+	end
+
+	timeline:EnsureTimelineEnd(last)
+	table.clear(selection)
+	for rig, ids in pasted do
+		for _, id in ids do
+			setSelected(rig, id, true)
+		end
+	end
+
+	Faces.refresh(timeline)
+	timeline:UpdateDeleteButtonState()
+	return true
 end
 
 function Faces.pick(timeline, rig, frame, id)
@@ -349,14 +533,26 @@ local function inside(gui, point)
 	return point.X >= p.X and point.Y >= p.Y and point.X <= p.X + s.X and point.Y <= p.Y + s.Y
 end
 
-function Faces.contains(point)
+function Faces.contains(point, allowEmptyLane)
 	if drag or editor and inside(editor.frame, point) then
 		return true
 	end
 
 	for _, row in rows do
-		if inside(row.container, point) or inside(row.item.uiElement, point) then
+		if inside(row.item.uiElement, point) then
 			return true
+		end
+
+		if inside(row.container, point) then
+			if not allowEmptyLane then
+				return true
+			end
+
+			for _, button in row.buttons do
+				if inside(button, point) then
+					return true
+				end
+			end
 		end
 	end
 
@@ -369,7 +565,7 @@ function Faces.unbind(rig)
 		return
 	end
 
-	if drag and drag.rig == rig then
+	if drag and drag.rigs[rig] then
 		drag.cancel()
 	end
 
@@ -384,9 +580,7 @@ function Faces.unbind(rig)
 	row.hit:Destroy()
 	row.add:Destroy()
 	rows[rig] = nil
-	if selected and selected.rig == rig then
-		selected = nil
-	end
+	selection[rig] = nil
 end
 
 function Faces.refresh(timeline)
@@ -432,7 +626,7 @@ function Faces.refresh(timeline)
 			b.ZIndex = 10 + key.Frame
 			b.ImageTransparency = track.FacesEnabled == true and 0 or 0.6
 			b.ImageColor3 = Theme.get(
-				selected and selected.rig == rig and selected.id == id and "KfS" or "KfD",
+				isSelected(rig, id) and "KfS" or "KfD",
 				Color3.new(1, 1, 1)
 			)
 			if key.Frame > timeline:GetMaxFrame() then
@@ -539,7 +733,7 @@ function Faces.clear()
 	end
 
 	Faces.closeEditor()
-	selected = nil
+	table.clear(selection)
 	clipboard = nil
 	for rig in originals do
 		Faces.restore(rig)
@@ -547,6 +741,27 @@ function Faces.clear()
 
 	for rig in rows do
 		Faces.unbind(rig)
+	end
+end
+
+function Faces.captureCopy()
+	const result = {}
+	for _, entry in selectedKeys() do
+		table.insert(result, { rig = entry.rig, frame = entry.key.Frame, image = entry.key.Image })
+	end
+
+	return result
+end
+
+function Faces.setClipboard(entries, base)
+	if not entries or #entries == 0 then
+		clipboard = nil
+		return
+	end
+
+	clipboard = {}
+	for _, entry in entries do
+		table.insert(clipboard, { rig = entry.rig, offset = entry.frame - base, image = entry.image })
 	end
 end
 
@@ -564,7 +779,7 @@ function Faces.install(timeline)
 	function timeline:UpdateDeleteButtonState(...)
 		update(self, ...)
 		local button = self:GetDeleteButton()
-		if button and selected then
+		if button and next(selection) then
 			button.Visible = true
 		end
 	end
@@ -574,13 +789,12 @@ function Faces.install(timeline)
 			"SetSelectedKeyframe",
 			"SetSelectedKeyframes",
 			"SetSelectedChannelKeyframe",
-			"SelectEvent",
 		}
 	do
 		local original = timeline[name]
 		if original then
 			timeline[name] = function(self, ...)
-				selected = nil
+				table.clear(selection)
 				local result = original(self, ...)
 				Faces.refresh(self)
 				return result
@@ -591,60 +805,126 @@ function Faces.install(timeline)
 	local clear = timeline.ClearSelectedKeyframes
 
 	function timeline:ClearSelectedKeyframes(...)
-		selected = nil
+		table.clear(selection)
 		return clear(self, ...)
+	end
+
+	local selectAll = timeline.SelectAllKeyframes
+	if selectAll then
+		function timeline:SelectAllKeyframes(...)
+			local result = selectAll(self, ...)
+			for rig, track in Events.all() do
+				if rows[rig] then
+					for id in track.FaceKeys or {} do
+						setSelected(rig, id, true)
+					end
+				end
+			end
+
+			Faces.refresh(self)
+			self:UpdateDeleteButtonState()
+			return result
+		end
+	end
+
+	local boxBase = {}
+	local beginBox = timeline.BeginKeyframeBoxSelection
+	if beginBox then
+		function timeline:BeginKeyframeBoxSelection(additive, ...)
+			boxBase = additive and cloneSelection(selection) or {}
+			local result = beginBox(self, additive, ...)
+			selection = cloneSelection(boxBase)
+			Faces.refresh(self)
+			return result
+		end
+	end
+
+	local boxSelect = timeline.SelectKeyframesInSelectionBox
+	if boxSelect then
+		function timeline:SelectKeyframesInSelectionBox(point, ...)
+			local result = boxSelect(self, point, ...)
+			const chosen = cloneSelection(boxBase)
+			local minX, minY, maxX, maxY = self:GetSelectionBounds(point)
+			const scale = self.refs and self.refs.Scale
+			if minX and scale then
+				const factor = Motion.scale(scale)
+				for rig, row in rows do
+					for id, button in row.buttons do
+						const center = button.AbsolutePosition + button.AbsoluteSize * 0.5
+						const p = (center - scale.AbsolutePosition) / factor
+						if
+							inside(button, center)
+							and p.X >= minX
+							and p.X <= maxX
+							and p.Y >= minY
+							and p.Y <= maxY
+						then
+							chosen[rig] = chosen[rig] or {}
+							chosen[rig][id] = true
+						end
+					end
+				end
+			end
+
+			selection = chosen
+			Faces.refresh(self)
+			self:UpdateDeleteButtonState()
+			return result
+		end
 	end
 
 	local has = timeline.HasAnySelectedKeyframes
 	if has then
 		function timeline:HasAnySelectedKeyframes(...)
-			return selected ~= nil or has(self, ...)
+			return next(selection) ~= nil or has(self, ...)
 		end
 	end
 
 	local delete = timeline.DeleteSelectedKeyframes
 
 	function timeline:DeleteSelectedKeyframes(...)
-		if selected then
-			Faces.delete(self, selected.rig, selected.id)
-		else
+		if next(selection) == nil then
 			return delete(self, ...)
 		end
-	end
 
-	local copy = timeline.CopySelectedKeyframes
-
-	function timeline:CopySelectedKeyframes(...)
-		if selected then
-			local key = (Events.get(selected.rig).FaceKeys or {})[selected.id]
-			if key then
-				clipboard = { rig = selected.rig, key = table.clone(key) }
-				return true
-			end
-		end
-
-		local result, minimum = copy(self, ...)
-		if result then
-			clipboard = nil
-		end
-
-		return result, minimum
+		local args = table.pack(...)
+		return History.batch("Delete keys", function()
+			deleteSelected(self)
+			local result = delete(self, table.unpack(args, 1, args.n))
+			self:UpdateDeleteButtonState()
+			return result
+		end)
 	end
 
 	local paste = timeline.PasteKeyframes
 
-	function timeline:PasteKeyframes(...)
-		if clipboard and clipboard.rig.Parent then
-			Faces.set(
-				self,
-				clipboard.rig,
-				self:TimeToFrame(self:GetState().CurrentTime),
-				clipboard.key.Image
-			)
-			return true
+	function timeline:PasteKeyframes(reverse, ...)
+		if not clipboard then
+			return paste(self, reverse, ...)
 		end
 
-		return paste(self, ...)
+		const anchor = self:TimeToFrame(self:GetState().CurrentTime)
+		local args = table.pack(...)
+		return History.batch(reverse and "Paste reversed" or "Paste keys", function()
+			local pasted = paste(self, reverse, table.unpack(args, 1, args.n))
+			return pasteFaces(self, anchor, reverse) or pasted
+		end)
+	end
+
+	local pasteFlipped = timeline.PasteKeyframesFlipped
+	if pasteFlipped then
+		function timeline:PasteKeyframesFlipped(...)
+			if not clipboard then
+				return pasteFlipped(self, ...)
+			end
+
+			const anchor = self:TimeToFrame(self:GetState().CurrentTime)
+			local args = table.pack(...)
+			return History.batch("Paste flipped", function()
+				local pasted = pasteFlipped(self, table.unpack(args, 1, args.n))
+				return pasteFaces(self, anchor, false) or pasted
+			end)
+		end
 	end
 end
 
@@ -663,15 +943,48 @@ function Faces.beginDrag(timeline, rig, id, point)
 		refs.Finalize()
 	end
 
-	timeline:ClearSelectedKeyframes()
-	selected = { rig = rig, id = id }
+	Faces.closeEditor()
+	if modified() then
+		setSelected(rig, id, not isSelected(rig, id))
+		timeline:UpdateDeleteButtonState()
+		Faces.refresh(timeline)
+		return
+	end
+
+	if not isSelected(rig, id) then
+		timeline:ClearSelectedKeyframes()
+		setSelected(rig, id, true)
+	end
+
 	timeline:UpdateDeleteButtonState()
 	Faces.refresh(timeline)
-	Faces.closeEditor()
-	local original = key.Frame
-	local target = original
+	const moving = {}
+	const rigs = {}
+	local minimum = math.huge
+	for _, entry in selectedKeys() do
+		table.insert(moving, {
+			rig = entry.rig,
+			id = entry.id,
+			key = entry.key,
+			track = Events.get(entry.rig),
+			frame = entry.key.Frame,
+		})
+		rigs[entry.rig] = true
+		minimum = math.min(minimum, entry.key.Frame)
+	end
+
+	local offset = 0
 	local changed = false
 	local connections = {}
+
+	local function place(value)
+		for _, item in moving do
+			item.key.Frame = item.frame + value
+			faceIndexes[item.track] = nil
+		end
+
+		Faces.refresh(timeline)
+	end
 
 	local function stop()
 		for _, connection in connections do
@@ -679,12 +992,10 @@ function Faces.beginDrag(timeline, rig, id, point)
 		end
 
 		drag = nil
-		key.Frame = original
-		faceIndexes[track] = nil
-		Faces.refresh(timeline)
+		place(0)
 	end
 
-	drag = { rig = rig, cancel = stop }
+	drag = { rigs = rigs, cancel = stop }
 	table.insert(
 		connections,
 		Input.InputChanged:Connect(function(input)
@@ -699,18 +1010,14 @@ function Faces.beginDrag(timeline, rig, id, point)
 
 			local width = timeline:GetVisibleTimelineWidth()
 			local scale = timeline.refs.Scale.AbsoluteSize.X / math.max(1, width + 40)
-			target = math.max(
-				0,
-				original
-					+ math.floor(
-						(now.X - point.X) / math.max(1, width * scale) * timeline:GetMaxFrame()
-							+ 0.5
-					)
+			offset = math.max(
+				-minimum,
+				math.floor(
+					(now.X - point.X) / math.max(1, width * scale) * timeline:GetMaxFrame() + 0.5
+				)
 			)
 			changed = true
-			key.Frame = target
-			faceIndexes[track] = nil
-			Faces.refresh(timeline)
+			place(offset)
 		end)
 	)
 	table.insert(
@@ -722,8 +1029,17 @@ function Faces.beginDrag(timeline, rig, id, point)
 
 			stop()
 			if changed then
-				Faces.set(timeline, rig, target, key.Image, id)
+				if offset ~= 0 then
+					Faces.move(timeline, moving, offset)
+				end
 			else
+				if #moving > 1 then
+					timeline:ClearSelectedKeyframes()
+					setSelected(rig, id, true)
+					timeline:UpdateDeleteButtonState()
+					Faces.refresh(timeline)
+				end
+
 				Faces.open(timeline, rig, id)
 			end
 		end)
@@ -743,8 +1059,8 @@ function Faces.init(options)
 			return
 		end
 
-		if selected and Shortcuts.matches("DeleteKeys", input) then
-			Faces.delete(refs.State.Timeline, selected.rig, selected.id)
+		if next(selection) and Shortcuts.matches("DeleteKeys", input) then
+			refs.State.Timeline:DeleteSelectedKeyframes()
 		end
 	end)
 

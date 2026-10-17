@@ -52,6 +52,7 @@ local function accessoryView(rig)
 	return state
 end
 
+local sceneIsolated
 local updateView
 
 function Preview.toggleAccessories()
@@ -67,6 +68,10 @@ local authoredPreviewFov = 70
 local previewElapsed = math.huge
 local previewPlaying = false
 local titleState = {}
+
+local function maskTransparency()
+	return 1 - (Preferences.get("CameraPreviewMaskOpacity") or 45) / 100
+end
 
 local function make(class, parent, name, properties)
 	local object = Instance.new(class)
@@ -1646,7 +1651,7 @@ function Preview.open()
 			previewMatte,
 			make("Frame", well, "Outside" .. name, {
 				BackgroundColor3 = Color3.new(0, 0, 0),
-				BackgroundTransparency = 0.55,
+				BackgroundTransparency = maskTransparency(),
 				BorderSizePixel = 0,
 				ZIndex = 224,
 			})
@@ -1865,9 +1870,15 @@ updateView = function(cameras)
 	end
 
 	if rig then
+		local green = require("GreenScreen")
+		local isolated = green.isEnabled()
+		if scene and sceneIsolated ~= isolated then scene.destroy() scene = nil end
 		if not scene then
-			scene = Scene.attach(viewport)
+			scene = isolated and green.attachViewport(viewport) or Scene.attach(viewport)
+			sceneIsolated = isolated
 		end
+		viewport.BackgroundTransparency = isolated and 0 or 1
+		if isolated then viewport.BackgroundColor3 = green.color() end
 
 		local fov = linked and CameraRig.fov(rig) or static
 		local cf, renderFov = CameraRig.renderFrame(rig, fov)
@@ -1882,6 +1893,10 @@ end
 
 local lifetime = {}
 local gridOverlay
+
+function Preview.refresh()
+	updateView()
+end
 
 function Preview.destroy()
 	table.clear(accessoryViews)
@@ -1977,6 +1992,17 @@ function Preview.init(options)
 	end
 
 	viewRotate = ViewRotate.new(refs)
+	const unsubscribeMask = Preferences.subscribe(function(key)
+		if key ~= "CameraPreviewMaskOpacity" or not previewMatte then
+			return
+		end
+
+		const transparency = maskTransparency()
+		for _, matte in previewMatte do
+			FX.setRestingProperty(matte, "BackgroundTransparency", transparency)
+		end
+	end)
+	table.insert(lifetime, { Disconnect = unsubscribeMask })
 	table.insert(
 		lifetime,
 		Input.WindowFocusReleased:Connect(function()
@@ -2054,7 +2080,7 @@ function Preview.init(options)
 		end
 
 		local hidden = refs.State.PresentationHidden
-		set(screenGrid, "Visible", active and mainGrid and not hidden)
+		set(screenGrid, "Visible", refs.ScreenGui.Enabled and mainGrid and (full ~= nil or active and not hidden))
 		if not window or hidden or docking then
 			previewElapsed = math.huge
 			return

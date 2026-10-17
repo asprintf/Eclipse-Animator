@@ -350,7 +350,7 @@ function Visibility.setHidden(hidden, refresh)
 	if State.Axis then
 		local hide = Visibility.bonesHidden()
 			or (State.PivotEditor ~= nil and State.PivotEditor.isActive())
-		local playing = State.Timeline and State.Timeline:GetState().Playing == true
+		local playing = State.Timeline and State.Timeline:GetState().Playing == true and not State.Timeline:GetState().Recording
 		State.Axis:SetPlaybackHidden(hide or playing, hide)
 	end
 
@@ -640,14 +640,20 @@ function Visibility.init(plugin, screen, helpers)
 							Ctrl = { "LeftControl", "RightControl" },
 							Shift = { "LeftShift", "RightShift" },
 							Alt = { "LeftAlt", "RightAlt" },
-							Meta = { "LeftMeta", "RightMeta" },
+							Meta = { "LeftMeta", "RightMeta", "LeftSuper", "RightSuper" },
 						}
 						local names = keys[modifier.Name]
-						return names
-								and (Native:IsKeyDown(Enum.KeyCode[names[1]]) or Native:IsKeyDown(
-									Enum.KeyCode[names[2]]
-								))
-							or false
+						if not names then
+							return false
+						end
+
+						for _, name in names do
+							if Native:IsKeyDown(Enum.KeyCode[name]) then
+								return true
+							end
+						end
+
+						return false
 					end
 
 					Visibility.input(input)

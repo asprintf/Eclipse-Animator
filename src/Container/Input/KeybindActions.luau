@@ -257,7 +257,7 @@ local function register()
 		if
 			not axis
 			or State.PhysicsSimulating
-			or State.Timeline:GetState().Playing
+			or (State.Timeline:GetState().Playing and not State.Timeline:GetState().Recording)
 			or axis:IsHoldingAxis()
 			or axis:IsBlenderGrabMode()
 			or axis:IsBlenderRotateMode()

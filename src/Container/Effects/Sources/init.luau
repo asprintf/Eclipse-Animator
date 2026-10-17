@@ -12,8 +12,6 @@ end
 
 local sources = {
 	["Helpers/CameraProjection"] = source(script.EclipseExportHelpersCameraProjection),
-	["Helpers/EclipseVFX"] = source(script.EclipseExportHelpersEclipseVFX),
-	["Helpers/EclipseVFXLegacy"] = source(script.EclipseExportHelpersEclipseVFXLegacy),
 	["Helpers/EffectLayer"] = source(script.EclipseExportHelpersEffectLayer),
 	["Helpers/EffectObjects"] = source(script.EclipseExportHelpersEffectObjects),
 	["Helpers/EffectVFXSurface"] = source(script.EclipseExportHelpersEffectVFXSurface),
@@ -25,11 +23,6 @@ local sources = {
 	["Runtime/Player"] = source(script.EclipseExportRuntimePlayer),
 	["Runtime/Cutscene"] = source(script.EclipseExportRuntimeCutscene),
 	["Runtime/Preload"] = source(script.EclipseExportRuntimePreload),
-	["Subsystems/EventCleanup"] = source(script.EclipseExportSubsystemsEventCleanup),
-	["Subsystems/EventClock"] = source(script.EclipseExportSubsystemsEventClock),
-	["Subsystems/EventFlipbook"] = source(script.EclipseExportSubsystemsEventFlipbook),
-	["Subsystems/EventOrientation"] = source(script.EclipseExportSubsystemsEventOrientation),
-	["Subsystems/EventParticles"] = source(script.EclipseExportSubsystemsEventParticles),
 	["Subsystems/SubtitleRenderer"] = source(script.EclipseExportSubsystemsSubtitleRenderer),
 }
 

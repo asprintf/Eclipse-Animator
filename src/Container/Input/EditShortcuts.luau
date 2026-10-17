@@ -10,6 +10,7 @@ local Selection = game:GetService("Selection")
 local State = require("State")
 local UI = require("UI")
 local EditActions = require("EditActions")
+const RawState = require("RawState")
 
 local EditShortcuts = {}
 local connections = {}
@@ -20,6 +21,9 @@ local handled = false
 local guardUntil = 0
 local chordWasDown = false
 local owned = false
+const DELETE_WINDOW = 0.5
+const selectionParents = setmetatable({}, { __mode = "k" })
+local keysSelected = false
 
 local function ownsSelection()
 	return not State.WorkspaceSelection
@@ -50,6 +54,10 @@ local function isStudioSelectAll()
 	return (
 		UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
 		or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		or UserInputService:IsKeyDown(Enum.KeyCode.LeftMeta)
+		or UserInputService:IsKeyDown(Enum.KeyCode.RightMeta)
+		or UserInputService:IsKeyDown(Enum.KeyCode.LeftSuper)
+		or UserInputService:IsKeyDown(Enum.KeyCode.RightSuper)
 	)
 		and UserInputService:IsKeyDown(Enum.KeyCode.A)
 		and not (
@@ -69,6 +77,76 @@ local function selectAll()
 	end
 
 	guardUntil = os.clock() + 0.15
+end
+
+local function timelineKeysSelected()
+	const raw = RawState.Timeline
+	return raw ~= nil
+		and (
+			raw.SelectedKeyframe ~= nil
+			or raw.SelectedKeyframes ~= nil and next(raw.SelectedKeyframes) ~= nil
+			or raw.SelectedChannelKeyframes ~= nil and next(raw.SelectedChannelKeyframes) ~= nil
+		)
+end
+
+local function trackSelectionParents()
+	const now = os.clock()
+	const current = {}
+	for _, instance in Selection:Get() do
+		const parent = instance.Parent
+		if parent then
+			current[instance] = true
+			selectionParents[instance] = { parent = parent, left = nil }
+		end
+	end
+
+	for instance, row in selectionParents do
+		if not current[instance] then
+			row.left = row.left or now
+			if now - row.left > DELETE_WINDOW then
+				selectionParents[instance] = nil
+			end
+		end
+	end
+end
+
+local function guardStudioDelete(input)
+	if not Shortcuts.matches("DeleteKeys", input) or not ownsSelection() then
+		return
+	end
+
+	if
+		not keysSelected
+		and not timelineKeysSelected()
+		and not (State.GraphEditor and State.GraphEditor.hasFocus())
+	then
+		return
+	end
+
+	const now = os.clock()
+	for instance, row in selectionParents do
+		if
+			instance.Parent == nil
+			and (row.left == nil or now - row.left <= DELETE_WINDOW)
+			and row.parent:IsDescendantOf(game)
+		then
+			pcall(function()
+				instance.Parent = row.parent
+			end)
+		end
+	end
+
+	table.clear(selectionParents)
+	if #Selection:Get() > 0 then
+		const previousIgnore = State.ignoreSelectionChanged
+		State.ignoreSelectionChanged = true
+		pcall(function()
+			Selection:Set({})
+		end)
+		State.ignoreSelectionChanged = previousIgnore
+	end
+
+	preservedSelection = {}
 end
 
 local function restoreSelection()
@@ -113,6 +191,7 @@ function EditShortcuts.init(plugin)
 
 	preservedSelection = Selection:Get()
 	owned = ownsSelection()
+	trackSelectionParents()
 
 	local function began(input)
 		if input.UserInputType ~= Enum.UserInputType.Keyboard then
@@ -123,6 +202,8 @@ function EditShortcuts.init(plugin)
 		if not syncOwnership() then
 			return
 		end
+
+		guardStudioDelete(input)
 
 		if Shortcuts.matches("SelectAll", input) then
 			chordWasDown = true
@@ -150,6 +231,7 @@ function EditShortcuts.init(plugin)
 		connections,
 		game:GetService("RunService").Heartbeat:Connect(function()
 			local active = syncOwnership()
+			keysSelected = active and timelineKeysSelected()
 			local down = active and Shortcuts.isDown("SelectAll")
 			if down and not chordWasDown then
 				selectAll()
@@ -189,6 +271,7 @@ function EditShortcuts.init(plugin)
 				return
 			end
 
+			trackSelectionParents()
 			local active = syncOwnership()
 			if State.ignoreSelectionChanged then
 				preservedSelection = Selection:Get()
@@ -237,6 +320,8 @@ function EditShortcuts.destroy()
 	table.clear(connections)
 	table.clear(actions)
 	table.clear(preservedSelection)
+	table.clear(selectionParents)
+	keysSelected = false
 	handled, guardUntil, restoring, chordWasDown, owned = false, 0, false, false, false
 end
 

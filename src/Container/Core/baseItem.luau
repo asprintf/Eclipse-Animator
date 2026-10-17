@@ -1012,13 +1012,13 @@ function item:onNameClicked()
 	local motor = kind == "channel" and self.parentBoneItem and self.parentBoneItem:fetchMotor()
 		or self:fetchMotor()
 	if
-		self.trackIsMaster
+		kind == "origin"
 		or kind == "folder"
 		or kind == "properties"
 		or kind == "armature"
 		or kind == "faces"
 		or kind == "subtitles"
-		or (not motor and kind ~= "cameraattach" and kind ~= "events")
+		or (not self.trackIsMaster and not motor and kind ~= "cameraattach" and kind ~= "events")
 	then
 		rig._keyNameClick = nil
 		return
@@ -1028,7 +1028,9 @@ function item:onNameClicked()
 	local previous = rig._keyNameClick
 	if previous and previous.item == self and now - previous.time <= 0.32 then
 		rig._keyNameClick = nil
-		if kind == "events" then
+		if self.trackIsMaster then
+			require("Project").recordRigTrackKeys(self)
+		elseif kind == "events" then
 			local timeline = rig.refs.Timeline
 			local owner = self.grandpa and self.grandpa.linkedRigInstance
 			if owner and owner.Parent and not timeline:IsExportLocked() then

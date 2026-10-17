@@ -27,12 +27,17 @@ local EditShortcuts = require("EditShortcuts")
 local EventPlayback = require("EventPlayback")
 
 local Origin = require("Origin")
+local WorkBudget = require("WorkBudget")
+local CameraRig = require("CameraRig")
 local Connections = {}
 local TransformPreferences = require("Preferences")
 local transformControllers =
 	{ "PropertyGizmo", "CameraControls", "EffectHandles", "AttachmentHandles", "PivotEditor" }
 local transformHost
 local TransformWindows = require("Motion")
+function Connections.isPlaytestActive()
+	return false
+end
 
 function Connections.prepareTransformVisibility()
 	TransformWindows.watchFloatingGui(UI.EclipseGUI)
@@ -272,13 +277,45 @@ local function recordingItems(rig)
 end
 
 local wasPlaying = false
+local markersHiddenForPlayback = false
+
+local nativeEditUntil, nativeEditObjects, nativeEditReleased = 0, {}, false
+
+function Connections.noteNativeEdit(objects)
+	nativeEditUntil = os.clock() + 0.5
+	nativeEditObjects = table.clone(objects)
+	nativeEditReleased = false
+end
+
+local function expireNativeEdit()
+	if not next(nativeEditObjects) then
+		return
+	end
+	if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		nativeEditReleased = true
+	end
+	if nativeEditReleased and os.clock() > nativeEditUntil then
+		nativeEditUntil, nativeEditObjects = 0, {}
+	end
+end
+
+function Connections.canRecordExternal(motor)
+	if UserInputService.isWindowFocused and not UserInputService.isWindowFocused() then return false end
+	if os.clock() > nativeEditUntil and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return false end
+	local object = typeof(motor) == "Instance" and motor or motor.Part1
+	for _, selected in nativeEditObjects do
+		if selected.Parent and (object == selected or object:IsDescendantOf(selected) or motor.Part1 and (motor.Part1 == selected or motor.Part1:IsDescendantOf(selected))) then return true end
+	end
+	return false
+end
 
 function Connections.stepRecording()
+	expireNativeEdit()
 	if State.WorkspaceSelection then
 		return
 	end
 
-	if State.LoadingProject then
+	if State.LoadingProject or State.PhysicsSimulating then
 		return
 	end
 
@@ -356,6 +393,7 @@ function Connections.stepRecording()
 					and not compensated
 					and last
 					and motor.C0 ~= last
+					and Connections.canRecordExternal(motor)
 					and motor.Part1
 					and not HeadStabilizer.isCompensated(motor, motor.C0)
 					and (not LimbIK.isDriven(motor, timeline.CurrentTime) or LimbIK.isDirty(motor))
@@ -378,7 +416,7 @@ function Connections.stepRecording()
 				local c0 = adapter.C0
 				local last = State.lastCFrames[adapter]
 				local compensated = MotorMath.consumeParentCompensation(adapter, c0, last)
-				if not suppress and not compensated and last and c0 ~= last then
+				if not suppress and not compensated and last and c0 ~= last and Connections.canRecordExternal(adapter) then
 					State.Timeline:RecordChangedKeyframeForMotorAtCurrentTime(
 						motor,
 						adapter,
@@ -405,6 +443,7 @@ local function connect(signal, callback)
 end
 
 function Connections.destroy()
+	Project.finishLiveRecording(false)
 	ViewportSelection.cancel()
 	Connections.updateTransformVisibility(true)
 	for _, connection in connections do
@@ -455,7 +494,7 @@ function Connections.destroy()
 end
 
 function Connections.stepPlayback(dt)
-	if State.LoadingProject then
+	if State.LoadingProject or State.PhysicsSimulating then
 		return
 	end
 
@@ -469,7 +508,18 @@ function Connections.stepPlayback(dt)
 		return
 	end
 
+	if Project.hasLiveRecording() and (not State.Timeline:GetState().Playing or not State.Timeline:GetState().Recording) then
+		Project.finalizeCurrentManipulation()
+		Project.finishLiveRecording(false)
+	end
+	local recording = Project.captureLiveRecording()
 	State.Timeline:AdvancePlayback(dt)
+	Project.restoreLiveRecording(recording)
+	if recording and not State.Timeline:GetState().Playing then
+		Project.finalizeCurrentManipulation()
+	elseif not State.Timeline:GetState().Playing or not State.Timeline:GetState().Recording then
+		Project.finishLiveRecording(false)
+	end
 	if State.CameraPreview then
 		State.CameraPreview.syncCamera(dt)
 	end
@@ -480,7 +530,15 @@ function Connections.stepPlayback(dt)
 
 	local hideMarkers = require("Visibility").bonesHidden()
 		or (State.PivotEditor ~= nil and State.PivotEditor.isActive())
-	State.Axis:SetPlaybackHidden(hideMarkers or State.Timeline:GetState().Playing, hideMarkers)
+	local playbackHidden = State.Timeline:GetState().Playing and not State.Timeline:GetState().Recording
+	State.Axis:SetPlaybackHidden(hideMarkers or playbackHidden, hideMarkers)
+	if markersHiddenForPlayback and not playbackHidden and not hideMarkers then
+		for _, rig in State.getAllRigs() do
+			State.Rig:UpdateBonesFollowRig(rig)
+		end
+	end
+
+	markersHiddenForPlayback = playbackHidden
 end
 
 local function attach()
@@ -558,11 +616,16 @@ local function attach()
 			return
 		end
 
+		if require("History").nativeEcho() then
+			return
+		end
+
 		if State.WorkspaceSelection then
 			return
 		end
 
-		if State.LoadingProject then
+		WorkBudget.settle()
+		if State.LoadingProject or State.PhysicsSimulating then
 			return
 		end
 
@@ -682,7 +745,7 @@ local function attach()
 					State.Rig:RevealBone(bone)
 				end
 			else
-				if not ctrlHeld and State.Rig:SelectPropertyUnderMouse() then
+				if State.Rig:SelectPropertyUnderMouse() then
 					return
 				end
 
@@ -750,7 +813,7 @@ local function attach()
 			return
 		end
 
-		if State.LoadingProject then
+		if State.LoadingProject or State.PhysicsSimulating then
 			return
 		end
 
@@ -796,6 +859,8 @@ local function attach()
 			return
 		end
 
+		if State.PoseSliders and State.PoseSliders.isEditing() then return end
+		if State.FaceHandles and State.FaceHandles.input(input, gameProcessed) then return end
 		if State.PropertyGizmo and State.PropertyGizmo.input(input, gameProcessed) then
 			return
 		end
@@ -1202,11 +1267,19 @@ local function attach()
 	end)
 
 	connect(RunService.Heartbeat, ViewportSelection.validate)
+	connect(UserInputService.InputBegan, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Keyboard then
+			Connections.noteNativeEdit(Selection:Get())
+		end
+	end)
+	connect(UserInputService.WindowFocusReleased, function()
+		nativeEditUntil, nativeEditObjects = 0, {}
+	end)
 	connect(RunService.Heartbeat, Connections.stepRecording)
 
 	local eventConnection
 
-	local function stopEventPreview()
+	local function stopEventPlayback()
 		if eventConnection then
 			eventConnection:Disconnect()
 			eventConnection = nil
@@ -1215,8 +1288,8 @@ local function attach()
 		EventPlayback.clear()
 	end
 
-	connect(UI.EclipseGUI.Destroying, stopEventPreview)
-	connect(UI.ClosingEvent.Event, stopEventPreview)
+	connect(UI.EclipseGUI.Destroying, stopEventPlayback)
+	connect(UI.ClosingEvent.Event, stopEventPlayback)
 	eventConnection = connect(RunService.PreRender, Connections.stepPlayback)
 
 	connect(RunService.RenderStepped, function()
@@ -1244,6 +1317,8 @@ local function attach()
 
 		if State.Axis:IsBlenderRotateMode() then
 			State.Axis:FlushBlenderRotateInput()
+		else
+			State.Axis:RefreshRotationModifiers()
 		end
 
 		local manipulating = State.Axis:IsHoldingAxis()
@@ -1262,8 +1337,10 @@ local function attach()
 			end
 		end
 
+		local raw = State.Timeline:GetState()
+		local playbackHidden = raw.Playing and not raw.Recording
 		for _, rig in ipairs(State.getAllRigs()) do
-			State.Rig:UpdateBonesFollowRig(rig)
+			State.Rig:UpdateBonesFollowRig(rig, playbackHidden and not CameraRig.isRig(rig))
 		end
 
 		if
@@ -1295,71 +1372,102 @@ local function attach()
 		local timeline = State.Timeline:GetState()
 		if timeline.Exporting then
 			timeline.Exporting.Cancelled = true
+			const deadline = os.clock() + 10
 			repeat
 				task.wait()
-			until not timeline.Exporting or not UI.EclipseGUI.Parent
+			until not timeline.Exporting or not UI.EclipseGUI.Parent or os.clock() > deadline
 			if not UI.EclipseGUI.Parent or UI.EclipseGUI.Enabled ~= enabled then
 				return
 			end
 		end
 
 		if not UI.EclipseGUI.Enabled then
-			clearRotationInput()
-			Project.stopAllAnimations()
-			Project.suspendPreview()
-
-			UI.PluginActiveBool.Value = false
-
-			State.Axis:SelectBone(nil)
-			State.Axis:ClearAxis()
-
-			for _, rig in ipairs(State.getAllRigs()) do
-				local bonesFolder = State.Rig:GetBonesFolder(rig)
-				if bonesFolder then
-					bonesFolder.Parent = nil
-				end
-
-				State.Rig:LockRigLimbs(rig, false)
+			local function reopened()
+				return not UI.EclipseGUI.Parent or UI.EclipseGUI.Enabled
 			end
 
-			State.Rig:CleanUpOldLockedRigs()
-			pcall(function()
-				ArmatureImport.stashAll()
-			end)
+			local function teardown()
+				if reopened() then
+					return
+				end
+
+				const ok, problem = pcall(function()
+					clearRotationInput()
+					Project.stopAllAnimations()
+					Project.suspendPreview()
+
+					UI.PluginActiveBool.Value = false
+
+					State.Axis:SelectBone(nil)
+					State.Axis:ClearAxis()
+
+					for _, rig in ipairs(State.getAllRigs()) do
+						local bonesFolder = State.Rig:GetBonesFolder(rig)
+						if bonesFolder then
+							bonesFolder.Parent = nil
+						end
+
+						State.Rig:LockRigLimbs(rig, false)
+					end
+
+					State.Rig:CleanUpOldLockedRigs()
+					pcall(function()
+						ArmatureImport.stashAll()
+					end)
+				end)
+				if not ok then
+					warn("[Eclipse] Close cleanup: " .. tostring(problem))
+				end
+			end
+
+			WorkBudget.wait(2, reopened)
+			if reopened() then
+				return
+			end
+
+			teardown()
+			if WorkBudget.busy() then
+				task.spawn(function()
+					WorkBudget.wait(60, reopened)
+					teardown()
+				end)
+			end
 		else
 			WindowFX.pop(UI.AnimatorFrame.Visible and UI.AnimatorFrame or UI.PrimaryFrame)
 
 			if State.currentRig then
-				for _, rig in ipairs(State.getAllRigs()) do
-					ArmatureImport.restore(rig)
-					State.Rig:LockRigLimbs(rig, true)
-					State.Timeline:ApplyPoseAtTime(
-						rig,
-						State.Timeline:GetState().CurrentTime,
-						{ OnlyRig = true }
-					)
-					for _, motor in require("Parenting").collectMotors(rig) do
-						State.lastCFrames[motor] = motor.C0
+				WorkBudget.run(function()
+					for _, rig in ipairs(State.getAllRigs()) do
+						ArmatureImport.restore(rig)
+						State.Rig:LockRigLimbs(rig, true)
+						State.Timeline:ApplyPoseAtTime(
+							rig,
+							State.Timeline:GetState().CurrentTime,
+							{ OnlyRig = true }
+						)
+						for _, motor in require("Parenting").collectMotors(rig) do
+							State.lastCFrames[motor] = motor.C0
+						end
+
+						State.Rig:CreateBonesForRig(rig)
 					end
 
-					State.Rig:CreateBonesForRig(rig)
-				end
+					State.Axis:SetCurrentRig(State.currentRig)
+					State.Timeline:BuildTimelineUI(Project.getCurrentRig)
+					State.Timeline:UpdatePlayhead()
+					State.Rig:BuildRigHierarchy(State.currentRig)
+					State.Timeline:RebuildAllTimelineKeyframeButtons(
+						UI.TrackContainer,
+						State.UIHelpers and State.UIHelpers.SanitizeName
+							or function(str)
+								return tostring(str or ""):gsub("%s+", "")
+							end
+					)
 
-				State.Axis:SetCurrentRig(State.currentRig)
-				State.Timeline:BuildTimelineUI(Project.getCurrentRig)
-				State.Timeline:UpdatePlayhead()
-				State.Rig:BuildRigHierarchy(State.currentRig)
-				State.Timeline:RebuildAllTimelineKeyframeButtons(
-					UI.TrackContainer,
-					State.UIHelpers and State.UIHelpers.SanitizeName
-						or function(str)
-							return tostring(str or ""):gsub("%s+", "")
-						end
-				)
-
-				if UI.AnimatorFrame.Visible then
-					UI.PluginActiveBool.Value = true
-				end
+					if UI.AnimatorFrame.Visible then
+						UI.PluginActiveBool.Value = true
+					end
+				end)
 			end
 		end
 	end)

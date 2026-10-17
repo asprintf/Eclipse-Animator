@@ -399,6 +399,8 @@ function Animation.hasKeys(rig, state)
 	return false
 end
 
+const retainedControls = setmetatable({}, { __mode = "k" })
+
 function Animation.write(sequence, rig, state)
 	local arm = armature(rig)
 	if not arm then
@@ -406,8 +408,10 @@ function Animation.write(sequence, rig, state)
 	end
 
 	local controls = {}
+	const written = {}
 	for _, motor in Runtime.collectMotors(rig) do
 		checkpoint()
+		written[motor.Part1:GetAttribute("EclipseArmatureBoneId")] = true
 		local keys = {}
 		for frame, key in state.Keyframes[motor] or {} do
 			table.insert(keys, { frame = frame, data = encode(key) })
@@ -424,6 +428,12 @@ function Animation.write(sequence, rig, state)
 			parented = state.ParentingDefaults[motor],
 			keys = keys,
 		})
+	end
+
+	for _, control in retainedControls[rig] or {} do
+		if not written[control.id] then
+			table.insert(controls, control)
+		end
 	end
 
 	replace(sequence, NAME, {
@@ -481,6 +491,9 @@ function Animation.read(sequence, rig, timeline, sanitizeName, budget)
 		motors[motor.Part1:GetAttribute("EclipseArmatureBoneId")] = motor
 	end
 
+	const retained = {}
+	retainedControls[rig] = retained
+
 	local previous = state.CurrentTime
 	for _, control in data.controls do
 		if budget then
@@ -488,7 +501,12 @@ function Animation.read(sequence, rig, timeline, sanitizeName, budget)
 		end
 
 		local motor = motors[control.id]
-		assert(motor, "Missing saved armature control: " .. control.id)
+		if not motor then
+			warn("[Eclipse] Saved armature control " .. tostring(control.id) .. " couldn't be matched on " .. rig.Name .. "; it is kept unchanged in the save.")
+			table.insert(retained, control)
+			continue
+		end
+
 		state.DefaultPose[motor] = scaleFrame(decode(control.default))
 		if control.defaultWorld then
 			state.DefaultWorldPose[motor] = worldFrame(decode(control.defaultWorld))

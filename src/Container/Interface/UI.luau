@@ -218,7 +218,7 @@ local function resolve(eclipseScript: Instance)
 	return UI
 end
 
-local function isAnimatorActive(loading)
+local function isAnimatorActive(loading, transport)
 	local state = require("State")
 	if
 		state.LoadingProject
@@ -232,10 +232,11 @@ local function isAnimatorActive(loading)
 		and UI.EclipseGUI.Enabled == true
 		and UI.EclipseGUI:GetAttribute("EclipseConfirmationOpen") ~= true
 		and UI.AnimatorFrame ~= nil
-		and (UI.AnimatorFrame.Visible == true or require("State").CameraPoseMode == true)
+		and (UI.AnimatorFrame.Visible == true or state.CameraPoseMode == true or transport and state.PresentationHidden == true)
 end
 
 UI.resolve = resolve
 UI.isAnimatorActive = isAnimatorActive
+UI.isTransportActive = function() return isAnimatorActive(false, true) end
 
 return UI

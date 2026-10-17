@@ -991,8 +991,8 @@ function Effects.step()
 			local camera = Effects.resolveCamera(model:GetAttribute("EffectCameraId"))
 			if camera then
 				Objects.follow(model, {
-					cf = Camera.viewFrame(camera.rig) * Effects.shake(nil, false, camera.rig),
-					fov = Camera.fov(camera.rig),
+					cf = Camera.viewFrame(camera.rig, nil, refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)) * Effects.shake(nil, false, camera.rig),
+					fov = Camera.fov(camera.rig, refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)),
 				}, Raw.Timeline)
 			end
 

@@ -442,7 +442,8 @@ local function buildKeyframeSequenceUnlayered(
 	includeRestPose,
 	onPose,
 	cameraRelative,
-	denseBake
+	denseBake,
+	nativeExport
 )
 	if not rig then
 		return nil
@@ -451,6 +452,10 @@ local function buildKeyframeSequenceUnlayered(
 	local timelineState = State.Timeline:GetState()
 	if not timelineState or not timelineState.Keyframes then
 		return nil
+	end
+	if nativeExport then
+		assert(type(timelineState.FPS) == "number" and timelineState.FPS >= 1 and timelineState.FPS <= 120,
+			"Roblox's Animation Editor supports up to 120 FPS. Set the project FPS between 1 and 120 before exporting; the Eclipse project is unchanged.")
 	end
 
 	local timelineKeyframes = KeyframePolicy.activeTracks(timelineState.Keyframes)
@@ -573,6 +578,21 @@ local function buildKeyframeSequenceUnlayered(
 		end
 	end
 
+	const objectMotion = nativeExport
+		and require("Animation").objectMotion(rig, State.Timeline, motorByPart1, allMotors)
+	if objectMotion then
+		const present = {}
+		for _, motor in animatedMotors do
+			present[motor] = true
+		end
+
+		for motor in objectMotion.roots do
+			if not present[motor] then
+				table.insert(animatedMotors, motor)
+			end
+		end
+	end
+
 	local hasIK = false
 	local included = {}
 	for _, motor in animatedMotors do
@@ -664,7 +684,7 @@ local function buildKeyframeSequenceUnlayered(
 		local bucket = timelineKeyframes[motor]
 		if bucket then
 			for _, kd in pairs(bucket) do
-				if KeyframePolicy.channelsEnabled() and kd.Channels then
+				if kd.Channels then
 					for _, id in ipairs(CFRAME_CHANNEL_IDS) do
 						local ch = kd.Channels[id]
 						if not ch or ch.Value == nil then
@@ -681,6 +701,18 @@ local function buildKeyframeSequenceUnlayered(
 		end
 
 		if anyPartialChannels then
+			break
+		end
+	end
+
+	local channelOverrides = false
+	for _, motor in animatedMotors do
+		const bucket = timelineKeyframes[motor]
+		if
+			motor:GetAttribute("EclipseChannelDisabledAny")
+			or bucket and require("GraphCurves").hasChannelEasing(bucket)
+		then
+			channelOverrides = true
 			break
 		end
 	end
@@ -752,6 +784,7 @@ local function buildKeyframeSequenceUnlayered(
 	local hasModifiers = require("Mods").hasFor(animatedMotors)
 	local frameSkip = (timelineState.SkipFrames or 0) > 0
 	local needsBake = frameSkip
+		or nativeExport
 		or denseBake
 		or cameraMotor ~= nil
 		or hasModifiers
@@ -762,6 +795,7 @@ local function buildKeyframeSequenceUnlayered(
 		or hasIK
 		or hasAnyDetached
 		or anyPartialChannels
+		or channelOverrides
 		or hasCustomCurve
 		or hasGraphCurve
 		or hasPivot
@@ -783,6 +817,10 @@ local function buildKeyframeSequenceUnlayered(
 
 	for frame in hasMasterKeys and masterKeys or {} do
 		maxUserFrame = math.max(maxUserFrame, frame)
+	end
+
+	if objectMotion then
+		maxUserFrame = math.max(maxUserFrame, objectMotion.lastFrame)
 	end
 
 	local externalMotion = hasCameraTarget or hasModifiers
@@ -813,12 +851,14 @@ local function buildKeyframeSequenceUnlayered(
 	local detachedSampleWorld = {}
 
 	if needsBake then
-		local subdivisions = math.max(2, math.ceil(120 / timelineState.FPS))
+		local subdivisions = nativeExport and math.max(1, math.floor(120 / timelineState.FPS))
+			or math.max(2, math.ceil(120 / timelineState.FPS))
 		for tick = 0, maxUserFrame * subdivisions do
 			frameSet[tick / subdivisions] = true
 		end
 
 		local function guard(frame, before)
+			if nativeExport then return end
 			local guardFrame = frame + (before and -0.0001 or 0.0001)
 			if guardFrame >= 0 and guardFrame <= maxUserFrame then
 				frameSet[guardFrame] = true
@@ -915,12 +955,10 @@ local function buildKeyframeSequenceUnlayered(
 					channels[id] = frame
 				end
 
-				if KeyframePolicy.channelsEnabled() then
-					for id, channel in bucket[frame].Channels or {} do
-						if channel.Value ~= nil then
-							nextByLegacyChannel[frame][id] = legacyChannels[id]
-							legacyChannels[id] = frame
-						end
+				for id, channel in bucket[frame].Channels or {} do
+					if channel.Value ~= nil then
+						nextByLegacyChannel[frame][id] = legacyChannels[id]
+						legacyChannels[id] = frame
 					end
 				end
 			end
@@ -961,6 +999,21 @@ local function buildKeyframeSequenceUnlayered(
 				for _, nextFrame in nextByLegacyChannel[frame] do
 					guardConstant(frame, nextFrame, key)
 				end
+			end
+		end
+
+		if nativeExport then
+			table.clear(frameSet)
+			const spacing = require("Animation")
+			const perFrame, stride = spacing.nativeSampleSpacing(timelineState.FPS)
+			local ticks = math.floor(maxUserFrame * perFrame / stride + 1e-6)
+			for tick = 0, ticks do frameSet[tick * stride / perFrame] = true end
+			local last = ticks * stride / perFrame
+			if maxUserFrame - last > 1e-6 then
+				if last > 0 and (maxUserFrame - last) / timelineState.FPS < spacing.MIN_KEY_GAP then
+					frameSet[last] = nil
+				end
+				frameSet[maxUserFrame] = true
 			end
 		end
 
@@ -1033,6 +1086,11 @@ local function buildKeyframeSequenceUnlayered(
 								masterRoots[motor]
 							) * motor.C0
 							or motor.C0
+						if not direct and objectMotion and objectMotion.roots[motor] then
+							motorSampleC0[motor][frame] = objectMotion.delta(objectMotion.roots[motor], time)
+								* motorSampleC0[motor][frame]
+						end
+
 						if cameraMotor and motor == cameraMotor then
 							motorSampleC0[motor][frame] = cameraView
 							if frame == 0 then
@@ -1141,7 +1199,10 @@ local function buildKeyframeSequenceUnlayered(
 
 	frameSet[0] = true
 	if restOnly then
-		frameSet[math.max(1, maxUserFrame)] = true
+		const restFrame = if nativeExport
+			then select(2, require("Animation").nativeSampleSpacing(timelineState.FPS))
+			else 1
+		frameSet[math.max(restFrame, maxUserFrame)] = true
 	end
 
 	local sortedFrames = {}
@@ -1598,7 +1659,8 @@ local function buildKeyframeSequenceForRig(
 	includeRestPose,
 	onPose,
 	cameraRelative,
-	denseBake
+	denseBake,
+	nativeExport
 )
 	local Layers = require("Layers")
 	local Storage = require("layerStorage")
@@ -1611,7 +1673,8 @@ local function buildKeyframeSequenceForRig(
 				includeRestPose,
 				onPose,
 				cameraRelative,
-				denseBake
+				denseBake,
+				nativeExport
 			)
 		end)
 	end, rig)
@@ -1641,8 +1704,63 @@ local function writeCameraFov(rig, sequence, includeSampler)
 	end
 end
 
+local function validateNativePoseNames(rig)
+	local siblings = {}
+	for _, motor in Parenting.collectMotors(rig) do
+		local part, parent = motor.Part1, Parenting.realPart0(motor)
+		if typeof(part) ~= "Instance" or not (part:IsA("BasePart") or part:IsA("Bone"))
+			or R6Controls.isControl(part) or typeof(parent) ~= "Instance" then
+			continue
+		end
+		local names = siblings[parent]
+		if not names then names = {} siblings[parent] = names end
+		assert(not names[part.Name] or names[part.Name] == part,
+			string.format('Native animation has two "%s" parts under joint parent "%s". Give these parts unique names before exporting; the Eclipse project is unchanged.', part.Name, parent.Name))
+		names[part.Name] = part
+	end
+end
+
+local function animationSaveName(previous, animSaves, requested)
+	if not previous then
+		return if Data.isDefaultAnimationName(requested)
+			then Data.getNextDefaultExportName(animSaves)
+			else Data.getUniqueExportName(animSaves, requested)
+	end
+
+	const rename = State.animationRename
+	if
+		rename
+		and rename.name == requested
+		and not rename.applied[previous]
+		and requested ~= Data.sanitizeExportName(previous.Name)
+	then
+		return Data.getUniqueExportName(animSaves, requested)
+	end
+
+	return previous.Name
+end
+
+local function markRenameApplied(sequence)
+	const rename = State.animationRename
+	if rename and sequence then
+		rename.applied[sequence] = true
+	end
+end
+
+function Export.requestRename(name)
+	if type(name) ~= "string" or not name:match("%S") then
+		return
+	end
+
+	State.animationRename = {
+		name = Data.sanitizeExportName(name),
+		applied = setmetatable({}, { __mode = "k" }),
+	}
+end
+
 local function exportAnimationForRig(rig)
 	assert(rig and rig.Parent, "The rig is no longer in the place.")
+	validateNativePoseNames(rig)
 	local animSaves = Data.ensureAnimSaves(rig)
 	assert(animSaves, "Could not create this rig's AnimSaves folder.")
 
@@ -1685,20 +1803,18 @@ local function exportAnimationForRig(rig)
 		end
 	end
 
-	local requestedName = Project.getProjectExportName()
-	local finalName = previous and previous.Name
-		or (
-			if Data.isDefaultAnimationName(requestedName)
-				then Data.getNextDefaultExportName(animSaves)
-				else Data.getUniqueExportName(animSaves, requestedName)
-		)
+	local finalName = animationSaveName(previous, animSaves, Project.getProjectExportName())
 	local keyframeSequence =
-		buildKeyframeSequenceForRig(rig, finalName, true, nil, CameraRig.isRig(rig))
+		buildKeyframeSequenceForRig(rig, finalName, true, nil, CameraRig.isRig(rig), nil, not CameraRig.isRig(rig))
 	assert(keyframeSequence, "No timeline data is available for this rig.")
 	keyframeSequence:SetAttribute("EclipseHadArmature", ArmatureImport.find(rig) ~= nil)
 
 	keyframeSequence:SetAttribute("EclipseExportProjectId", exportProjectId)
 	local isCamera = CameraRig.isRig(rig)
+	if not isCamera then
+		require("Animation").enforceKeySpacing(keyframeSequence)
+	end
+
 	local nativeSequence = keyframeSequence
 	if isCamera then
 		local ok, value = pcall(
@@ -1718,7 +1834,13 @@ local function exportAnimationForRig(rig)
 
 	local committed = Batch.commit(previous, nativeSequence, animSaves)
 	local sequence = if isCamera then keyframeSequence else committed
+	committed.Name = finalName
+	committed:SetAttribute(
+		"EclipseExportNotice",
+		not isCamera and require("Animation").exportNotice(rig, State.Timeline) or nil
+	)
 	State.exportSequences[rig] = committed
+	markRenameApplied(committed)
 	if isCamera then
 		writeCameraFov(rig, committed)
 		local original = require("rig").original(rig)
@@ -1825,9 +1947,27 @@ local function exportAnimationForRig(rig)
 end
 
 local projectWorkBusy = false
+local projectWorkOwner
+
+local function projectWorkActive()
+	if
+		projectWorkBusy
+		and projectWorkOwner
+		and coroutine.status(projectWorkOwner.thread) == "dead"
+	then
+		const owner = projectWorkOwner
+		projectWorkBusy, projectWorkOwner = false, nil
+		if owner.raw.Exporting == owner.token then
+			owner.raw.Exporting = nil
+		end
+	end
+
+	require("WorkBudget").settle()
+	return projectWorkBusy
+end
 
 local function runProjectWork(callback)
-	if projectWorkBusy or State.LoadingProject or State.Timeline:IsExportLocked() then
+	if projectWorkActive() or State.LoadingProject or State.Timeline:IsExportLocked() then
 		return
 	end
 
@@ -1842,6 +1982,7 @@ local function runProjectWork(callback)
 	local playing, recording = raw.Playing, raw.Recording
 	local live = State.LiveSession
 	local token = {}
+	projectWorkOwner = { thread = coroutine.running(), raw = raw, token = token }
 	local previousStep = State.ProjectWorkStep
 	local acquired, liveStarted = false, false
 	local result = table.pack(xpcall(function()
@@ -1904,6 +2045,7 @@ local function runProjectWork(callback)
 		end
 	end)
 	projectWorkBusy = false
+	projectWorkOwner = nil
 	if token.Cancelled and State.currentRig == rig then
 		Project.suspendPreview()
 	end
@@ -2002,16 +2144,180 @@ rawProjectSequence = function(rig, parent)
 	return sequence
 end
 
-local function findProjectAnimation(rig, animSaves, projectId)
-	if not projectId then
+local CAMERA_BAKES_FOLDER = "EclipseCameraBakes"
+local CAMERA_BAKE_ID = "EclipseCameraBakeId"
+local CAMERA_BAKE_MIGRATED = "Migrated"
+local FOV_MARKER = "EclipseFOVExport"
+
+local function childFolder(parent, name, create)
+	for _, child in parent:GetChildren() do
+		if child.Name == name and child:IsA("Folder") then
+			return child
+		end
+	end
+
+	if not create then
 		return nil
 	end
 
-	if projectId then
-		for _, saved in animSaves:GetChildren() do
-			if saved:IsA("KeyframeSequence") and getProjectId(saved) == projectId then
-				return saved
+	const folder = Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = parent
+	return folder
+end
+
+local function cameraBakeOwner(folder)
+	const link = folder:FindFirstChild("Camera")
+	return if link and link:IsA("ObjectValue") then link.Value else nil
+end
+
+local function cameraBakeFolder(rig, create)
+	const original = require("rig").original(rig) or rig
+	const root = original and require("root").get(CAMERA_BAKES_FOLDER, create)
+	if not root then
+		return nil
+	end
+
+	const id = original:GetAttribute(CAMERA_BAKE_ID)
+	const trackId = original:GetAttribute("EclipseTrackId")
+	local orphan
+	for _, folder in root:GetChildren() do
+		if not folder:IsA("Folder") then
+			continue
+		end
+
+		const owner = cameraBakeOwner(folder)
+		if owner == original then
+			return folder
+		end
+
+		const linked = id ~= nil and folder:GetAttribute(CAMERA_BAKE_ID) == id
+			or trackId ~= nil and folder:GetAttribute("EclipseTrackId") == trackId
+		if linked and not orphan and not (owner and owner:IsDescendantOf(game)) then
+			orphan = folder
+		end
+	end
+
+	if not create then
+		return orphan
+	end
+
+	local folder = orphan
+	if not folder then
+		folder = Instance.new("Folder")
+		folder:SetAttribute(CAMERA_BAKE_ID, HttpService:GenerateGUID(false))
+	end
+
+	local link = folder:FindFirstChild("Camera")
+	if not (link and link:IsA("ObjectValue")) then
+		link = Instance.new("ObjectValue")
+		link.Name = "Camera"
+		link.Parent = folder
+	end
+
+	link.Value = original
+	folder.Name = original.Name
+	folder:SetAttribute("EclipseTrackId", trackId)
+	folder.Parent = root
+	original:SetAttribute(CAMERA_BAKE_ID, folder:GetAttribute(CAMERA_BAKE_ID))
+	return folder
+end
+
+local function legacyCameraBakes(rig)
+	const original = require("rig").original(rig) or rig
+	const saves = original and original:FindFirstChild("AnimSaves")
+	const found = {}
+	for _, sequence in saves and saves:GetChildren() or {} do
+		if
+			sequence:IsA("KeyframeSequence")
+			and sequence:GetAttribute("EclipseProjectComponent") == true
+		then
+			table.insert(found, sequence)
+		end
+	end
+
+	return found, original
+end
+
+local function migrateLegacyCameraBakes(rig)
+	const legacy, original = legacyCameraBakes(rig)
+	if #legacy == 0 then
+		return 0
+	end
+
+	const bakes = assert(cameraBakeFolder(rig, true), "Could not create the camera bake storage.")
+	const migrated = childFolder(bakes, CAMERA_BAKE_MIGRATED, true)
+	const fovPart = original:FindFirstChild("FovPart")
+	const fovRoot = fovPart and fovPart:FindFirstChild("FieldOfView")
+	const fovEntries = if fovRoot and fovRoot:IsA("Folder") and fovRoot:GetAttribute(FOV_MARKER) == true
+		then fovRoot:GetChildren()
+		else {}
+	for _, sequence in legacy do
+		const id = getProjectId(sequence)
+		for _, entry in fovEntries do
+			const matches = entry.Parent == fovRoot
+				and entry:IsA("Folder")
+				and entry:GetAttribute(FOV_MARKER) == true
+				and (if id then entry:GetAttribute("ProjectId") == id else entry.Name == sequence.Name)
+			if matches then
+				const target = childFolder(migrated, "FieldOfView", true)
+				target:SetAttribute(FOV_MARKER, true)
+				entry.Parent = target
 			end
+		end
+
+		sequence.Parent = migrated
+	end
+
+	require("History").protectSavedAnimations()
+	warn(
+		"Eclipse moved "
+			.. #legacy
+			.. " auto-saved camera copy(s) from "
+			.. original:GetFullName()
+			.. ".AnimSaves to "
+			.. migrated:GetFullName()
+			.. " so playtests no longer replicate them. Use Export to place a camera animation in AnimSaves for your game."
+	)
+	Notification.show(
+		"CAMERA COPY MOVED",
+		"Auto-saved camera copies now live in ServerStorage > Eclipse Animator Saves > "
+			.. CAMERA_BAKES_FOLDER
+			.. " to keep playtests fast. Use Export to put a camera animation in AnimSaves for your game."
+	)
+	return #legacy
+end
+
+local function writeBakedCameraFov(bakes, rig, sequence)
+	const ok, err = pcall(function()
+		const output = require("writer").build(sequence, CameraRig.default(rig))
+		const root = childFolder(bakes, "FieldOfView", true)
+		root:SetAttribute(FOV_MARKER, true)
+		const id = output:GetAttribute("ProjectId")
+		for _, child in root:GetChildren() do
+			const replaced = if id ~= nil
+				then child:GetAttribute("ProjectId") == id
+				else child.Name == output.Name
+			if replaced then
+				child:Destroy()
+			end
+		end
+
+		output.Parent = root
+	end)
+	if not ok then
+		warn("Camera project saved, but its stored FOV copy failed: " .. tostring(err))
+	end
+end
+
+local function findProjectAnimation(rig, container, projectId)
+	if not projectId or not container then
+		return nil
+	end
+
+	for _, saved in container:GetChildren() do
+		if saved:IsA("KeyframeSequence") and getProjectId(saved) == projectId then
+			return saved
 		end
 	end
 
@@ -2021,9 +2327,9 @@ local function findProjectAnimation(rig, animSaves, projectId)
 			rig == State.currentRig and State.currentProjectSequence or nil,
 		}
 	do
-		if candidate and candidate:IsA("KeyframeSequence") and candidate.Parent == animSaves then
+		if candidate and candidate:IsA("KeyframeSequence") and candidate.Parent == container then
 			local id = getProjectId(candidate)
-			if not projectId or not id or id == projectId then
+			if not id or id == projectId then
 				return candidate
 			end
 		end
@@ -2066,6 +2372,91 @@ local function authoredCounts(raw, rigs)
 	end
 
 	return counts
+end
+
+local function presentRigs()
+	const rigs = {}
+	for _, rig in State.getAllRigs() do
+		if rig.Parent then
+			table.insert(rigs, rig)
+		end
+	end
+
+	return rigs
+end
+
+local function missingRigEntry(rig)
+	for _, record in State.MissingRigEntries or {} do
+		if record.holder == rig then
+			return record.entry
+		end
+	end
+
+	const original = require("rig").original(rig) or rig
+	const id = original:GetAttribute("EclipseTrackId")
+	const save = State.currentProjectSave
+	const folder = save and save:FindFirstChild("Rigs")
+	for _, entry in folder and folder:GetChildren() or {} do
+		const link = entry:FindFirstChild("Rig")
+		const linked = link and link:IsA("ObjectValue") and link.Value == original
+		if entry:FindFirstChild("Animation") and (linked or id ~= nil and entry:GetAttribute("RigId") == id) then
+			return entry
+		end
+	end
+
+	return nil
+end
+
+local function carryMissingRigs(rigsFolder, order)
+	const names = {}
+	const carried = {}
+
+	local function carry(entry)
+		if carried[entry] then
+			return
+		end
+
+		carried[entry] = true
+		entry:Clone().Parent = rigsFolder
+		table.insert(names, entry:GetAttribute("RigName") or entry.Name)
+	end
+
+	for _, rig in State.getProjectRigs() do
+		if rig.Parent then
+			continue
+		end
+
+		const entry = missingRigEntry(rig)
+		if entry then
+			carry(entry)
+			continue
+		end
+
+		const ok, err = pcall(function()
+			const fresh = Instance.new("Folder")
+			fresh.Name = rig.Name
+			rawProjectSequence(rig, fresh)
+			order += 1
+			TrackOrganizationStorage.writeRig(fresh, rig, order)
+			fresh:SetAttribute(
+				"EclipseAuthoredKeyCount",
+				authoredCounts(State.Timeline:GetState(), { rig })[rig]
+			)
+			fresh.Parent = rigsFolder
+			table.insert(names, rig.Name)
+		end)
+		if not ok then
+			warn("[Eclipse] Could not store the missing rig " .. rig.Name .. ": " .. tostring(err))
+		end
+	end
+
+	for _, record in State.MissingRigEntries or {} do
+		if not record.holder then
+			carry(record.entry)
+		end
+	end
+
+	return names
 end
 
 local function protectPreviousSave(previous, candidate)
@@ -2118,9 +2509,13 @@ local function trimBackups(backups, projectId)
 end
 
 function Export.documentKind()
+	const openSave = State.currentProjectSave
 	if
-		State.currentProjectSave
-			and State.currentProjectSave:GetAttribute("EclipseLiveProject") == true
+		openSave
+			and (
+				openSave:GetAttribute("EclipseLiveProject") == true
+				or openSave.Parent ~= nil and openSave:GetAttribute("EclipseSave") == true
+			)
 		or State.LiveSession and State.LiveSession.isJoined and State.LiveSession.isJoined()
 	then
 		return "Project"
@@ -2186,11 +2581,7 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 	end
 
 	local requested = Data.sanitizeExportName(saveAsName or Project.getProjectExportName())
-	local name = previous and previous.Name
-		or (
-			Data.isDefaultAnimationName(requested) and Data.getNextDefaultExportName(animSaves)
-			or Data.getUniqueExportName(animSaves, requested)
-		)
+	local name = animationSaveName(previous, animSaves, requested)
 	local sequence, backup
 	local ok, result = xpcall(function()
 		local nativeRig = false
@@ -2201,9 +2592,9 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 			end
 		end
 
-		sequence = nativeRig and buildKeyframeSequenceForRig(rig, name, true)
+		sequence = not rawOnly and nativeRig and buildKeyframeSequenceForRig(rig, name, true)
 			or rawProjectSequence(rig)
-		if not nativeRig then
+		if not nativeRig and not rawOnly then
 			sequence:SetAttribute("EclipseRawRecovery", nil)
 			PoseSpace.markCanonical(sequence, rig)
 		end
@@ -2238,6 +2629,7 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 
 		local committed = Batch.commit(previous, sequence, animSaves)
 		sequence = nil
+		committed.Name = name
 		return committed
 	end, debug.traceback)
 	if not ok then
@@ -2250,11 +2642,12 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 		end
 
 		warn(result)
+        if not rawOnly then return saveAnimationUnlocked(true, saveAsName) end
 
 		State.currentProjectSaved = false
 		Notification.show(
 			"SAVE NEEDS ATTENTION",
-			"Your animation is still open and the previous save is untouched. Retry Save; see Output for the error."
+			"Your animation is still open; the previous save is untouched. " .. tostring(result):gsub("^.-:%d+: ", ""):match("[^\n]+")
 		)
 		return nil
 	end
@@ -2262,6 +2655,7 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 	State.currentProjectSave = nil
 	State.currentProjectSequence = result
 	State.exportSequences[rig] = result
+	markRenameApplied(result)
 	State.currentProjectSaved = true
 	if backup then
 		local recent = {}
@@ -2294,36 +2688,34 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 		result.Name
 			.. " saved to "
 			.. rig.Name
-			.. " > AnimSaves. Save your Studio place to keep this after closing Studio."
+			.. " > AnimSaves." .. (rawOnly and " Editable keys were preserved; native export needs attention." or "") .. " Save your Studio place to keep this after closing Studio."
 	)
 	return result
 end
 
+const RIGS_CHANGED = "The timeline rigs changed while saving"
+local autoSaving = false
+
 local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
-	assert(
-		not State.ProjectLoadFailure or State.ProjectLoadFailure ~= State.currentProjectSave,
-		"This project did not finish opening. Reopen the original project before saving; its saved data has been retained."
-	)
+	local recoveredFrom = State.ProjectLoadFailure == State.currentProjectSave and State.ProjectLoadFailure or nil
+	if recoveredFrom then
+		saveAsName = saveAsName or Project.getProjectExportName() .. " (recovered)"
+		forceProject = true
+	end
 	if not forceProject and Export.documentKind() == "Animation" then
 		return saveAnimationUnlocked(rawOnly, saveAsName)
 	end
 
 	Project.finalizeCurrentManipulation()
 	local savesFolder = getSavesFolder(true)
-	local rigs = State.getAllRigs()
+	local rigs = presentRigs()
+	local carriedNames = {}
 
 	local function checkRigs()
-		for _, rig in State.extraRigs do
-			assert(
-				rig.Parent,
-				"A timeline rig is missing; previous saves have been retained. Restore the missing rig before retrying Save."
-			)
-		end
-
-		local current = State.getAllRigs()
-		assert(#current == #rigs, "The timeline rigs changed while saving")
+		local current = presentRigs()
+		assert(#current == #rigs, RIGS_CHANGED)
 		for i, rig in rigs do
-			assert(rig.Parent and current[i] == rig, "A timeline rig changed while saving")
+			assert(rig.Parent and current[i] == rig, RIGS_CHANGED)
 		end
 	end
 
@@ -2435,26 +2827,39 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 				evaluated:Destroy()
 				copy:SetAttribute(PROJECT_ID_ATTRIBUTE, projectId)
 				copy:SetAttribute("EclipseProjectComponent", true)
-				local animSaves = Data.ensureAnimSaves(rig)
+				const bakes = cameraBakeFolder(rig, false)
 				local previousCopy = if saveAsName
 					then nil
-					else findProjectAnimation(rig, animSaves, previousId)
+					else findProjectAnimation(rig, bakes, previousId)
+				local legacyName
+				if not saveAsName and not previousCopy and previousId then
+					for _, legacy in legacyCameraBakes(rig) do
+						if getProjectId(legacy) == previousId then
+							legacyName = legacy.Name
+							break
+						end
+					end
+				end
+
 				copy.Name = previousCopy and previousCopy.Name
+					or legacyName
 					or (
 						if Data.isDefaultProjectName(projectName)
-							then Data.getNextDefaultExportName(animSaves)
-							else Data.getUniqueExportName(animSaves, projectName)
+							then Data.getNextDefaultExportName(bakes)
+							else Data.getUniqueExportName(bakes, projectName)
 					)
 				local staged = { rig = rig, sequence = copy, previous = previousCopy }
 				table.insert(copies, staged)
 			end
 		end
 
+		carriedNames = carryMissingRigs(rigsFolder, #rigs)
 		checkRigs()
 		for _, copy in ipairs(copies) do
-			local animSaves = Data.ensureAnimSaves(copy.rig)
-			assert(animSaves, "Cannot create animation saves for " .. copy.rig.Name)
-			for _, sequence in ipairs(animSaves:GetChildren()) do
+			migrateLegacyCameraBakes(copy.rig)
+			const bakes = cameraBakeFolder(copy.rig, true)
+			assert(bakes, "Cannot create camera bake storage for " .. copy.rig.Name)
+			for _, sequence in ipairs(bakes:GetChildren()) do
 				if
 					sequence:IsA("KeyframeSequence")
 					and (
@@ -2466,7 +2871,8 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 				end
 			end
 
-			copy.sequence.Parent = animSaves
+			copy.sequence.Parent = bakes
+			copy.bakes = bakes
 		end
 
 		save.Parent = savesFolder
@@ -2478,22 +2884,27 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		end
 
 		save:Destroy()
+		const rigsChanged = string.find(tostring(message), RIGS_CHANGED, 1, true) ~= nil
+		if rigsChanged and autoSaving then
+			return nil
+		end
+
 		warn(message)
-		if rawOnly ~= true then
+		if rawOnly ~= true and not rigsChanged then
 			return saveProjectUnlocked(true, saveAsName, forceProject)
 		end
 
 		State.currentProjectSaved = false
 		Notification.show(
 			"SAVE NEEDS ATTENTION",
-			"Your animation is still open and your previous save is untouched. Keep this session open and retry. See Output for the error."
+			"Your animation is still open; the previous save is untouched. " .. tostring(message):gsub("^.-:%d+: ", ""):match("[^\n]+")
 		)
 		return
 	end
 
 	for _, copy in copies do
 		State.exportSequences[copy.rig] = copy.sequence
-		writeCameraFov(copy.rig, copy.sequence, false)
+		writeBakedCameraFov(copy.bakes, copy.rig, copy.sequence)
 		if copy.previous and State.currentProjectSequence == copy.previous then
 			State.currentProjectSequence = copy.sequence
 		end
@@ -2524,6 +2935,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 	end
 
 	State.currentProjectSave = save
+	State.ProjectLoadFailure = nil
 	State.currentProjectSaved = true
 	Project.setProjectName(projectName)
 	for _, rig in State.getAllRigs() do
@@ -2535,17 +2947,44 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 
 	populateProjectsList()
 	Notification.show(
-		"PROJECT SAVED",
+		recoveredFrom and "RECOVERED COPY SAVED" or "PROJECT SAVED",
 		projectName
 			.. " saved to ServerStorage > Eclipse Animator Saves > "
 			.. SAVES_FOLDER_NAME
 			.. (rawOnly == true and ". Editable keys preserved; animation export needs attention." or ".")
+			.. (recoveredFrom and " The original project is untouched. This copy contains the currently loaded animation; check the original for anything that failed to open." or "")
+			.. (#carriedNames > 0 and " Missing rigs kept with their saved keys: " .. table.concat(carriedNames, ", ") .. "." or "")
 			.. " Save your Studio place to keep this after closing Studio."
 	)
 	return save
 end
 
 local function saveProject(rawOnly, saveAsName, forceProject)
+	const deadline = os.clock() + 10
+	while
+		coroutine.isyieldable()
+		and os.clock() < deadline
+		and (
+			require("WorkBudget").busy()
+			or State.LoadingProject and State.ProjectLoadThread ~= coroutine.running()
+		)
+	do
+		task.wait()
+	end
+
+	if
+		projectWorkActive()
+		or State.LoadingProject
+		or not State.Timeline
+		or State.Timeline:IsExportLocked()
+	then
+		Notification.show(
+			"NOT SAVED",
+			"Eclipse is still loading or saving. Wait a moment, then save again."
+		)
+		return nil
+	end
+
 	return runProjectWork(function()
 		return saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 	end)
@@ -2691,7 +3130,7 @@ local function showMissingRigs(save, entries)
 		message ..= "\n+ " .. (#entries - #labels) .. " more (see Output)"
 	end
 
-	message ..= "\nAdd the original rigs, then reopen. Saved locations are in Output."
+	message ..= "\nEverything else is open. Their saved keys are kept and saved with the project; add the original rigs, then reopen. Saved locations are in Output."
 	warn("Eclipse: unmatched rigs in " .. save.Name .. ":\n" .. table.concat(details, "\n"))
 	Notification.show("MISSING RIGS", message)
 end
@@ -2703,11 +3142,39 @@ local function openProjectSaveUnlocked(save)
 
 	local rigsFolder = save:FindFirstChild("Rigs")
 	if not rigsFolder then
-		return
+		error("This save is missing its rig data. Try a backup of the project.", 0)
+	end
+	const inert = {}
+	for _, entry in rigsFolder:GetChildren() do
+		local sequence = entry:FindFirstChild("Animation")
+		if not sequence or not sequence:IsA("KeyframeSequence") then
+			warn("[Eclipse] " .. save.Name .. ": the saved entry " .. entry.Name .. " has no readable animation. It is kept unchanged in the project.")
+			table.insert(inert, entry)
+		end
 	end
 
-	if #rigsFolder:GetChildren() == 0 then
+	local function keepInert()
+		const records = State.MissingRigEntries or {}
+		State.MissingRigEntries = records
+		for _, entry in inert do
+			table.insert(records, { entry = entry:Clone(), holder = nil })
+		end
+	end
+
+	local function notifyInert()
+		if #inert > 0 then
+			Notification.show(
+				"OPENED WITH UNMATCHED RIGS",
+				#inert
+					.. (#inert == 1 and " saved rig couldn't be opened; its" or " saved rigs couldn't be opened; their")
+					.. " data is kept unchanged and saved with the project. Everything else is open. Details are in Output."
+			)
+		end
+	end
+
+	if #rigsFolder:GetChildren() == #inert then
 		Project.openEmptyProject(save)
+		keepInert()
 		if State.GreasePencil then
 			State.GreasePencil.load(save)
 		end
@@ -2721,7 +3188,9 @@ local function openProjectSaveUnlocked(save)
 		end
 
 		TrackOrganization.read(save, {})
+		State.ProjectLoadFailure = nil
 		State.currentProjectSaved = true
+		notifyInert()
 		return
 	end
 
@@ -2744,9 +3213,28 @@ local function openProjectSaveUnlocked(save)
 		end
 	end
 
-	if #missing > 0 then
-		showMissingRigs(save, missing)
-		return
+	local function keepMissing(holders)
+		const records = {}
+		for _, entry in missing do
+			const holder = holders and Instance.new("Model") or nil
+			if holder then
+				holder.Name = entry:GetAttribute("RigName") or entry.Name
+				holder.Archivable = false
+				const id = entry:GetAttribute("RigId")
+				if typeof(id) == "string" then
+					holder:SetAttribute("EclipseTrackId", id)
+				end
+
+				table.insert(State.extraRigs, holder)
+			end
+
+			table.insert(records, { entry = entry:Clone(), holder = holder })
+		end
+
+		State.MissingRigEntries = records
+		if holders then
+			Project.refreshTimelineAfterStructureChange()
+		end
 	end
 
 	for _, resolved in ipairs(resolvedRigs) do
@@ -2760,6 +3248,30 @@ local function openProjectSaveUnlocked(save)
 				table.insert(others, { rig = rig, sequence = sequence })
 			end
 		end
+	end
+
+	if not firstRig and #missing > 0 then
+		Project.openEmptyProject(save)
+		keepMissing(false)
+		keepInert()
+		if State.GreasePencil then
+			State.GreasePencil.load(save)
+		end
+
+		if State.ScreenEffects then
+			State.ScreenEffects.load(save)
+		end
+
+		if State.Physics then
+			State.Physics.load(save)
+		end
+
+		TrackOrganization.read(save, {})
+		State.ProjectLoadFailure = nil
+		State.currentProjectSaved = true
+		showMissingRigs(save, missing)
+		notifyInert()
+		return
 	end
 
 	if not firstRig then
@@ -2792,14 +3304,28 @@ local function openProjectSaveUnlocked(save)
 				pcall(ArmatureImport.restore, info.rig, backup)
 			end
 
-			assert(
-				Project.addRigToTimeline(info.rig, { Loading = true }) == true,
-				"Could not restore saved rig: " .. info.rig.Name
-			)
+			const added, addError = pcall(Project.addRigToTimeline, info.rig, { Loading = true, AllowDuplicateName = true })
+			if not added or addError ~= true then
+				warn("[Eclipse] Could not add the saved rig " .. info.rig.Name .. " to the timeline; its saved animation is kept unchanged in the project: " .. tostring(addError))
+				table.insert(inert, info.sequence.Parent)
+				continue
+			end
+
 			if table.find(State.extraRigs, info.rig) then
-				Project.importKeyframesFromSequence(info.rig, info.sequence)
+				const imported, importError = pcall(Project.importKeyframesFromSequence, info.rig, info.sequence)
+				if not imported then
+					warn("[Eclipse] Could not read the saved animation of " .. info.rig.Name .. "; it is kept unchanged in the project: " .. tostring(importError))
+					pcall(Project.removeRigFromTimeline, info.rig, { Loading = true })
+					table.insert(inert, info.sequence.Parent)
+				end
 			end
 		end
+
+		if #missing > 0 then
+			keepMissing(true)
+		end
+
+		keepInert()
 
 		TrackOrganization.read(save, State.getAllRigs())
 	end)
@@ -2815,12 +3341,32 @@ local function openProjectSaveUnlocked(save)
 		State.Physics.load(save)
 	end
 
+	for _, rig in State.getAllRigs() do
+		if CameraRig.isRig(rig) then
+			const migrated, err = pcall(migrateLegacyCameraBakes, rig)
+			if not migrated then
+				warn("Eclipse could not move the auto-saved camera copy for " .. rig.Name .. ": " .. tostring(err))
+			end
+		end
+	end
+
 	State.currentProjectSaved = not AnimationEvents.hasRecovered()
 	State.ProjectLoadFailure = nil
+	if #missing > 0 then
+		showMissingRigs(save, missing)
+	end
+
+	notifyInert()
+	Project.notifyUnmatched("project")
 end
 
 local function openProjectSave(save)
+	require("WorkBudget").settle()
 	if State.LoadingProject then
+		Notification.show(
+			"NOT OPENED",
+			"Eclipse is still loading or saving. Wait a moment, then open the project again."
+		)
 		return
 	end
 
@@ -2844,10 +3390,13 @@ local function openProjectSave(save)
 	if not result[1] then
 		if State.currentProjectSave == save then
 			State.ProjectLoadFailure = save
+			State.ProjectLoadError = tostring(result[2])
 			State.currentProjectSaved = false
 		end
 
-		error(result[2], 0)
+		warn("[Eclipse] Could not reopen " .. tostring(save and save.Name) .. ": " .. tostring(result[2]))
+		Notification.show("COULDN'T OPEN PROJECT", (tostring(result[2]):gsub("^.-:%d+: ", ""):gsub("\n.*", "")) .. " The original save is unchanged. Save will create a separate recovered copy of the loaded animation.")
+		return false
 	end
 
 	return table.unpack(result, 2, result.n)
@@ -2945,12 +3494,14 @@ populateProjectsList = function()
 			local title = btn:FindFirstChild("Title")
 			if title then
 				title.Text = save.Name
+                title.Size = UDim2.new(1, -34, title.Size.Y.Scale, title.Size.Y.Offset)
 			end
 
 			btn.MouseButton1Click:Connect(function()
 				openProjectSave(save)
 			end)
 			btn.Parent = scroll
+            require("AnimationList").attachDelete(btn, function() return save end)
 			table.insert(projectButtons, btn)
 		end
 	end
@@ -3109,16 +3660,62 @@ local function onLinkedProjectOpened(rig, keyframeSequence)
 end
 
 Project.setProjectOpenedHook(onLinkedProjectOpened)
+local autoSaveQueued = false
+
+local function autoSaveBlocked()
+	return projectWorkActive()
+		or State.LoadingProject
+		or require("WorkBudget").busy()
+		or not State.Timeline
+		or State.Timeline:IsExportLocked()
+		or State.Rig ~= nil
+			and (State.Rig._hierarchyBuildToken ~= nil or State.Rig._batchHold == true)
+end
+
+local function autoSaveReady()
+	if
+		autoSaveBlocked()
+		or State.currentProjectSave
+		or not State.currentRig
+		or not UI.isAnimatorActive()
+		or Export.documentKind() ~= "Project"
+	then
+		return false
+	end
+
+	for _, rig in State.getProjectRigs() do
+		if not rig.Parent then
+			return false
+		end
+	end
+
+	return true
+end
+
 Project.structureChanged = function()
-	if State.currentProjectSave then
+	if autoSaveQueued then
 		return
 	end
 
-	local rigs = State.getAllRigs()
-	local project = Export.documentKind() == "Project"
-	if project then
-		saveProject()
-	end
+	autoSaveQueued = true
+	task.defer(function()
+		const deadline = os.clock() + 10
+		while autoSaveBlocked() and os.clock() < deadline do
+			task.wait(0.1)
+		end
+
+		autoSaveQueued = false
+		if not autoSaveReady() then
+			return
+		end
+
+		autoSaving = true
+		const ok, problem = pcall(saveProject)
+		autoSaving = false
+		if not ok then
+			warn(problem)
+		end
+	end)
 end
 
 Export.buildLibraryPreview = function(rig, onPose)
@@ -3283,7 +3880,7 @@ function Export.buildProjectArchive()
 	local ok, message = xpcall(function()
 		State.Timeline:WriteProjectSettings(archive)
 		archive:SetAttribute("Loop", State.Timeline:IsLooping())
-		local rigs = State.getAllRigs()
+		local rigs = presentRigs()
 		TrackOrganization.write(archive, rigs)
 		AnimationEvents.writeSubtitles(archive)
 		if State.GreasePencil then
@@ -3314,6 +3911,8 @@ function Export.buildProjectArchive()
 				copy.Parent = entry
 			end
 		end
+
+		carryMissingRigs(folder, #rigs)
 	end, debug.traceback)
 	if not ok then
 		archive:Destroy()
@@ -3330,11 +3929,7 @@ function Export.buildRecoveryArchive(budget)
 			and not State.Timeline:GetState().Exporting,
 		"The project is busy"
 	)
-	local rigs = State.getAllRigs()
-	for _, rig in State.extraRigs do
-		assert(rig.Parent, "A rig is missing; retaining the previous recovery copy")
-	end
-
+	local rigs = presentRigs()
 	local step, owner = State.ProjectWorkStep, coroutine.running()
 	local finished = false
 
@@ -3375,7 +3970,7 @@ function Export.buildRecoveryArchive(budget)
 	end
 
 	local ok, message = pcall(function()
-		local current = State.getAllRigs()
+		local current = presentRigs()
 		assert(#current == #rigs, "Project rigs changed during recovery")
 		for i, rig in rigs do
 			assert(rig.Parent and current[i] == rig, "Project rigs changed during recovery")
@@ -3405,7 +4000,7 @@ Export.initProjectsList = initProjectsList
 
 local bakeWindow
 
-function Export.bakeAnimation(rig)
+function Export.bakeAnimation(rig, storeResult)
 	assert(
 		rig and rig.Parent and table.find(State.getAllRigs(), rig),
 		"Select an animated rig in this project."
@@ -3428,6 +4023,7 @@ function Export.bakeAnimation(rig)
 				true,
 				nil,
 				nil,
+				true,
 				true
 			)
 			assert(result, "No animation could be baked.")
@@ -3444,6 +4040,7 @@ function Export.bakeAnimation(rig)
 			error(not ok and message or restoreError)
 		end
 	end)
+	if storeResult == false then return result end
 	local stored, folder = pcall(Data.ensureAnimSaves, rig)
 	if not stored then
 		result:Destroy()

@@ -63,12 +63,14 @@ return function(require)
 		local lines = { { width = 0, words = {} } }
 		local words = {}
 		local index, chars = 0, 0
+		local paragraph = 1
 		local function add(piece, wordStyle, wordIndex, prefix)
 			local face, enum = font(wordStyle)
 			local line = lines[#lines]
 			if prefix:find("\n", 1, true) then
 				line = { width = 0, words = {} }
 				table.insert(lines, line)
+				paragraph += 1
 			end
 			local gap = line.width > 0
 					and Text:GetTextSize(" ", style.Size, enum, Vector2.new(10000, 10000)).X
@@ -79,6 +81,7 @@ return function(require)
 				table.insert(lines, line)
 				gap = 0
 			end
+			const class, rtl = Data.script(piece)
 			local label = {
 				text = piece,
 				index = wordIndex,
@@ -88,6 +91,11 @@ return function(require)
 				width = math.min(w, textWidth),
 				line = #lines,
 				start = chars,
+				space = gap > 0 and gap or nil,
+				enum = enum,
+				paragraph = paragraph,
+				class = class,
+				rtl = rtl,
 			}
 			for _ in utf8.graphemes(piece) do
 				chars += 1
@@ -137,6 +145,49 @@ return function(require)
 				end
 			end
 		end
+		local base
+		const paragraphs = {}
+		for _, word in words do
+			local group = paragraphs[word.paragraph]
+			if not group then
+				group = { words = {}, classes = {} }
+				paragraphs[word.paragraph] = group
+			end
+			table.insert(group.words, word)
+			table.insert(group.classes, word.class)
+			if word.class == "R" or word.class == "L" then
+				base = base or word.class
+				group.direction = group.direction or word.class
+			end
+			group.mixed = group.mixed or word.rtl
+		end
+		for _, group in paragraphs do
+			const rtl = group.direction == "R"
+			if rtl or group.mixed then
+				const levels = Data.levels(group.classes, rtl)
+				const count = #group.words
+				local first = 1
+				while first <= count do
+					const row = group.words[first].line
+					local last = first
+					while last < count and group.words[last + 1].line == row do
+						last += 1
+					end
+					local cursor = 0
+					for k, position in Data.reorder(levels, first, last) do
+						const word = group.words[position]
+						if k > 1 then
+							cursor += word.space
+								or Text:GetTextSize(" ", style.Size, word.enum, Vector2.new(10000, 10000)).X
+						end
+						word.x = cursor
+						cursor += word.width
+					end
+					lines[row].width = cursor
+					first = last + 1
+				end
+			end
+		end
 		local lineHeight = math.ceil(style.Size * 1.3)
 		local nameHeight = style.Speaker ~= "" and math.ceil(style.NameSize * 1.3) + 6 or 0
 		local textHeight = #lines * lineHeight + nameHeight
@@ -170,6 +221,7 @@ return function(require)
 			lineHeight = lineHeight,
 			characters = chars,
 			wordCount = index,
+			rtl = base == "R",
 		}
 	end
 	local function build(self, id, style, width, letters)
@@ -201,6 +253,12 @@ return function(require)
 			BorderSizePixel = 0,
 			ZIndex = 241,
 		})
+		if layout.rtl then
+			clip.AnchorPoint = Vector2.new(1, 0)
+			clip.Position = UDim2.fromScale(1, 0)
+			content.AnchorPoint = Vector2.new(1, 0)
+			content.Position = UDim2.fromScale(1, 0)
+		end
 		local bg = make("Frame", content, {
 			Name = "Background",
 			Size = UDim2.fromScale(1, 1),
@@ -259,12 +317,13 @@ return function(require)
 				underline = underline,
 				word = word,
 				glyphs = {},
+				order = #item.labels + 1,
 			}
 			if letters then
 				local prefix = ""
+				const _, enum = font(word.style)
 				for first, last in utf8.graphemes(word.text) do
-					local character = word.text:sub(first, last)
-					local _, enum = font(word.style)
+					const character = word.rtl and word.text or word.text:sub(first, last)
 					local x =
 						Text:GetTextSize(prefix, style.Size, enum, Vector2.new(10000, 10000)).X
 					prefix ..= character
@@ -287,20 +346,33 @@ return function(require)
 						Color = Data.color(style.OutlineColor),
 						Enabled = style.Outline > 0,
 					})
-					item.glyphCount += 1
+					item.glyphCount += word.rtl and word.finish - word.start or 1
 					table.insert(
 						row.glyphs,
 						{
 							label = glyph,
 							outline = stroke,
 							x = (x + right) / 2,
-							index = item.glyphCount,
+							index = word.rtl and word.start + 1 or item.glyphCount,
 						}
 					)
+					if word.rtl then
+						break
+					end
 				end
 			end
 			table.insert(item.labels, row)
 		end
+		item.visual = table.clone(item.labels)
+		table.sort(item.visual, function(a, b)
+			if a.word.line ~= b.word.line then
+				return a.word.line < b.word.line
+			end
+			if a.word.x ~= b.word.x then
+				return a.word.x < b.word.x
+			end
+			return a.order < b.order
+		end)
 		if layout.nameHeight > 0 then
 			local speakerStyle = table.clone(style)
 			speakerStyle.Font = style.NameFont
@@ -483,7 +555,7 @@ return function(require)
 				item.bg:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, style.Radius)
 				local measured = {}
 				local unit = math.max(0.01, item.scale.Scale)
-				for _, row in item.labels do
+				for _, row in item.visual do
 					local w = row.word
 					local line = measured[w.line] or { width = 0, rows = {}, positions = {} }
 					measured[w.line] = line
@@ -578,6 +650,7 @@ return function(require)
 					row.label.MaxVisibleGraphemes = motion.words
 							and (word.index <= words and -1 or 0)
 						or motion.reveal >= 1 and -1
+						or word.rtl and (chars > word.start and -1 or 0)
 						or math.clamp(chars - word.start, 0, word.finish - word.start)
 					local line = item.measuredLines and item.measuredLines[word.line]
 					local textX = line and line.positions[word] or word.x

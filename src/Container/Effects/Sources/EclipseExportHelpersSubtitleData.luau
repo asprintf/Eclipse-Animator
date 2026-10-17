@@ -350,6 +350,135 @@ return function(require)
 		return value / endpoint
 	end
 
+	local function classify(code)
+		if code < 0x80 then
+			if code >= 65 and code <= 90 or code >= 97 and code <= 122 then
+				return "L"
+			end
+			return code >= 48 and code <= 57 and "N" or "O"
+		end
+		if code == 0x200F then
+			return "R"
+		elseif code == 0x200E then
+			return "L"
+		end
+		if
+			code >= 0x0590 and code <= 0x08FF
+			or code >= 0xFB1D and code <= 0xFDFF
+			or code >= 0xFE70 and code <= 0xFEFE
+			or code >= 0x10800 and code <= 0x10FFF
+			or code >= 0x1E800 and code <= 0x1EFFF
+		then
+			return (code >= 0x0660 and code <= 0x066C or code >= 0x06F0 and code <= 0x06F9) and "N"
+				or "R"
+		end
+		if
+			code <= 0xBF
+			or code == 0xD7
+			or code == 0xF7
+			or code == 0xFEFF
+			or code >= 0x0300 and code <= 0x036F
+			or code >= 0x2000 and code <= 0x2BFF
+			or code >= 0x2E00 and code <= 0x2E7F
+			or code >= 0x3000 and code <= 0x303F
+			or code >= 0xFE00 and code <= 0xFE6F
+			or code >= 0xFF00 and code <= 0xFF20
+			or code >= 0xFFF0 and code <= 0xFFFF
+			or code >= 0x1F000 and code <= 0x1FBFF
+			or code >= 0xE0000
+		then
+			return code >= 0xFF10 and code <= 0xFF19 and "N" or "O"
+		end
+		return "L"
+	end
+	function Data.script(value)
+		if not utf8.len(value) then
+			value = value:gsub("[\128-\255]", "")
+		end
+		local strong, digit, rtl = nil, false, false
+		for _, code in utf8.codes(value) do
+			const kind = classify(code)
+			rtl = rtl or kind == "R"
+			digit = digit or kind == "N"
+			if not strong and (kind == "R" or kind == "L") then
+				strong = kind
+			end
+		end
+		return strong or digit and "N" or "O", rtl
+	end
+	function Data.levels(classes, rtl)
+		const base = rtl and "R" or "L"
+		const types = {}
+		local strong = base
+		for i, class in classes do
+			if i > 1 then
+				table.insert(types, "O")
+			end
+			if class == "R" or class == "L" then
+				strong = class
+			elseif class == "N" then
+				class = strong == "L" and "L" or "D"
+			end
+			table.insert(types, class)
+		end
+		const count = #types
+		local i = 1
+		while i <= count do
+			if types[i] == "O" then
+				local j = i
+				while j < count and types[j + 1] == "O" do
+					j += 1
+				end
+				const left = (i > 1 and types[i - 1] or base) == "L" and "L" or "R"
+				const right = (j < count and types[j + 1] or base) == "L" and "L" or "R"
+				const kind = left == right and left or base
+				for k = i, j do
+					types[k] = kind
+				end
+				i = j + 1
+			else
+				i += 1
+			end
+		end
+		const levels = table.create(count)
+		for k, kind in types do
+			levels[k] = kind == "D" and 2 or kind == "R" and 1 or rtl and 2 or 0
+		end
+		return levels
+	end
+	function Data.reorder(levels, first, last)
+		const order = {}
+		local high = 0
+		for k = first * 2 - 1, last * 2 - 1 do
+			table.insert(order, k)
+			high = math.max(high, levels[k] or 0)
+		end
+		const count = #order
+		for level = high, 1, -1 do
+			local k = 1
+			while k <= count do
+				if (levels[order[k]] or 0) >= level then
+					local j = k
+					while j < count and (levels[order[j + 1]] or 0) >= level do
+						j += 1
+					end
+					for n = 0, (j - k - 1) // 2 do
+						order[k + n], order[j - n] = order[j - n], order[k + n]
+					end
+					k = j + 1
+				else
+					k += 1
+				end
+			end
+		end
+		const words = {}
+		for _, k in order do
+			if k % 2 == 1 then
+				table.insert(words, (k + 1) // 2)
+			end
+		end
+		return words
+	end
 	function Data.letters(kind)
 		return kind == "Letter pop"
 			or kind == "Letter slide"

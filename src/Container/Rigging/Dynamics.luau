@@ -115,15 +115,20 @@ function Dynamics.new(mesh, roots, options, colliders)
 			table.insert(parent.children, node)
 		end
 
-		local children = {}
-		for _, child in bone:GetChildren() do
+		local children, order = {}, {}
+		for index, child in bone:GetChildren() do
 			if child:IsA("Bone") then
+				order[child] = index
 				table.insert(children, child)
 			end
 		end
 
 		table.sort(children, function(a, b)
-			return a.Name < b.Name
+			if a.Name ~= b.Name then
+				return a.Name < b.Name
+			end
+
+			return order[a] < order[b]
 		end)
 		for _, child in children do
 			append(child, node, depth + 1)

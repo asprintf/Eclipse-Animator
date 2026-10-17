@@ -152,6 +152,12 @@ function Window.open()
 	end
 
 	local selectionRoots = chosen and chosen.settings.selectionRoots or ""
+	if not chosen then
+		const ok, detected = pcall(dynamics.detect, rig)
+		if ok and detected then
+			selectionRoots = detected
+		end
+	end
 	local loop = chosen and chosen.settings.loop == true or false
 	local reverseMotion = chosen and chosen.settings.ReverseMotion == true or false
 	local collisions = chosen and chosen.settings.collisions or false
@@ -319,6 +325,17 @@ function Window.open()
 		end
 	)
 	showSelection()
+	table.insert(session.connections, game:GetService("Selection").SelectionChanged:Connect(function()
+		if busy or chosen or host ~= session or session.closed then
+			return
+		end
+
+		const ok, detected = pcall(dynamics.detect, rig)
+		if ok and detected and detected ~= selectionRoots then
+			selectionRoots = detected
+			showSelection()
+		end
+	end))
 
 	local function read()
 		local settings = {

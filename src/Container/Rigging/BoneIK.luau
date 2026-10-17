@@ -1,10 +1,10 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local RigTraversal = require("RigTraversal")
---!native
 local HttpService = game:GetService("HttpService")
 local Matrix = require("M")
 local SoftIK = require("SoftIK")
@@ -1228,6 +1228,17 @@ end
 
 local effCache = setmetatable({}, { __mode = "k" })
 
+local function ikPoint(part)
+	const size = part.Size
+	local stored = part:GetAttribute("EclipseIKPoint")
+	if typeof(stored) ~= "Vector3" then
+		stored = part.PivotOffset.Position / size
+		part:SetAttribute("EclipseIKPoint", stored)
+	end
+
+	return part.CFrame:PointToWorldSpace(stored * size)
+end
+
 function BoneIK.prepareAnchor(anchor, rig)
 	if not anchor or not rig then
 		return nil
@@ -1300,7 +1311,7 @@ function BoneIK.solveForAnchor(anchor, rig)
 	end
 
 	BoneIK.prepareAnchor(anchor, rig)
-	local target = anchor.CFrame:PointToWorldSpace(anchor.PivotOffset.Position)
+	local target = ikPoint(anchor)
 	local chainCount = anchor:GetAttribute("EclipseIKChainCount")
 	local chainNamesAttr = anchor:GetAttribute("EclipseIKChainBones")
 	if chainCount == 1 and typeof(chainNamesAttr) ~= "string" then
@@ -1317,7 +1328,7 @@ function BoneIK.solveForAnchor(anchor, rig)
 	if typeof(poleName) == "string" and anchor.Parent then
 		local poleAnchor = anchor.Parent:FindFirstChild(poleName)
 		if poleAnchor and poleAnchor:IsA("BasePart") then
-			polePos = poleAnchor.CFrame:PointToWorldSpace(poleAnchor.PivotOffset.Position)
+			polePos = ikPoint(poleAnchor)
 		end
 	end
 

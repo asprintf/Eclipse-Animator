@@ -923,11 +923,7 @@ function Targets.selectionChanged(selected)
 	end
 
 	local object = selected[1]
-	if object:IsA("Model") then
-		object = (Master.get(object) and Master.get(object).Part1) or object.PrimaryPart
-	end
-
-	return object ~= nil and commitPick(object)
+	return commitPick(object)
 end
 
 function Targets.input(input, processed)
@@ -1192,11 +1188,12 @@ function Targets.setFirstPersonHead(rig, value)
 end
 
 local function ownerRig(object)
+	local owner
 	for _, rig in State.getAllRigs() do
-		if object == rig or object:IsDescendantOf(rig) then
-			return rig
-		end
+		if object == rig then return rig end
+		if object:IsDescendantOf(rig) and (not owner or rig:IsDescendantOf(owner)) then owner = rig end
 	end
+	return owner
 end
 
 local function propertyTransform(rig)
@@ -1208,9 +1205,10 @@ local function propertyTransform(rig)
 end
 
 function Targets.objectTarget(object)
-	if typeof(object) == "Instance" and object:IsA("Model") then
-		local master = Master.get(object)
-		object = master and master.Part1 or object.PrimaryPart
+	if typeof(object) == "Instance" and (object:IsA("Model") or object:IsA("Tool") or object:IsA("Accessory")) then
+		local master = object:IsA("Model") and Master.get(object)
+		object = master and master.Part1 or object:IsA("Model") and object.PrimaryPart
+			or object:FindFirstChild("Handle") or object:FindFirstChildWhichIsA("BasePart", true)
 	end
 
 	if not object or not object.Parent then
@@ -1257,10 +1255,10 @@ function Targets.objectTarget(object)
 
 	if
 		object:IsA("BasePart")
-		and (not rig or rig == object)
+		and (not rig or rig == object or not motor)
 		and object:IsDescendantOf(workspace)
 	then
-		local transform = rig and propertyTransform(rig)
+		local transform = rig == object and propertyTransform(rig)
 		return transform
 				and { kind = "object", motor = transform, rig = object, label = object.Name }
 			or { kind = "pending", object = object, rig = object, label = object.Name }
@@ -1482,6 +1480,10 @@ function Targets.parenterAction(kind)
 			pickingOwner = not pickingOwner
 			pickingChild = nil
 			picking = nil
+			if pickingOwner then
+				local selected = game:GetService("Selection"):Get()
+				if #selected == 1 and selected[1] ~= chosenParent then commitPick(selected[1]) end
+			end
 			return
 		elseif kind == "selected" then
 			chosenParent = assert(
@@ -1603,10 +1605,6 @@ function Targets.updateHierarchy()
 	end
 
 	local raw = State.Timeline:GetState()
-
-	if raw.Playing then
-		return
-	end
 
 	local items = rig._organizationItems
 	local revision = require("cache").revision()

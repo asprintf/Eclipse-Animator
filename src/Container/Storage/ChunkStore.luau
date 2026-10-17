@@ -28,15 +28,28 @@ function Data.write(parent, name, text)
 	local folder = Instance.new("Folder")
 	folder.Name = name
 	folder:SetAttribute("Encoding", "json-chunks-v1")
+	local written = 0
 	for start = 1, #text, CHUNK do
 		local chunk = Instance.new("StringValue")
 		chunk.Name = string.format("%06d", math.floor((start - 1) / CHUNK) + 1)
-		chunk.Value = text:sub(start, start + CHUNK - 1)
+		const part = text:sub(start, start + CHUNK - 1)
+		chunk.Value = part
+		if chunk.Value ~= part then
+			folder:Destroy()
+			error("Saved data for " .. name .. " could not be verified; the previous save was kept.", 0)
+		end
+
+		written += #part
 		chunk.Parent = folder
 		local step = require("State").ProjectWorkStep
 		if step then
 			step()
 		end
+	end
+
+	if written ~= #text then
+		folder:Destroy()
+		error("Saved data for " .. name .. " is incomplete; the previous save was kept.", 0)
 	end
 
 	folder.Parent = parent

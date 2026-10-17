@@ -365,4 +365,91 @@ function WindowFX.recoverClosingTools(parent)
 	end
 end
 
+local function isToolWindow(gui)
+	if not gui:IsA("ScreenGui") or gui:GetAttribute("EclipseOwnedUI") ~= true then
+		return false
+	end
+
+	if gui:GetAttribute("EclipseToolWindow") == true then
+		return true
+	end
+
+	const frame = gui:FindFirstChild("Window", true)
+	const header = frame and frame:FindFirstChild("Header")
+	return header ~= nil
+		and header:FindFirstChild("Close") ~= nil
+		and frame:FindFirstChild("MinimumSize") ~= nil
+end
+
+function WindowFX.releaseTools(parent, owner)
+	for _, gui in parent:GetChildren() do
+		if isToolWindow(gui) and gui:GetAttribute("EclipseToolOwner") == owner then
+			gui:Destroy()
+		end
+	end
+end
+
+function WindowFX.recoverOrphanedTools(parent)
+	const owners = {}
+	for _, gui in parent:GetChildren() do
+		const token = gui:GetAttribute("EclipseInstance")
+		if token ~= nil then
+			owners[token] = true
+		end
+	end
+
+	for _, gui in parent:GetChildren() do
+		if isToolWindow(gui) then
+			const owner = gui:GetAttribute("EclipseToolOwner")
+			if owner == nil or not owners[owner] then
+				gui:Destroy()
+			end
+		end
+	end
+end
+
+const SOLID_PROPERTIES = {
+	"AnchorPoint",
+	"Position",
+	"Size",
+	"SizeConstraint",
+	"AutomaticSize",
+	"BackgroundColor3",
+	"BackgroundTransparency",
+	"BorderColor3",
+	"BorderSizePixel",
+	"ZIndex",
+	"LayoutOrder",
+	"Rotation",
+	"Active",
+	"Interactable",
+	"Selectable",
+	"Visible",
+}
+
+function WindowFX.solidify(group)
+	if not group or not group:IsA("CanvasGroup") then
+		return group
+	end
+
+	const frame = Instance.new("Frame")
+	for _, property in SOLID_PROPERTIES do
+		frame[property] = group[property]
+	end
+
+	frame.Name = group.Name
+	frame.ClipsDescendants = true
+	for name, value in group:GetAttributes() do
+		frame:SetAttribute(name, value)
+	end
+
+	for _, child in group:GetChildren() do
+		child.Parent = frame
+	end
+
+	frame.Parent = group.Parent
+	group:Destroy()
+	return frame
+end
+
 return WindowFX

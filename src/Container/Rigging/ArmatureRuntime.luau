@@ -6,6 +6,7 @@ local RigTraversal = require("RigTraversal")
 --!native
 local HttpService = game:GetService("HttpService")
 local M = require("M")
+local Binding = require("Binding")
 local Constraints = require("Constraints")
 local Drivers = require("Drivers")
 local Geometry = require("distance")
@@ -485,12 +486,29 @@ function Runtime.attach(arm, rig, data, fit, scale)
 		end
 	end
 
+	entry.armatureObjects = {}
+	const armatureProperties = {}
+	for _, armature in data.armatures or {} do
+		if typeof(armature) == "table" and typeof(armature.name) == "string" then
+			armatureProperties[armature.name] = armature.properties
+			entry.armatureObjects[armature.data_name or armature.name] = armature.name
+		end
+	end
+
 	for _, object in data.objects or {} do
+		const defaults = table.clone(object.properties or {})
+		for key, value in armatureProperties[object.name] or {} do
+			if defaults[key] == nil then
+				defaults[key] = value
+			end
+		end
+
 		entry.objects[object.name] = {
 			data = object,
 			matrix = M.read(object.matrix),
 			original = M.read(object.matrix),
-			properties = table.clone(object.properties or {}),
+			defaults = defaults,
+			properties = table.clone(defaults),
 		}
 	end
 
@@ -646,6 +664,15 @@ function Runtime.attach(arm, rig, data, fit, scale)
 					table.insert(member.groups, group)
 				end
 			end
+		end
+	end
+
+	const followBone = Binding.followers(data)
+	for name, object in entry.objects do
+		const node = object.data.type == "ARMATURE" and entry.nodes[followBone(name) or ""]
+		if node and node.object ~= object then
+			object.follow =
+				{ node = node, offset = M.mul(M.inverse(node.initialWorld), object.original) }
 		end
 	end
 
@@ -1184,7 +1211,7 @@ function Runtime.properties(rig)
 					bone = bone,
 					key = key,
 					value = value,
-					default = owner.data.properties and owner.data.properties[key],
+					default = (owner.defaults or owner.data.properties or {})[key],
 				})
 			end
 		end
@@ -1249,7 +1276,7 @@ function Runtime.reset(rig)
 		end
 
 		object.matrix = table.clone(object.original)
-		object.properties = table.clone(object.data.properties or {})
+		object.properties = table.clone(object.defaults)
 	end
 
 	entry.pendingOverrides = entry.pendingOverrides or table.clone(entry.overrides)
@@ -1380,6 +1407,7 @@ function Runtime.evaluate(rig, force)
 			local driverValues = {}
 			for _, object in entry.objects do
 				object.hide_viewport = object.data.hide_viewport == true
+				object.followed = nil
 			end
 
 			for _, node in entry.list do
@@ -1469,6 +1497,10 @@ function Runtime.evaluate(rig, force)
 				end
 
 				local object = objectName(t)
+				if t.id_type == "ARMATURE" then
+					object = entry.armatureObjects[object] or object
+				end
+
 				if variable.type == "SINGLE_PROP" then
 					local value = propertyAt(entry, object, t.data_path or "")
 					if value ~= nil then
@@ -1875,6 +1907,14 @@ function Runtime.evaluate(rig, force)
 				end
 			end
 
+			local function followObject(object)
+				const follow = object.follow
+				if follow and not object.followed then
+					object.followed = true
+					object.matrix = M.mul(evaluateNode(follow.node), follow.offset)
+				end
+			end
+
 			evaluateNode = function(node, skipGroup)
 				if node.status == "done" then
 					return node.world
@@ -1888,6 +1928,8 @@ function Runtime.evaluate(rig, force)
 					report(entry, "Cyclic dependency at " .. node.id)
 					return M.read(node.data.pose_matrix)
 				end
+
+				followObject(node.object)
 
 				for _, group in node.groups or {} do
 					if

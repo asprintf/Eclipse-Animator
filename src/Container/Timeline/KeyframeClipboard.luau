@@ -80,15 +80,16 @@ local function flippedName(name)
 		return sides[base:sub(1, 1)] .. base:sub(2) .. suffix
 	end
 
-	if #base > 5 then
+	if #base >= 4 then
 		for _, pair in { { "right", "left" }, { "left", "right" } } do
 			local first, last = base:lower():find(pair[1], 1, true)
 			if
 				first
 				and (
 					first == 1
-					or last == #base
 					or base:sub(first - 1, first - 1):match("[:._ %-/]")
+					or base:sub(first, first):match("%u")
+						and base:sub(first - 1, first - 1):match("[%l%d]")
 				)
 			then
 				local replacement = pair[2]
@@ -262,7 +263,7 @@ local function mirrorPose(c0, source, target, rig)
 	end
 
 	local origin = mirrorOrigin(rig)
-	if CameraRig.isTransform(source) then
+	if CameraRig.isTransform(source) or typeof(source) == "table" and source.IsEclipseR6Control and typeof(target) == "table" and target.IsEclipseR6Control then
 		local world = source.Part0.CFrame * c0 * source.C1:Inverse()
 		local mirrored = origin * mirrorC0(origin:ToObjectSpace(world))
 		return target.Part0.CFrame:ToObjectSpace(mirrored) * target.C1
@@ -343,8 +344,8 @@ local function mirrorPose(c0, source, target, rig)
 end
 
 local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
-	local points = metadata.GraphCurves
-	if not points then
+	local points = metadata.GraphCurves or {}
+	if not next(points) and not next(metadata.Channels or {}) then
 		return
 	end
 
@@ -401,7 +402,7 @@ local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
 		return values[id]
 	end
 
-	for id, point in points do
+	local function mapPoint(id, point)
 		local sign = signs[id]
 		if sign then
 			local value = point.Value
@@ -431,6 +432,15 @@ local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
 			end
 		end
 	end
+	local fallbackValues = not independent and timeline:DecomposeC0(mirrorPose(fallback, source, target, rig))
+	for id, channel in metadata.Channels or {} do
+		if independent then
+			mapPoint(id, channel)
+		elseif signs[id] then
+			channel.Value = fallbackValues[id]
+		end
+	end
+	for id, point in points do mapPoint(id, point) end
 end
 
 local function mirrorWorldCFrameAcrossRig(worldCF, rig, origin)
@@ -615,7 +625,7 @@ local function clipboardMetadata(key)
 		metadata.MirrorOrigin = origin
 	end
 
-	if not KeyframePolicy.channelsEnabled() then
+	if Properties.is(key.Motor) then
 		return metadata
 	end
 
@@ -680,7 +690,7 @@ local function metadataForPaste(metadata, frame, groups)
 	return copy
 end
 
-local function restoreChannelsAndRebuild(timeline, motor, frame, channelsSnap)
+local function restoreChannelsAndRebuild(timeline, motor, frame, channelsSnap, recorded)
 	if not channelsSnap then
 		return
 	end
@@ -692,14 +702,17 @@ local function restoreChannelsAndRebuild(timeline, motor, frame, channelsSnap)
 	end
 
 	local restored = {}
+	for chId, ch in recorded or {} do
+		restored[chId] = ch
+	end
+
 	for chId, ch in pairs(channelsSnap) do
 		restored[chId] = GraphCurves.clone(ch)
 	end
 
 	kd.Channels = restored
 	GraphCurves.invalidate(bucket)
-	local rebuilt = KeyframePolicy.channelsEnabled() and timeline:_reconstructC0FromKeyData(kd)
-		or nil
+	local rebuilt = timeline:_reconstructC0FromKeyData(kd)
 	if rebuilt then
 		kd.C0 = rebuilt
 		kd.Position = rebuilt.Position
@@ -708,6 +721,7 @@ local function restoreChannelsAndRebuild(timeline, motor, frame, channelsSnap)
 
 	TimelineState._motorUniform[motor] = nil
 	TimelineState._motorHasScale[motor] = nil
+	timeline:CreateOrUpdateTimelineKeyframeButton(motor.Part1, motor, frame, nil, kd.SanitizeName)
 	timeline:_addChannelDiamondAtFrame(motor, frame)
 end
 
@@ -1020,51 +1034,10 @@ return function(Timeline)
 			deleteButton.Selectable = true
 		end
 
-		local function doDelete()
-			self:DeleteSelectedKeyframes()
-		end
-
-		UserInputService.InputBegan:Connect(function(input, gameProcessed)
-			if GraphRootState.GraphEditor and GraphRootState.GraphEditor.hasFocus() then
-				return
-			end
-
-			if MainState.PathEasingEditor and MainState.PathEasingEditor.hasFocus() then
-				return
-			end
-
-			if gameProcessed then
-				return
-			end
-
-			if Shortcuts.matches("DeleteKeys", input) then
-				if UserInputService:GetFocusedTextBox() then
-					return
-				end
-
-				local animator = self.refs and self.refs.AnimatorFrame
-				if not animator or not animator.Visible then
-					return
-				end
-
-				local pluginGui = self.refs and self.refs.PluginGui
-				if pluginGui and pluginGui:IsA("LayerCollector") and not pluginGui.Enabled then
-					return
-				end
-
-				local selected = TimelineState.SelectedKeyframe
-				if selected then
-					doDelete()
-				end
-			end
-		end)
-
 		if deleteButton:IsA("GuiButton") then
-			deleteButton.MouseButton1Click:Connect(doDelete)
-
-			if deleteButton.Activated then
-				deleteButton.Activated:Connect(doDelete)
-			end
+			deleteButton.Activated:Connect(function()
+				self:DeleteSelectedKeyframes()
+			end)
 		end
 
 		self:UpdateDeleteButtonState()
@@ -1584,20 +1557,22 @@ return function(Timeline)
 			end
 		end
 
-		self:DeleteSelectedKeyframes()
-		if #channels > 0 then
-			for _, item in channels do
-				local bucket = TimelineState.Keyframes[item.motor]
-				local key = bucket and bucket[item.frame]
-				if key then
-					local selected = TimelineState.SelectedChannelKeyframes[key] or {}
-					selected[item.id] = true
-					TimelineState.SelectedChannelKeyframes[key] = selected
+		History.batch("Cut keyframes", function()
+			self:DeleteSelectedKeyframes()
+			if #channels > 0 then
+				for _, item in channels do
+					local bucket = TimelineState.Keyframes[item.motor]
+					local key = bucket and bucket[item.frame]
+					if key then
+						local selected = TimelineState.SelectedChannelKeyframes[key] or {}
+						selected[item.id] = true
+						TimelineState.SelectedChannelKeyframes[key] = selected
+					end
 				end
-			end
 
-			self:DeleteSelectedChannelKeyframes()
-		end
+				self:DeleteSelectedChannelKeyframes()
+			end
+		end)
 
 		return true
 	end
@@ -1626,33 +1601,6 @@ return function(Timeline)
 			return
 		end
 
-		local deleting, seen, siblings = {}, {}, {}
-
-		local function include(key)
-			if key and not seen[key] then
-				seen[key] = true
-				table.insert(deleting, key)
-			end
-		end
-
-		for _, keyData in ipairs(selectedList) do
-			include(keyData)
-			local motor = keyData.Motor
-			local owner = type(motor) == "table" and motor.IsEclipseR6Control and motor.Owner
-				or motor
-			if owner and owner.Part1 then
-				if not siblings[owner] then
-					siblings[owner] = R6Controls.forOwner(owner)
-				end
-
-				for _, sibling in siblings[owner] do
-					local bucket = TimelineState.Keyframes[sibling]
-					include(bucket and bucket[keyData.Frame])
-				end
-			end
-		end
-
-		selectedList = deleting
 
 		local before, after = {}, {}
 		local count, first = 0, math.huge
@@ -1793,7 +1741,7 @@ return function(Timeline)
 				local cf = self:_reconstructC0FromKeyData(copy)
 				if cf then
 					copy.C0 = cf
-					copy.ChannelPoseC0 = cf
+					copy.ChannelPoseC0 = nil
 					copy.Position = cf.Position
 					copy.Rotation = cf.Rotation
 				end
@@ -1859,7 +1807,7 @@ return function(Timeline)
 		end)
 	end
 
-	function Timeline:CopySelectedKeyframes()
+	function Timeline:CaptureSelectedKeyframes()
 		local selected, whole, masks = {}, {}, {}
 
 		local function current(key)
@@ -1902,7 +1850,7 @@ return function(Timeline)
 		end
 
 		if #selected == 0 then
-			return false
+			return nil
 		end
 
 		local minimum = math.huge
@@ -1939,8 +1887,7 @@ return function(Timeline)
 				table.insert(clip, {
 					motor = key.Motor,
 					part = key.Part or key.Motor.Part1,
-					c0 = KeyframePolicy.channelsEnabled() and (key.ChannelPoseC0 or key.C0)
-						or key.C0,
+					c0 = key.C0,
 					worldCFrame = key.WorldCFrame,
 					sanitizeName = key.SanitizeName,
 					offsetFrame = key.Frame - minimum,
@@ -1950,10 +1897,23 @@ return function(Timeline)
 			end
 		end
 
+		if #clip == 0 then
+			return nil
+		end
+
 		ClipboardModes.appendDependencies(clip, minimum, clipboardMetadata)
 		ClipboardModes.captureTransfer(clip)
+		return clip, minimum
+	end
+
+	function Timeline:CopySelectedKeyframes()
+		const clip, minimum = self:CaptureSelectedKeyframes()
+		if not clip then
+			return false
+		end
+
 		TimelineState._KeyframeClipboard = clip
-		return #clip > 0, minimum
+		return true, minimum
 	end
 
 	function Timeline:CopyAllKeyframes()
@@ -1971,9 +1931,7 @@ return function(Timeline)
 						table.insert(entries, {
 							motor = motor,
 							part = keyData.Part or motor.Part1,
-							c0 = KeyframePolicy.channelsEnabled()
-									and (keyData.ChannelPoseC0 or keyData.C0)
-								or keyData.C0,
+							c0 = keyData.C0,
 							worldCFrame = keyData.WorldCFrame,
 							sanitizeName = keyData.SanitizeName,
 							absoluteFrame = frameNumber,
@@ -2042,14 +2000,210 @@ return function(Timeline)
 		return false
 	end
 
-	function Timeline:PasteKeyframes(reverse, selectedTarget)
-		if BlenderEdit.blocked() then
-			return
+	local function pasteRefused(title, message)
+		require("Notification").show(title, message, 3, "KeyframeAction")
+		return false
+	end
+
+	local function pasteBlocked(title)
+		return BlenderEdit.blocked()
+			and not pasteRefused(
+				title,
+				"Eclipse is busy loading a project, drawing, or syncing with Blender. Paste again when it finishes."
+			)
+	end
+
+	local function nothingCopied(title)
+		return pasteRefused(
+			title,
+			"Nothing is copied yet. Select keys and press " .. Shortcuts.format("Copy") .. " first."
+		)
+	end
+
+	local function selectionDescriptors()
+		local result = {}
+		for key in TimelineState.SelectedKeyframes do
+			if key.Motor and key.Frame ~= nil then
+				table.insert(result, { motor = key.Motor, frame = key.Frame, mask = true })
+			end
+		end
+
+		for key, channels in TimelineState.SelectedChannelKeyframes do
+			if key.Motor and key.Frame ~= nil and not TimelineState.SelectedKeyframes[key] then
+				table.insert(
+					result,
+					{ motor = key.Motor, frame = key.Frame, mask = table.clone(channels) }
+				)
+			end
+		end
+
+		return result
+	end
+
+	local function restoreSelection(timeline, descriptors)
+		local whole = {}
+		for _, item in descriptors do
+			local bucket = TimelineState.Keyframes[item.motor]
+			local key = bucket and bucket[item.frame]
+			if key and item.mask == true then
+				table.insert(whole, key)
+			end
+		end
+
+		timeline:SetSelectedKeyframes(whole)
+		for _, item in descriptors do
+			local bucket = TimelineState.Keyframes[item.motor]
+			local key = bucket and bucket[item.frame]
+			if key and item.mask ~= true and not TimelineState.SelectedKeyframes[key] then
+				local mask = TimelineState.SelectedChannelKeyframes[key] or {}
+				for id in item.mask do
+					mask[id] = true
+				end
+
+				TimelineState.SelectedChannelKeyframes[key] = mask
+				TimelineState.SelectedKeyframe = TimelineState.SelectedKeyframe or key
+			end
+		end
+
+		timeline:RefreshKeyframeSelectionVisuals()
+		timeline:UpdateDeleteButtonState()
+	end
+
+	local function pasteMask(entry)
+		if not entry.channelOnly then
+			return true
+		end
+
+		local mask = {}
+		for _, field in { "Channels", "GraphCurves" } do
+			for id in entry.metadata and entry.metadata[field] or {} do
+				mask[id] = true
+			end
+		end
+
+		return mask
+	end
+
+	local function commitPaste(timeline, pasteList, beforeEnd, pasteEnd, anchorFrame, description)
+		const motors = {}
+		const before = {}
+		const after = {}
+		for _, snap in pasteList do
+			if not motors[snap.motor] then
+				motors[snap.motor] = true
+				before[snap.motor] = timeline:_snapshotMotorBucket(snap.motor)
+			end
+		end
+
+		const previous = selectionDescriptors()
+		const savedTime = TimelineState.CurrentTime
+		const importing = TimelineState._ImportingKeyframes
+		timeline:CancelTimelineKeyframeDrag()
+		timeline:EnsureTimelineEnd(pasteEnd)
+		TimelineState._ImportingKeyframes = true
+		local ok, err = xpcall(function()
+			for _, snap in pasteList do
+				if snap.motor.Parent then
+					snap.motor.C0 = snap.c0
+				end
+			end
+
+			for _, snap in pasteList do
+				TimelineState.CurrentTime = snap.frame / TimelineState.FPS
+				timeline:RecordKeyframeForMotorAtCurrentTime(
+					snap.part,
+					snap.motor,
+					snap.c0,
+					{ PreserveGraph = true, LayerRaw = true, ImportRaw = snap.metadata ~= nil, Frame = snap.frame },
+					snap.sanitizeName
+				)
+				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
+				const bucket = TimelineState.Keyframes[snap.motor]
+				const kd = bucket and bucket[snap.frame]
+				if kd and snap.metadata then
+					const whole = snap.mask == true
+					const recordedChannels = whole and kd.Channels or nil
+					const recordedGraph = whole and kd.GraphCurves or nil
+					applyEasingMetadata(kd, snap.metadata)
+					const stale = {}
+					if recordedGraph and next(recordedGraph) then
+						kd.GraphCurves = kd.GraphCurves or {}
+						for id, point in recordedGraph do
+							if kd.GraphCurves[id] == nil then
+								kd.GraphCurves[id] = point
+								table.insert(stale, id)
+							end
+						end
+
+						GraphCurves.invalidate(bucket)
+					end
+
+					restoreChannelsAndRebuild(
+						timeline,
+						snap.motor,
+						snap.frame,
+						snap.metadata.Channels,
+						recordedChannels
+					)
+					if #stale > 0 and not kd.GraphOnly and typeof(kd.C0) == "CFrame" then
+						GraphCurves.recordPose(bucket, kd, kd.C0, stale)
+					end
+				end
+			end
+		end, debug.traceback)
+		TimelineState._ImportingKeyframes = importing
+		TimelineState.CurrentTime = savedTime
+
+		local function apply(buckets, selection, extended)
+			TimelineState.Playing = false
+			if extended then
+				timeline:EnsureTimelineEnd(pasteEnd)
+			end
+
+			LimbIK.clearLive()
+			timeline:ApplyEditedBuckets(buckets)
+			if not extended and pasteEnd > beforeEnd.frame then
+				timeline:ApplyTimelineEnd(beforeEnd)
+			end
+
+			restoreSelection(timeline, selection)
+		end
+
+		if not ok then
+			pcall(apply, before, previous, false)
+			warn("Eclipse could not paste keyframes: " .. tostring(err))
+			require("Notification").show("PASTE KEYS", "Paste failed, so no keys were changed.")
+			return false
+		end
+
+		for motor in motors do
+			after[motor] = timeline:_snapshotMotorBucket(motor)
+		end
+
+		const pasted = {}
+		for _, snap in pasteList do
+			if not snap.dependency then
+				table.insert(pasted, { motor = snap.motor, frame = snap.frame, mask = snap.mask })
+			end
+		end
+
+		apply(after, pasted, true)
+		History.record(function()
+			apply(before, previous, false)
+		end, function()
+			apply(after, pasted, true)
+		end, description, anchorFrame)
+		return true
+	end
+
+	function Timeline:PasteKeyframes(reverse, selectedTarget, reverseSpan)
+		if pasteBlocked("PASTE KEYS") then
+			return false
 		end
 
 		local clip = TimelineState._KeyframeClipboard
 		if not clip or #clip == 0 then
-			return false
+			return nothingCopied("PASTE KEYS")
 		end
 
 		local message
@@ -2063,48 +2217,38 @@ return function(Timeline)
 		end
 
 		if reverse then
-			clip = self:ReverseSelectedKeyframes(clip)
+			local reason
+			clip, reason = self:ReverseSelectedKeyframes(clip, reverseSpan)
 			if not clip then
+				if reason then
+					require("Notification").show("REVERSE PASTE", reason)
+				end
+
 				return false
 			end
 		end
 
-		local rig = ownerRig(clip[1].motor, nil)
-		if not rig then
-			return false
-		end
-
 		local tl = TimelineState
-		local maxFrame = self:GetMaxFrame()
+		local beforeEnd = self:CaptureTimelineEnd()
+		local pasteEnd = beforeEnd.frame
 		local pasteAnchorFrame = self:TimeToFrame(tl.CurrentTime)
 
 		local pasteList = {}
 		local pastedGroups = {}
-		local replacedList = {}
 
 		for _, entry in ipairs(clip) do
 			if entry.part and entry.motor then
 				local targetFrame = pasteAnchorFrame + entry.offsetFrame
-				if targetFrame >= 0 and targetFrame <= maxFrame then
+				if targetFrame >= 0 and targetFrame < math.huge then
 					local bucket = tl.Keyframes[entry.motor]
 					if not compatibleRotationPaste(entry.metadata, bucket) then
 						return rotationPasteError()
 					end
 
 					local existing = bucket and bucket[targetFrame]
-					if existing and existing.C0 then
-						table.insert(replacedList, {
-							motor = entry.motor,
-							part = existing.Part or entry.part,
-							frame = targetFrame,
-							c0 = existing.C0,
-							worldCFrame = existing.WorldCFrame,
-							sanitizeName = existing.SanitizeName or entry.sanitizeName,
-							metadata = extractKeyframeMetadata(existing),
-						})
-					end
-
 					table.insert(pasteList, {
+						dependency = entry.modeDependency,
+						mask = pasteMask(entry),
 						motor = entry.motor,
 						part = entry.part,
 						frame = targetFrame,
@@ -2127,115 +2271,30 @@ return function(Timeline)
 		end
 
 		if #pasteList == 0 then
-			return false
+			return pasteRefused("PASTE KEYS", "None of the copied keys can be pasted on the current rig.")
 		end
 
-		local timeline = self
-
-		local function applyPaste()
-			local savedTime = tl.CurrentTime
-			for _, snap in ipairs(pasteList) do
-				if snap.motor and snap.motor.Parent then
-					snap.motor.C0 = snap.c0
-				end
-			end
-
-			for _, snap in ipairs(pasteList) do
-				tl.CurrentTime = snap.frame / tl.FPS
-				timeline:RecordKeyframeForMotorAtCurrentTime(
-					snap.part,
-					snap.motor,
-					snap.c0,
-					{ PreserveGraph = true, LayerRaw = true },
-					snap.sanitizeName
-				)
-				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
-				if snap.metadata then
-					local bucket = tl.Keyframes[snap.motor]
-					local kd = bucket and bucket[snap.frame]
-					if kd then
-						applyEasingMetadata(kd, snap.metadata)
-						restoreChannelsAndRebuild(
-							timeline,
-							snap.motor,
-							snap.frame,
-							snap.metadata.Channels
-						)
-					end
-				end
-			end
-
-			tl.CurrentTime = savedTime
-			LimbIK.clearLive()
-			timeline:ApplyPoseAtTime(rig, tl.CurrentTime)
-			timeline:RefreshAllKeyframeVisuals()
-			MainState.currentProjectSaved = false
-			motionPath.markDirty()
+		for _, snap in pasteList do
+			pasteEnd = math.max(pasteEnd, snap.frame)
 		end
 
-		local function undoPaste()
-			for _, snap in ipairs(pasteList) do
-				local bucket = tl.Keyframes[snap.motor]
-				local kd = bucket and bucket[snap.frame]
-				if kd then
-					timeline:DeleteKeyframe(kd)
-				end
-			end
-
-			local savedTime = tl.CurrentTime
-			for _, snap in ipairs(replacedList) do
-				tl.CurrentTime = snap.frame / tl.FPS
-				timeline:RecordKeyframeForMotorAtCurrentTime(
-					snap.part,
-					snap.motor,
-					snap.c0,
-					{ PreserveGraph = true, LayerRaw = true },
-					snap.sanitizeName
-				)
-				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
-				if snap.metadata then
-					local bucket = tl.Keyframes[snap.motor]
-					local kd = bucket and bucket[snap.frame]
-					if kd then
-						applyEasingMetadata(kd, snap.metadata)
-						restoreChannelsAndRebuild(
-							timeline,
-							snap.motor,
-							snap.frame,
-							snap.metadata.Channels
-						)
-					end
-				end
-			end
-
-			tl.CurrentTime = savedTime
-			LimbIK.clearLive()
-			timeline:ApplyPoseAtTime(rig, tl.CurrentTime)
-			timeline:ClearSelectedKeyframes()
-			timeline:RefreshAllKeyframeVisuals()
-			MainState.currentProjectSaved = false
-			motionPath.markDirty()
-		end
-
-		applyPaste()
-
-		History.record(
-			undoPaste,
-			applyPaste,
+		return commitPaste(
+			self,
+			pasteList,
+			beforeEnd,
+			pasteEnd,
+			pasteAnchorFrame,
 			reverse and "Reverse paste keyframes"
 				or (
 					(#pasteList > 1) and ("Paste " .. #pasteList .. " keyframes")
 					or "Paste keyframe"
-				),
-			pasteAnchorFrame
+				)
 		)
-
-		return true
 	end
 
 	function Timeline:PasteKeyframesFlipped(selectedTarget)
-		if BlenderEdit.blocked() then
-			return
+		if pasteBlocked("PASTE FLIPPED") then
+			return false
 		end
 
 		local function failed(message)
@@ -2268,22 +2327,22 @@ return function(Timeline)
 		end
 
 		local tl = TimelineState
-		local maxFrame = self:GetMaxFrame()
+		local beforeEnd = self:CaptureTimelineEnd()
+		local pasteEnd = beforeEnd.frame
 		local pasteAnchorFrame = self:TimeToFrame(tl.CurrentTime)
 
 		local pasteList = {}
 		local pastedGroups = {}
-		local replacedList = {}
 		local outsideRange, missingMirror = 0, 0
 
 		for _, entry in ipairs(clip) do
 			if entry.part and entry.motor then
 				local targetFrame = pasteAnchorFrame + entry.offsetFrame
-				if targetFrame < 0 or targetFrame > maxFrame then
+				if not (targetFrame >= 0 and targetFrame < math.huge) then
 					outsideRange += 1
 				end
 
-				if targetFrame >= 0 and targetFrame <= maxFrame then
+				if targetFrame >= 0 and targetFrame < math.huge then
 					local sourceRig = ownerRig(entry.motor, rig)
 					local flipPose = not CameraRig.isRig(sourceRig)
 						and not Properties.is(entry.motor)
@@ -2312,6 +2371,8 @@ return function(Timeline)
 								R6Controls.find(owner, entry.part:GetAttribute("EclipseR6Control"))
 							mirrorMotor = mirrorPart and R6Controls.get(mirrorPart)
 							self:CaptureDefaultPoseAdditive(sourceRig)
+						elseif ownerPart ~= entry.motor.Owner.Part1 then
+							mirrorPart, mirrorMotor = nil, nil
 						end
 					end
 
@@ -2330,7 +2391,6 @@ return function(Timeline)
 						newC0 = mirrorPose(entry.c0, entry.motor, mirrorMotor, sourceRig)
 					end
 
-					local mirroredValues = self:DecomposeC0(newC0)
 					local newWorldCFrame = entry.worldCFrame
 					if flipPose then
 						newWorldCFrame = mirrorWorldCFrameAcrossRig(
@@ -2364,15 +2424,6 @@ return function(Timeline)
 							)
 						end
 
-						for id, channel in metadata.Channels or {} do
-							if
-								not CameraRig.isFov(entry.motor)
-								and mirroredValues[id] ~= nil
-								and id:sub(1, 6) ~= "scale_"
-							then
-								channel.Value = mirroredValues[id]
-							end
-						end
 
 						if not CameraRig.isFov(entry.motor) then
 							mirrorGraph(
@@ -2459,19 +2510,9 @@ return function(Timeline)
 					end
 
 					local existing = bucket and bucket[targetFrame]
-					if existing and existing.C0 then
-						table.insert(replacedList, {
-							motor = mirrorMotor,
-							part = existing.Part or mirrorPart,
-							frame = targetFrame,
-							c0 = existing.C0,
-							worldCFrame = existing.WorldCFrame,
-							sanitizeName = existing.SanitizeName or entry.sanitizeName,
-							metadata = extractKeyframeMetadata(existing),
-						})
-					end
-
 					table.insert(pasteList, {
+						dependency = entry.modeDependency,
+						mask = pasteMask(entry),
 						motor = mirrorMotor,
 						part = mirrorPart,
 						frame = targetFrame,
@@ -2501,107 +2542,22 @@ return function(Timeline)
 			)
 		end
 
-		local timeline = self
-
-		local function applyPaste()
-			local savedTime = tl.CurrentTime
-			for _, snap in ipairs(pasteList) do
-				if snap.motor and snap.motor.Parent then
-					snap.motor.C0 = snap.c0
-				end
-			end
-
-			for _, snap in ipairs(pasteList) do
-				tl.CurrentTime = snap.frame / tl.FPS
-				timeline:RecordKeyframeForMotorAtCurrentTime(
-					snap.part,
-					snap.motor,
-					snap.c0,
-					{ PreserveGraph = true, LayerRaw = true },
-					snap.sanitizeName
-				)
-				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
-				if snap.metadata then
-					local bucket = tl.Keyframes[snap.motor]
-					local kd = bucket and bucket[snap.frame]
-					if kd then
-						applyEasingMetadata(kd, snap.metadata)
-						restoreChannelsAndRebuild(
-							timeline,
-							snap.motor,
-							snap.frame,
-							snap.metadata.Channels
-						)
-					end
-				end
-			end
-
-			tl.CurrentTime = savedTime
-			LimbIK.clearLive()
-			timeline:ApplyPoseAtTime(rig, tl.CurrentTime)
-			timeline:RefreshAllKeyframeVisuals()
-			MainState.currentProjectSaved = false
-			motionPath.markDirty()
+		for _, snap in pasteList do
+			pasteEnd = math.max(pasteEnd, snap.frame)
 		end
 
-		local function undoPaste()
-			for _, snap in ipairs(pasteList) do
-				local bucket = tl.Keyframes[snap.motor]
-				local kd = bucket and bucket[snap.frame]
-				if kd then
-					timeline:DeleteKeyframe(kd)
-				end
-			end
-
-			local savedTime = tl.CurrentTime
-			for _, snap in ipairs(replacedList) do
-				tl.CurrentTime = snap.frame / tl.FPS
-				timeline:RecordKeyframeForMotorAtCurrentTime(
-					snap.part,
-					snap.motor,
-					snap.c0,
-					{ PreserveGraph = true, LayerRaw = true },
-					snap.sanitizeName
-				)
-				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
-				if snap.metadata then
-					local bucket = tl.Keyframes[snap.motor]
-					local kd = bucket and bucket[snap.frame]
-					if kd then
-						applyEasingMetadata(kd, snap.metadata)
-						restoreChannelsAndRebuild(
-							timeline,
-							snap.motor,
-							snap.frame,
-							snap.metadata.Channels
-						)
-					end
-				end
-			end
-
-			tl.CurrentTime = savedTime
-			LimbIK.clearLive()
-			timeline:ApplyPoseAtTime(rig, tl.CurrentTime)
-			timeline:ClearSelectedKeyframes()
-			timeline:RefreshAllKeyframeVisuals()
-			MainState.currentProjectSaved = false
-			motionPath.markDirty()
-		end
-
-		applyPaste()
-
-		History.record(
-			undoPaste,
-			applyPaste,
+		return commitPaste(
+			self,
+			pasteList,
+			beforeEnd,
+			pasteEnd,
+			pasteAnchorFrame,
 			(#pasteList > 1) and ("Paste " .. #pasteList .. " keyframes flipped")
-				or "Paste keyframe flipped",
-			pasteAnchorFrame
+				or "Paste keyframe flipped"
 		)
-
-		return true
 	end
 
-	function Timeline:ReverseSelectedKeyframes(clipboard)
+	local function reverseKeys(self, clipboard, reverseSpan)
 		if BlenderEdit.blocked() then
 			return false
 		end
@@ -2655,8 +2611,18 @@ return function(Timeline)
 			end
 		end
 
+		if clipboard and reverseSpan and next(byMotor) then
+			minimum, maximum = 0, reverseSpan
+		end
+
 		if minimum >= maximum then
-			return clipboard or false
+			if clipboard then
+				return clipboard
+			end
+
+			return false,
+				next(byMotor) == nil and "Select the keys you want to reverse."
+					or "Select keys on at least two different frames to reverse them."
 		end
 
 		local pivot = minimum + maximum
@@ -2937,9 +2903,7 @@ return function(Timeline)
 		local function restore(snapshots, reversed)
 			tl.Playing = false
 			self:ClearSelectedKeyframes()
-			for motor, snapshot in snapshots do
-				self:_restoreMotorBucket(motor, snapshot)
-			end
+			self:ApplyEditedBuckets(snapshots)
 
 			for motor, chosen in byMotor do
 				for frame, mask in chosen do
@@ -2950,11 +2914,14 @@ return function(Timeline)
 						else
 							tl.SelectedChannelKeyframes[key] = GraphCurves.clone(mask)
 						end
+
+						tl.SelectedKeyframe = tl.SelectedKeyframe or key
 					end
 				end
 			end
 
-			refreshKeyEdit(self, byMotor)
+			self:RefreshKeyframeSelectionVisuals()
+			self:UpdateDeleteButtonState()
 		end
 
 		restore(after, true)
@@ -2966,6 +2933,15 @@ return function(Timeline)
 		return true
 	end
 
+	function Timeline:ReverseSelectedKeyframes(clipboard, reverseSpan)
+		const result, reason = reverseKeys(self, clipboard, reverseSpan)
+		if not clipboard and reason then
+			require("Notification").show("REVERSE KEYS", reason, 3, "KeyframeAction")
+		end
+
+		return result, reason
+	end
+
 	function Timeline:BindCopyPasteHotkeys()
 		if TimelineState._CopyPasteHotkeyBound then
 			return
@@ -2974,9 +2950,14 @@ return function(Timeline)
 		TimelineState._CopyPasteHotkeyBound = true
 
 		local function neutralizeStudioSelection()
+			if #Selection:Get() == 0 then
+				return
+			end
+
+			const ignore = MainState.ignoreSelectionChanged
 			MainState.ignoreSelectionChanged = true
 			Selection:Set({})
-			MainState.ignoreSelectionChanged = false
+			MainState.ignoreSelectionChanged = ignore
 		end
 
 		UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -2996,6 +2977,30 @@ return function(Timeline)
 			end
 
 			if not UserInputService.ownsClipboard() then
+				const reachable = not UserInputService:GetFocusedTextBox() and require("UI").isAnimatorActive()
+				if reachable and not copy then
+					require("Notification").show(
+						"PASTE KEYS",
+						"Studio kept keyboard focus, so nothing was pasted. Click the timeline and press "
+							.. Shortcuts.format(flipped and "PasteFlipped" or "Paste")
+							.. " again.",
+						3,
+						"KeyframeAction"
+					)
+				elseif
+					reachable
+					and (next(TimelineState.SelectedKeyframes) or next(TimelineState.SelectedChannelKeyframes))
+				then
+					require("Notification").show(
+						"COPY KEYS",
+						"Studio kept keyboard focus, so the keys were not copied. Click the timeline and press "
+							.. Shortcuts.format("Copy")
+							.. " again.",
+						3,
+						"KeyframeAction"
+					)
+				end
+
 				return
 			end
 
@@ -3009,16 +3014,32 @@ return function(Timeline)
 				return
 			end
 
-			local pasteTarget = not copy and require("SelectedRig").resolve(MainState, false)
-			if copy then
-				self:CopySelectedKeyframes()
+			const title = copy and "COPY KEYS" or "PASTE KEYS"
+			const ok, result = xpcall(function()
+				if copy then
+					const copied = self:CopySelectedKeyframes()
+					neutralizeStudioSelection()
+					return copied
+				end
+
+				const pasteTarget = require("SelectedRig").resolve(MainState, false)
 				neutralizeStudioSelection()
-			elseif flipped then
-				neutralizeStudioSelection()
-				self:PasteKeyframesFlipped(pasteTarget or false)
-			else
-				neutralizeStudioSelection()
-				self:PasteKeyframes(nil, pasteTarget or false)
+				TimelineState.Playing = false
+				if flipped then
+					return self:PasteKeyframesFlipped(pasteTarget or false)
+				end
+
+				return self:PasteKeyframes(nil, pasteTarget or false)
+			end, debug.traceback)
+			if not ok then
+				warn("Eclipse " .. title:lower() .. " failed: " .. tostring(result))
+				require("Notification").show(title, "This action failed and nothing was changed. Details are in the Output window.")
+			elseif result then
+				if not copy then
+					MainState.currentProjectSaved = false
+				end
+
+				require("Notification").show("NOTIFICATION", copy and "Copied keyframes" or "Pasted keyframes", 1.5, "KeyframeAction")
 			end
 		end)
 	end

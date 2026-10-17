@@ -65,6 +65,9 @@ function SoundEditor.bind(refs)
 		UDim2.fromOffset(104, 26)
 	)
 
+    local loopButton = button(page, "LoopSound", "Loop Off", UDim2.fromOffset(296, 83), UDim2.fromOffset(54, 26))
+    loopButton.TextSize = 10
+    loopButton:SetAttribute("Tooltip", "Repeat this sound until timeline playback stops")
 	local function current()
 		local event = refs.event()
 		return event and event.Sounds and event.Sounds[index] or Data.new()
@@ -106,6 +109,7 @@ function SoundEditor.bind(refs)
 			or sound.AudioId
 		audio.Text = paintedAudioText
 		volume.Text = tostring(sound.Volume)
+        loopButton.Text = sound.Looped and "Loop On" or "Loop Off"
 		localFile.Text = LocalAudio.is(sound.AudioId)
 				and not LocalAudio.resolve(sound.AudioId)
 				and "Reselect Audio"
@@ -160,6 +164,10 @@ function SoundEditor.bind(refs)
 		end
 	end
 
+    loopButton.Activated:Connect(function()
+        edit("Looped", not current().Looped)
+        paint()
+    end)
 	test.Activated:Connect(function()
 		if refs.session.closing then
 			return

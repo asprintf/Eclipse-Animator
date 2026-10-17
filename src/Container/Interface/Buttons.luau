@@ -29,6 +29,46 @@ local function attach()
 	end
 
 	attached = true
+	local function hideWindow(frame)
+		const shrunk = pcall(WindowFX.shrink, frame, function()
+			UI.EclipseGUI.Enabled = false
+		end)
+		if not shrunk then
+			UI.EclipseGUI.Enabled = false
+		end
+	end
+
+	UI.RequestEvent.OnInvoke = function(action)
+		if action == "IsInProject" then
+			return UI.PluginActiveBool.Value and UI.AnimatorFrame.Visible
+		end
+
+		if action == "RequestCloseProject" then
+			if UI.PluginActiveBool.Value and UI.AnimatorFrame.Visible then
+				Alert.showReturnWarning()
+			else
+				hideWindow(UI.PrimaryFrame.Visible and UI.PrimaryFrame or UI.AnimatorFrame)
+			end
+
+			return true
+		end
+
+		return false
+	end
+
+	UI.ExitButton.MouseButton1Click:Connect(function()
+		const finalized, issue = pcall(function()
+			if not State.LoadingProject and not State.Timeline:IsExportLocked() then
+				Project.finalizeCurrentManipulation()
+			end
+		end)
+		if not finalized then
+			warn("[Eclipse] " .. tostring(issue))
+		end
+
+		hideWindow(UI.AnimatorFrame.Visible and UI.AnimatorFrame or UI.PrimaryFrame)
+	end)
+
 	local nameBox = UI.ProjectNameTextBox
 	nameBox.ClearTextOnFocus = false
 	nameBox.Focused:Connect(function()
@@ -45,6 +85,7 @@ local function attach()
 		Project.setProjectName(nextName)
 		if nextName ~= oldName then
 			State.currentProjectSaved = false
+			Export.requestRename(nextName)
 		end
 	end)
 
@@ -293,16 +334,6 @@ local function attach()
 		end)
 	end)
 
-	UI.ExitButton.MouseButton1Click:Connect(function()
-		if not State.LoadingProject and not State.Timeline:IsExportLocked() then
-			Project.finalizeCurrentManipulation()
-		end
-
-		WindowFX.shrink(UI.AnimatorFrame.Visible and UI.AnimatorFrame or UI.PrimaryFrame, function()
-			UI.EclipseGUI.Enabled = false
-		end)
-	end)
-
 	UI.ExportButton.MouseButton1Click:Connect(function()
 		Export.exportCurrentAnimation()
 	end)
@@ -351,11 +382,27 @@ local function attach()
 		end)
 	end
 
+	UI.ClosingEvent.Event:Connect(function()
+		if State.UIHelpers then
+			State.UIHelpers:Destroy()
+		end
+
+		if
+			State.currentRig
+			and not State.currentProjectSaved
+			and State.Timeline
+			and State.Timeline:HasAnyKeyframes()
+		then
+			Export.exportCurrentAnimation({ showResults = false })
+		end
+	end)
+
 	local descriptions = Config.UI.Descriptions or {}
 	local hoverDialog = State.UIHelpers and State.UIHelpers.hoverDialog
 	if hoverDialog then
 		for _, frame in { UI.PrimaryFrame, UI.AnimatorFrame } do
-			local appearance = frame.Bar:FindFirstChild("Appearence")
+			local bar = frame:FindFirstChild("Bar")
+			local appearance = bar and bar:FindFirstChild("Appearence")
 			local icon = appearance and appearance:FindFirstChild("Icon")
 			if icon then
 				hoverDialog:latchToInstance(
@@ -402,39 +449,6 @@ local function attach()
 
 		hoverDialog:latchToInstance(UI.ExportButton, descriptions.Export or "Export Animation")
 		hoverDialog:latchToInstance(UI.ReturnButton, descriptions.Close or "Close Animation")
-	end
-
-	UI.ClosingEvent.Event:Connect(function()
-		State.UIHelpers:Destroy()
-		if
-			State.currentRig
-			and not State.currentProjectSaved
-			and State.Timeline
-			and State.Timeline:HasAnyKeyframes()
-		then
-			Export.exportCurrentAnimation({ showResults = false })
-		end
-	end)
-
-	UI.RequestEvent.OnInvoke = function(action)
-		if action == "IsInProject" then
-			return UI.PluginActiveBool.Value and UI.AnimatorFrame.Visible
-		end
-
-		if action == "RequestCloseProject" then
-			if UI.PluginActiveBool.Value and UI.AnimatorFrame.Visible then
-				Alert.showReturnWarning()
-			else
-				WindowFX.shrink(UI.PrimaryFrame.Visible and UI.PrimaryFrame or UI.AnimatorFrame, function()
-					UI.EclipseGUI.Enabled = false
-				end
-)
-			end
-
-			return true
-		end
-
-		return false
 	end
 end
 

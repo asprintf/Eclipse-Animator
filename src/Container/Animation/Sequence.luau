@@ -8,6 +8,9 @@ Sequence.MAX_FRAMES = 300
 
 function Sequence.asset(value)
 	local text = tostring(value or ""):match("^%s*(.-)%s*$")
+	if text:match("^rbxasset://[^%c]+$") or text:match("^rbxtemp://[^%s%c]+$") then
+		return text
+	end
 	local id = text:match("^rbxassetid://(%d+)$") or text:match("^(%d+)$")
 	if not id or tonumber(id) == 0 then
 		return nil

@@ -234,7 +234,7 @@ function Dock.setDocked(value)
 			end
 
 			widget = created
-			widget.Title = "Eclipse Animator"
+			widget.Title = "Eclipse Animator · Timeline"
 			widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			widget:BindToClose(function()
 				if busy then
@@ -335,6 +335,36 @@ function Dock.setDocked(value)
 	end
 
 	return true
+end
+
+function Dock.recover()
+	if
+		destroyed
+		or busy
+		or not docked
+		or not widget
+		or State.PresentationHidden
+		or not ui.EclipseGUI.Enabled
+	then
+		return false
+	end
+
+	if host.Parent ~= widget then
+		restoreFloating()
+		task.spawn(Dock.setDocked, true)
+		return true
+	end
+
+	if not widget.Enabled then
+		widget.Enabled = true
+		pcall(function()
+			widget:RequestRaise()
+		end)
+		fit()
+		return true
+	end
+
+	return false
 end
 
 function Dock.destroy()

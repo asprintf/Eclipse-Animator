@@ -12,6 +12,7 @@ local refs, gui, renderer, cameraRenderer, cameraSurface
 local connections = {}
 local unsubscribe
 local membership
+local appliedOrder
 local rebuilding = false
 local refreshToken
 local entryCache, entryTracks, entryStarts, entryMembership
@@ -89,6 +90,7 @@ local function sortedEntries()
 			}
 		end
 
+		table.sort(ids)
 		entryMembership = table.concat(ids, "|")
 		table.sort(entryStarts, function(a, b)
 			return a.first < b.first
@@ -192,6 +194,7 @@ function Subtitles.buildRows(rig, baseItem)
 	rig._subtitleItems = items
 
 	membership = entryMembership
+	appliedOrder = entryCache
 end
 
 function Subtitles.edit(track, id, callback, description, transient)
@@ -330,14 +333,37 @@ function Subtitles.step()
 		return
 	end
 
+	local owner = refs
 	local Camera = require("CameraPreview")
+	if refs ~= owner then return end
 	local active = refs.ScreenGui.Parent
 		and refs.ScreenGui.Enabled
 		and (refs.Active() or Camera.isFull())
 	sortedEntries()
 	local signature = entryMembership
+	if active and membership == signature and refs.State.Rig and appliedOrder ~= entryCache then
+		appliedOrder = entryCache
+		local indices = {}
+		for index, entry in sortedEntries() do indices[entry.id] = index end
+		local changed = false
+		for _, item in refs.State.Rig._subtitleItems or {} do
+			local track = Events.get(item.linkedRigInstance)
+			local index = indices[track.DocumentId .. ":" .. item.subtitleId]
+			if index and item.subtitleIndex ~= index then
+				item.subtitleIndex = index
+				item.uiElement.LayoutOrder = -1000 + index
+				changed = true
+			end
+		end
+		if changed then
+			table.sort(refs.State.Rig._subtitleItems, function(a, b) return a.subtitleIndex < b.subtitleIndex end)
+			require("Hierarchy").refreshDynamic(refs.State.Rig)
+		end
+	end
 	if
-		membership ~= signature
+		active
+		and membership ~= signature
+		and not require("EventTrackList").isDragging()
 		and not rebuilding
 		and not refs.State.LoadingProject
 		and refs.RefreshStructure
@@ -354,6 +380,8 @@ function Subtitles.step()
 			local ok, issue = true, nil
 			if
 				refs == owner
+				and owner.Active()
+				and not require("EventTrackList").isDragging()
 				and not owner.State.LoadingProject
 				and owner.State.currentProjectSequence == project
 			then
@@ -450,6 +478,7 @@ function Subtitles.destroy()
 	cameraSurface = nil
 	refs = nil
 	membership = nil
+	appliedOrder = nil
 	entryCache = nil
 	entryTracks = nil
 	entryStarts = nil

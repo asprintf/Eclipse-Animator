@@ -5,6 +5,52 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Import = require("Import")
 local Theme = require("Theme")
+local AnimationList = {}
+
+function AnimationList.deleteSaved(saved)
+    if not saved or not saved.Parent then return false end
+    local State = require("State")
+    if State.currentRig and (State.currentProjectSave == saved or State.currentProjectSequence == saved or State.exportSequences[State.currentRig] == saved) then
+        require("Notification").show("CLOSE THE FILE FIRST", "Close this animation before deleting its saved copy.")
+        return false
+    end
+    local parent = saved.Parent
+    local UI = require("UI")
+    require("Confirm").open(UI.EclipseGUI, UI.RigItemTemplate, "DELETE SAVED FILE?",
+        'Delete "' .. saved.Name .. '"? This removes this saved copy, not the rig.', "Delete", function()
+            if saved.Parent ~= parent then return end
+            if State.currentRig and (State.currentProjectSave == saved or State.currentProjectSequence == saved or State.exportSequences[State.currentRig] == saved) then
+                require("Notification").show("CLOSE THE FILE FIRST", "The file was opened while this prompt was shown. Close it before deleting.")
+                return
+            end
+            for rig, sequence in State.exportSequences do
+                if sequence == saved then State.exportSequences[rig] = nil end
+            end
+            if State.currentProjectSave == saved then State.currentProjectSave = nil end
+            if State.currentProjectSequence == saved then State.currentProjectSequence = nil end
+            saved:Destroy()
+        end)
+    return true
+end
+
+function AnimationList.attachDelete(row, selected, offset)
+    local button = Instance.new("ImageButton")
+    button.Name = "DeleteSaved"
+    button.AnchorPoint = Vector2.new(0.5, 0.5)
+    button.Position = UDim2.new(1, -(offset or 14), 0.5, 0)
+    button.Size = UDim2.fromOffset(22, 22)
+    button.BackgroundTransparency = 1
+    button.ZIndex = row.ZIndex + 8
+    button.Visible = false
+    button.Parent = row
+    require("LibraryIcons").dynamic(button, "trash")
+    row.MouseEnter:Connect(function() button.Visible = true end)
+    row.MouseLeave:Connect(function() button.Visible = false end)
+    button.Activated:Connect(function()
+        AnimationList.deleteSaved(selected())
+    end)
+    return button
+end
 
 local function importButton(template, kind, image)
 	local button = Instance.new("TextButton")
@@ -53,7 +99,7 @@ end
 
 local previewed = setmetatable({}, { __mode = "k" })
 local variantButtons = setmetatable({}, { __mode = "k" })
-local AnimationList = {}
+
 AnimationList.__index = AnimationList
 
 function AnimationList.isProjectComponent(animation)
@@ -314,6 +360,7 @@ function AnimationList:refresh()
 			button.Parent = self.container
 			row = { button = button }
 			self.groupRows[base] = row
+            row.delete = AnimationList.attachDelete(button, function() return row.selected end)
 			button.MouseButton1Click:Connect(function()
 				if self.rig ~= rig then
 					return
@@ -336,7 +383,7 @@ function AnimationList:refresh()
 			toggle.BackgroundTransparency = 1
 			toggle.AutoButtonColor = true
 			toggle.AnchorPoint = Vector2.new(1, 0)
-			toggle.Position = UDim2.fromScale(1, 0)
+			toggle.Position = UDim2.new(1, -26, 0, 0)
 			toggle.Size = UDim2.new(0, 24, 1, 0)
 			toggle.ZIndex = row.button.ZIndex + 5
 			toggle.FontFace = self.template:FindFirstChild("Name").FontFace
@@ -353,8 +400,8 @@ function AnimationList:refresh()
 
 		row.toggle.Visible = #group > 1
 		local label = row.button:FindFirstChild("Name")
-		if label and #group > 1 then
-			label.Size = UDim2.new(1, -30, 1, 0)
+		if label then
+			label.Size = UDim2.new(1, #group > 1 and -56 or -30, 1, 0)
 		end
 
 		self:labelVariant(row)
@@ -572,10 +619,12 @@ function AnimationList:openVariants(row)
 		local label = button:FindFirstChild("Name")
 		if label then
 			label.Text = animation.Name
+            label.Size = UDim2.new(1, -30, label.Size.Y.Scale, label.Size.Y.Offset)
 		end
 
 		AnimationList.setPreview(button, previewed[row.button] == animation, animation)
 		variantButtons[row.button][button] = animation
+        AnimationList.attachDelete(button, function() return animation end)
 		button.MouseButton1Click:Connect(function()
 			self:activateVariant(row, index)
 		end)

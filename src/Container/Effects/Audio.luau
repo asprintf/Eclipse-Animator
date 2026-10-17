@@ -42,6 +42,7 @@ function Audio.toggle(id, changed, options, owner)
 	sound.SoundId = id
 	sound.Volume = options and options.Volume or 0.5
 	sound.PlaybackSpeed = options and options.Speed or 1
+	sound.Looped = options and options.Looped == true or false
 	sound.Archivable = false
 	local session = { sound = sound, id = id, changed = changed, owner = owner }
 	playing = session

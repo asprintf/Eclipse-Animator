@@ -4,6 +4,10 @@ local require = require(script:FindFirstAncestor("Container").Require)
 local HttpService = game:GetService("HttpService")
 
 local Preferences = {}
+local UNAVAILABLE = table.freeze({
+	VFXPausePreview = "Temporarily unavailable. Effects continue in real time instead of freezing when paused.",
+	VFXScrubberPreview = "Temporarily unavailable. Effects emit during playback; scrubbing does not reconstruct them.",
+})
 local SETTING_KEY = "EclipseAnimator_Preferences"
 local TOPBAR_SHAPE_VERSION = 2
 local DEFAULTS = table.freeze({
@@ -11,6 +15,8 @@ local DEFAULTS = table.freeze({
 	DefaultFPS = 60,
 	DefaultRotationMode = "Quaternion",
 	CameraPreviewFPS = 0,
+	CameraPreviewMaskOpacity = 45,
+	GreenScreenColor = "00FF00",
 	ShowBonesInCamera = true,
 	NavigationGizmo = false,
 	NavigationGizmoX = 1,
@@ -18,6 +24,7 @@ local DEFAULTS = table.freeze({
 	DeferredArmatureUpdates = false,
 	SmoothIKTransitions = true,
 	KeyframeJumpStep = 1,
+	JumpKeysOnSelectedRig = false,
 	FrameStep = 1,
 	AltScrollFrameStep = 1,
 	GifPlayback = 1,
@@ -25,11 +32,13 @@ local DEFAULTS = table.freeze({
 	GreasePencilSmoothing = 50,
 	BoneStyle = 1,
 	BoneXRay = true,
+	BoneFrontIndicators = false,
 	FullBoneTransparency = 80,
 	HandleBoneTransparency = 55,
 	CustomBoneTransparency = 20,
 	ArmatureBoneTransparency = 65,
 	BoneSelectionAssist = true,
+	SelectKeysWithRigParts = false,
 	BoneSelectionRadius = 10,
 	HideBoneLines = false,
 	AutomaticOnionSkin = false,
@@ -98,6 +107,7 @@ local DEFAULTS = table.freeze({
 	CamTargetParentButton = false,
 	ImagePreviewerNativeImageScale = true,
 	TransformChannels = false,
+	ColorKeysByInterpolation = false,
 	UsePreviousEasing = false,
 	VFXScrubberPreview = true,
 	VFXPausePreview = true,
@@ -128,7 +138,8 @@ local function normalize(key, value)
 	end
 
 	if
-		key == "OnionSkinColor"
+		key == "GreenScreenColor"
+		or key == "OnionSkinColor"
 		or key == "PoseGhostPreviousColor"
 		or key == "PoseGhostNextColor"
 	then
@@ -245,6 +256,7 @@ local function normalize(key, value)
 		or key == "HandleBoneTransparency"
 		or key == "CustomBoneTransparency"
 		or key == "ArmatureBoneTransparency"
+		or key == "CameraPreviewMaskOpacity"
 	then
 		local n = tonumber(value)
 		if not n or n ~= n or math.abs(n) == math.huge then
@@ -608,7 +620,12 @@ function Preferences.init(refs)
 	end
 end
 
+function Preferences.unavailableReason(key)
+	return UNAVAILABLE[key]
+end
+
 function Preferences.get(key)
+	if UNAVAILABLE[key] then return false end
 	return values[key]
 end
 
@@ -617,10 +634,17 @@ function Preferences.color(key)
 end
 
 function Preferences.defaults()
-	return table.clone(DEFAULTS)
+	local defaults = table.clone(DEFAULTS)
+	for key in UNAVAILABLE do defaults[key] = false end
+	return defaults
 end
 
 function Preferences.setMany(changes)
+	for key, value in changes do
+		if UNAVAILABLE[key] and value ~= false then return false end
+	end
+	changes = table.clone(changes)
+	for key in UNAVAILABLE do changes[key] = nil end
 	local defaultSpace = normalize("DefaultAxisSpace", changes.DefaultAxisSpace)
 	if defaultSpace == 1 or defaultSpace == 2 then
 		changes = table.clone(changes)
@@ -715,11 +739,11 @@ end
 
 function Preferences.set(key, value)
 	if normalize(key, value) == nil then
-		return false, values[key]
+		return false, Preferences.get(key)
 	end
 
 	local ok = Preferences.setMany({ [key] = value })
-	return ok, values[key]
+	return ok, Preferences.get(key)
 end
 
 function Preferences.subscribe(callback)

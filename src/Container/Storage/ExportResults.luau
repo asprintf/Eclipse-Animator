@@ -21,6 +21,8 @@ local publishing = false
 local rowViews = {}
 local Z = 230
 local HALFTONE = "rbxassetid://71635441690027"
+const PUBLISH_FOLDER = "EclipsePublish"
+const publishCopies = setmetatable({}, { __mode = "k" })
 
 local function make(class, parent, name, properties)
 	local object = Instance.new(class)
@@ -119,6 +121,42 @@ function Results.rename(index, value)
 	return ok, name
 end
 
+local function clearPublishCopies()
+	for source, copy in publishCopies do
+		copy:Destroy()
+		publishCopies[source] = nil
+	end
+
+	const folder = require("root").get(PUBLISH_FOLDER)
+	if folder then
+		folder:Destroy()
+	end
+end
+
+local function publishable(result)
+	const source = result.sequence
+	if not source or not source.Parent then
+		return result
+	end
+
+	const previous = publishCopies[source]
+	if previous then
+		previous:Destroy()
+		publishCopies[source] = nil
+	end
+
+	const ok, copy = pcall(require("Animation").publishCopy, source)
+	if not ok then
+		warn("[Eclipse export] Publishing the full export because a clean copy failed: " .. tostring(copy))
+		return result
+	end
+
+	copy.Name = source.Name
+	copy.Parent = require("root").get(PUBLISH_FOLDER, true)
+	publishCopies[source] = copy
+	return { sequence = copy }
+end
+
 function Results.publish(index)
 	local result = latest[index]
 	if publishing or not result then
@@ -145,7 +183,7 @@ function Results.publish(index)
 		state.ignoreSelectionChanged = true
 	end
 
-	local ok, err = Batch.publish(result, refs.Plugin, refs.Selection or Selection)
+	local ok, err = Batch.publish(publishable(result), refs.Plugin, refs.Selection or Selection)
 	if state then
 		state.ignoreSelectionChanged = ignoring
 	end
@@ -181,7 +219,7 @@ function Results.open()
 		end
 	end
 
-	local height = 150 + math.clamp(count, 1, 5) * 72
+	local height = 184 + math.clamp(count, 1, 5) * 72
 	window = make("CanvasGroup", refs.ScreenGui, "ExportResults", {
 		Visible = false,
 		GroupTransparency = 1,
@@ -213,7 +251,7 @@ function Results.open()
 	text(body, "Summary", summary, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 42), 28)
 	local list = make("ScrollingFrame", body, "Animations", {
 		Position = UDim2.fromOffset(12, 58),
-		Size = UDim2.new(1, -24, 1, -118),
+		Size = UDim2.new(1, -24, 1, -152),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.new(),
@@ -302,6 +340,24 @@ function Results.open()
 			save.Activated:Connect(function()
 				Results.publish(index)
 			end)
+
+			const notice = result.sequence:GetAttribute("EclipseExportNotice")
+			if typeof(notice) == "string" and notice ~= "" then
+				row.Size = UDim2.new(1, -8, 0, 100)
+				const line = text(
+					row,
+					"Notice",
+					notice,
+					UDim2.fromOffset(12, 58),
+					UDim2.new(1, -24, 0, 36),
+					11
+				)
+				line.TextWrapped = true
+				line.TextTruncate = Enum.TextTruncate.None
+				line.TextYAlignment = Enum.TextYAlignment.Top
+				line.TextColor3 = Color3.fromRGB(255, 196, 120)
+				line:SetAttribute("ThemeTxt", nil)
+			end
 		else
 			text(
 				row,
@@ -324,6 +380,19 @@ function Results.open()
 	)
 	footer.TextWrapped = true
 	footer.TextTruncate = Enum.TextTruncate.None
+	const groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
+	const ownership = text(
+		body,
+		"Ownership",
+		if groupOwned
+			then "This experience is owned by a group. In Save to Roblox, set Creator to that group or the animation won't play here."
+			else "Animations only play in experiences owned by their creator. For a group game, set Creator to the group in Save to Roblox.",
+		UDim2.new(0, 12, 1, -88),
+		UDim2.new(1, -24, 0, 34),
+		12
+	)
+	ownership.TextWrapped = true
+	ownership.TextTruncate = Enum.TextTruncate.None
 	Chrome.bindDrag(window, drag, { clamp = true, margin = 8 })
 
 	Theme.applyInstance(window)
@@ -351,6 +420,7 @@ end
 function Results.destroy()
 	Results.close(true)
 	latest = {}
+	pcall(clearPublishCopies)
 	for old in retiring do
 		WindowFX.clear(old)
 		old:Destroy()

@@ -337,7 +337,7 @@ function Drawing.new(parent)
 				if not beam then
 					beam = Instance.new("Beam")
 					beam.FaceCamera = false
-					beam.LightEmission = 1
+					beam.LightEmission = 0
 					beam.LightInfluence = 0
 					beam.Attachment0 = entry.attachments[i - 1]
 					beam.Attachment1 = attachment

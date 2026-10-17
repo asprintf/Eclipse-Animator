@@ -5,7 +5,6 @@ return function(require)
 	local Run = game:GetService("RunService")
 	local Players = game:GetService("Players")
 	local ContentProvider = game:GetService("ContentProvider")
-	local Clock = require("../Subsystems/EventClock")
 	local Subtitles = require("../Subsystems/SubtitleRenderer")
  local Drawings = require("../Shared/EclipseDrawing")
 	local Effects = require("../Helpers/EffectObjects")
@@ -220,12 +219,6 @@ return function(require)
 						object.TextureID = texture
 						self.meshes[object] = value
 					end
-				elseif
-					self.clock
-					and typeof(object) == "Instance"
-					and object:IsA("ParticleEmitter")
-				then
-					self.clock:write(object, track.Property, value)
 				else
 					object[track.Property] = value
 				end
@@ -261,50 +254,33 @@ return function(require)
 		self.subtitles:step(self.data.Subtitles, frame, self.data.FPS)
  if self.drawings then self.drawings:step(self.data.GreaseDrawings or Drawings.empty(), frame, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.identity, true) end
 	end
-	function Player:_due(seeking)
-		local clock = self.clock
-		if not clock then
-			return false
-		end
-		while self.due[self.nextEvent] and self.due[self.nextEvent].time <= self.clock.now + 1e-8 do
+	function Player:_due(target, seeking)
+		local generation = self.generation
+		while self.due[self.nextEvent] and self.due[self.nextEvent].time <= target + 1e-8 do
 			local entry = self.due[self.nextEvent]
 			self.nextEvent += 1
 			local event = entry.event
 			local rig = self.objects[event.Rig]
 			local context = self.contexts[event.Id] or {}
 			self.contexts[event.Id] = context
-			if entry.phase == "Begin" then
-				if #(event.Data.Emits or {}) > 0 then
-					assert(rig, "An emit target is missing")
-					self.clock:emitNative(rig, event.Data, event.Speed)
-				end
-				if not seeking then
-					for _, marker in event.Markers do
-						self.marker:Fire(marker.Name, marker.Parameter, event.Frame)
-					end
+			if entry.phase == "Begin" and not seeking then
+				for _, marker in event.Markers do
+					self.marker:Fire(marker.Name, marker.Parameter, event.Frame)
 				end
 			end
-			if self.clock ~= clock then
+			if self.generation ~= generation then
 				return false
 			end
 			local factory = event[entry.phase]
-			if factory then
-				self.clock:execute(factory, {
-					rig = rig,
-					event = table.clone(event.Data),
-					parameter = event.Data.Parameter,
-					context = context,
-				}, event.Id, event.Speed)
+			if factory and not seeking then
+				local create = self.factories and self.factories[factory]
+				assert(create, "Missing exported event " .. tostring(factory))
+				task.spawn(create(), rig, table.clone(event.Data), event.Data.Parameter, context)
+			end
+			if self.generation ~= generation then
+				return false
 			end
 		end
-		if self.clock ~= clock then
-			return false
-		end
-		clock:drain()
-		if self.clock ~= clock then
-			return false
-		end
-		assert(not clock.failure, clock.failure)
 		return true
 	end
 	function Player:_audio(playing)
@@ -312,7 +288,8 @@ return function(require)
 			local elapsed = self.Time - entry.start
 			local sound = entry.sound
 			local offset = elapsed * entry.speed
-			local present = elapsed >= 0 and offset < sound.TimeLength
+			local present = elapsed >= 0 and sound.TimeLength > 0 and (sound.Looped or offset < sound.TimeLength)
+            if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
 			if not present then
 				sound:Stop()
 			else
@@ -329,7 +306,7 @@ return function(require)
 				end
 			end
 		end
-		for sound, entry in self.clock and self.clock.soundStates or {} do
+		for sound, entry in self.soundStates or {} do
 			if sound.Parent and entry.playing then
 				local offset = entry.offset
 					+ math.max(0, self.Time - entry.origin) * entry.speed * entry.rate
@@ -353,37 +330,12 @@ return function(require)
 		end
 	end
 	function Player:_advance(target, seeking)
-		local clock = self.clock
-		local steps = 0
-		if not self:_due(seeking) then
+		if not self:_due(target, seeking) then
 			return false
-		end
-		while clock.now < target - 1e-8 do
-			local frameTime = (math.floor(clock.now / clock.step + 1e-8) + 1) * clock.step
-			local nextTime = math.min(target, frameTime)
-			local due = self.due[self.nextEvent]
-			if due and due.time > clock.now + 1e-8 then
-				nextTime = math.min(nextTime, due.time)
-			end
-			local job = clock.jobs[1]
-			if job and job.due > clock.now + 1e-8 then
-				nextTime = math.min(nextTime, job.due)
-			end
-			self:_pose(nextTime * self.data.FPS)
-			clock:stepTo(nextTime, math.abs(nextTime - frameTime) < 1e-8)
-			if not self:_due(seeking) then
-				return false
-			end
-			steps += 1
-			assert(steps < 120000, "Cutscene seek exceeds the simulation budget")
 		end
 		self.Time = target
 		if self.Frame ~= target * self.data.FPS then
 			self:_pose(target * self.data.FPS)
-		end
-		clock:renderFrame()
-		if self.clock ~= clock then
-			return false
 		end
 		self:_visuals(target * self.data.FPS)
 		self:_audio(self.Status == "Playing" and not seeking)
@@ -568,23 +520,10 @@ return function(require)
 			end
 			table.insert(self.effects, entry)
 		end
-		local factories = table.clone(self.factories or {})
-		self.clock = Clock.new({
-			nativeOnly = true,
-			factories = factories,
-			lookups = self.lookups,
-			parents = self.parents,
-			redirect = function(object)
-				return self.redirect[object] or object
-			end,
-		})
-		self.clock.internal[self.scene] = true
-		self.clock.particles:setNative(true)
+		self.soundStates = {}
 		for _, object in self.scene:GetDescendants() do
-			if object:IsA("ParticleEmitter") then
-				self.clock.particles:track(object)
-			elseif object:IsA("Sound") and object.Playing then
-				self.clock.soundStates[object] = {
+			if object:IsA("Sound") and object.Playing then
+				self.soundStates[object] = {
 					offset = object.TimePosition,
 					origin = 0,
 					speed = object.PlaybackSpeed,
@@ -617,6 +556,7 @@ return function(require)
 				sound.SoundId = row.AudioId
 				sound.Volume = row.Volume
 				sound.PlaybackSpeed = row.Speed
+                sound.Looped = row.Looped == true
 				sound.Parent = self.audioRoot
 				table.insert(
 					self.sounds,
@@ -658,7 +598,6 @@ return function(require)
 			end
 		end
 		dispose("connection", "Disconnect")
-		dispose("clock", "destroy")
 		for _, entry in self.effects or {} do
 			safely(function()
 				for _, object in entry.object:GetDescendants() do
@@ -745,7 +684,6 @@ return function(require)
 		if self.Status == "Paused" then
 			self.Status = "Playing"
 			if self.loopWait == nil then
-				self.clock.particles:setNative(true)
 				self:_audio(true)
 			end
 			return self
@@ -874,7 +812,6 @@ return function(require)
 					if target >= finish then
 						if looping then
 							self.loopWait = 0
-							self.clock.particles:setNative(false, true)
 							self:_audio(false)
 						else
 							self:Stop("Completed")
@@ -899,7 +836,6 @@ return function(require)
 			return self
 		end
 		self.Status = "Paused"
-		self.clock.particles:setNative(false, true)
 		self:_audio(false)
 		return self
 	end
@@ -936,12 +872,10 @@ return function(require)
 				self.connection = connection
 				assert(ready, issue)
 			end
-			self.clock.particles:setNative(false)
 			if not self:_advance(target, true) then
 				return
 			end
 			self.Status = status
-			self.clock.particles:setNative(status == "Playing", status ~= "Playing")
 			self:_audio(status == "Playing")
 		end, debug.traceback)
 		if not ok and self.generation == generation then

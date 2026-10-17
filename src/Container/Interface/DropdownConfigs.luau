@@ -245,6 +245,7 @@ Dropdowns.MenuFile = {
 		{ id = "Recovery", text = "Recovery...", icon = "rbxassetid://93773231389948" },
 		"divider",
 		{ id = "ImportToRig", text = "Import to Rig", icon = "rbxassetid://71933542963635" },
+		{ id = "R15ToR6", text = "R15 to R6", icon = "rbxassetid://71933542963635" },
 		{ id = "ExportResults", text = "Export Results", icon = "rbxassetid://136636358423324" },
 		{ id = "ModuleExporter", text = "Module Exporter", icon = "rbxassetid://136636358423324" },
 		"divider",
@@ -575,16 +576,17 @@ Dropdowns.MenuView = {
 			iconSize = { 0.16, 1 },
 		},
 		{
-			id = "EclipseVideo",
-			text = "Eclipse Video",
-			icon = "rbxassetid://77526238875485",
-			iconSize = { 0.12, 0.75 },
-		},
-		{
 			id = "GridSettings",
 			text = "Grid Settings",
 			icon = "rbxassetid://76704076101809",
 			iconColor = Color3.new(1, 1, 1),
+		},
+		{ id = "GreenScreen", text = "Green Screen", checkable = true, leftCheck = true, icon = "rbxassetid://116082217161585", iconSize = { 0.12, 0.75 }, iconColor = Color3.new(1, 1, 1) },
+		{
+			id = "EclipseVideo",
+			text = "Eclipse Video",
+			icon = "rbxassetid://77526238875485",
+			iconSize = { 0.12, 0.75 },
 		},
 		{
 			id = "ImagePreviewer",
@@ -598,6 +600,13 @@ Dropdowns.MenuView = {
 			icon = "rbxassetid://98169208749035",
 			iconSize = { 0.16, 1 },
 			compactIconSize = 24,
+		},
+		{
+			id = "PoseSliders",
+			text = "Pose Sliders",
+			icon = "rbxassetid://73239604571560",
+
+			iconSize = { 0.16, 1 },
 		},
 		{
 			id = "DynamicParenter",

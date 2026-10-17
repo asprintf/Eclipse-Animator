@@ -407,7 +407,8 @@ local function easing(key, options, id)
 			key.GraphCurves[id] = point(p.Value, p.RotationOrder)
 		end
 	else
-		key.HandleType = "Vector"
+		key.NativePose = nil
+        key.HandleType = "Vector"
 		key.EasingStyle = options.style
 		key.EasingDirection = options.direction
 		for _, field in { "BezierPoints", "Overshoot", "Amplitude", "Period" } do
@@ -557,6 +558,7 @@ function Frames.fill(selection, options, timeline)
 			key.BlenderCurve = nil
 			key.BlenderSource = nil
 			key.ChannelPoseC0 = nil
+            key.IsEclipseSynthetic = nil
 			local c0 = timeline:EvaluateMotorC0(motor, time, source)
 			if
 				options.wiggle
@@ -713,55 +715,45 @@ function Frames.fill(selection, options, timeline)
 				continue
 			end
 
-			for frame = range.first + options.interval, range.last - 1e-7, options.interval do
-				if id == "pose" then
-					if not output[frame] then
-						output[frame] = sample(frame)
-						inserted += 1
-					end
-				else
-					local existing = output[frame]
-					local present = existing
-						and (
-							existing.GraphCurves and existing.GraphCurves[id]
-							or existing.Channels and existing.Channels[id]
-						)
-					if not present then
-						local sampled = sample(frame)
-						if not existing then
-							existing = TimeScale.copyKey(sampled)
-							existing.Channels = {}
-							existing.GraphCurves = {}
-							existing.GraphOnly = true
-							output[frame] = existing
-						end
-
-						local value = compiled.channels[id]
-							and Curves.value(compiled.channels[id], frame / selection.fps)
-						if value == nil then
-							value = components(sampled.C0, sampled.WholePoseScale, source)[id]
-						end
-
-						if options.wiggle then
-							value = sampled.GraphCurves
-									and sampled.GraphCurves[id]
-									and sampled.GraphCurves[id].Value
-								or components(sampled.C0, sampled.WholePoseScale, source)[id]
-						end
-
-						existing.Channels = existing.Channels or {}
-						existing.Channels[id] = { Value = value }
-						existing.GraphCurves = existing.GraphCurves or {}
-						existing.GraphCurves[id] = {
-							Value = value,
-							RotationOrder = id:sub(1, 4) == "rot_" and compiled.rotationOrder
-								or nil,
-						}
-						easing(existing, options, id)
-						inserted += 1
-					end
-				end
-			end
+            for frame, key in output do
+                if frame > range.first and frame < range.last then
+                    if id == "pose" then
+                        output[frame] = nil
+                    else
+                        if key.Channels then key.Channels[id] = nil end
+                        if key.GraphCurves then key.GraphCurves[id] = nil end
+                        if key.GraphOnly and not next(key.Channels or {}) and not next(key.GraphCurves or {}) then
+                            output[frame] = nil
+                        end
+                    end
+                end
+            end
+            for frame = range.first + options.interval, range.last - 1e-7, options.interval do
+                local sampled = sample(frame)
+                if id == "pose" then
+                    output[frame] = sampled
+                else
+                    local existing = output[frame]
+                    if not existing then
+                        existing = TimeScale.copyKey(sampled)
+                        existing.Channels, existing.GraphCurves = {}, {}
+                        existing.GraphOnly = true
+                        output[frame] = existing
+                    end
+                    local value = compiled.channels[id] and Curves.value(compiled.channels[id], frame / selection.fps)
+                        or components(sampled.C0, sampled.WholePoseScale, source)[id]
+                    if options.wiggle then
+                        value = sampled.GraphCurves and sampled.GraphCurves[id] and sampled.GraphCurves[id].Value
+                            or components(sampled.C0, sampled.WholePoseScale, source)[id]
+                    end
+                    existing.Channels = existing.Channels or {}
+                    existing.Channels[id] = { Value = value }
+                    existing.GraphCurves = existing.GraphCurves or {}
+                    existing.GraphCurves[id] = { Value = value, RotationOrder = id:sub(1, 4) == "rot_" and compiled.rotationOrder or nil }
+                    easing(existing, options, id)
+                end
+            end
+            inserted += 1
 
 			for frame, key in output do
 				if frame >= range.first and frame < range.last then
@@ -771,7 +763,7 @@ function Frames.fill(selection, options, timeline)
 		end
 	end
 
-	assert(inserted > 0, "No empty frames in the selected ranges at this interval.")
+	assert(inserted > 0, "Select at least two different frames on the same track.")
 	return after
 end
 
@@ -910,7 +902,7 @@ function Frames.open(mode)
 
 		function()
 			if session then
-				require("KeyframeMenu").closeCurvePicker(session.gui)
+				require("KeyframeMenu").closeCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui))
 			end
 
 			window = nil
@@ -1032,11 +1024,11 @@ function Frames.open(mode)
 		local menu = require("KeyframeMenu")
 
 		local function openPicker()
-			if session.closed or menu.isCurvePickerOpen(session.gui) then
+			if session.closed or menu.isCurvePickerOpen((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)) then
 				return
 			end
 
-			local opened = menu.openCurvePicker(session.gui, curve, function(value)
+			local opened = menu.openCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui), curve, function(value)
 				if session.closed then
 					return
 				end
@@ -1057,7 +1049,7 @@ function Frames.open(mode)
 			UDim2.fromOffset(166, 26),
 
 			function()
-				if not menu.closeCurvePicker(session.gui) then
+				if not menu.closeCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)) then
 					openPicker()
 				end
 			end
@@ -1129,7 +1121,7 @@ function Frames.open(mode)
 			local after = Frames.fill(selection, {
 				interval = tonumber(interval.Text),
 				style = curve.EasingStyle,
-				direction = directions[directionIndex],
+				direction = curve.EasingDirection or directions[directionIndex],
 				curve = curve,
 				wiggle = wiggle,
 				angle = angle(),

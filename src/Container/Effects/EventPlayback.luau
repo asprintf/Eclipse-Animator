@@ -2,8 +2,6 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 local Events = require("Events")
-local Preview = require("EventPreview")
-local Realtime = require("Realtime")
 local Preferences = require("Preferences")
 local Organization = require("Organization")
 local Sounds = require("Sounds")
@@ -98,12 +96,9 @@ function Playback.scrub(timeline, time)
 end
 
 local lifecycleConnections = {}
-local lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose
-local activePreview
-local seeking = false
 local unsubscribe, unsubscribeOrganization, unsubscribeEvents
 local enabledTracks = {}
-local vfxSignature, soundSignature
+local soundSignature
 
 local function contentSignature(sounds)
 	local parts = {}
@@ -192,8 +187,6 @@ function Playback.disable()
 	cancelScrub()
 	preparationVersion += 1
 	Sounds.clear()
-	Realtime.clear()
-	Preview.invalidate()
 end
 
 function Playback.suspend()
@@ -205,42 +198,12 @@ function Playback.preview(timeline, time, isPlaying, continuous, posedRig, posed
 		return
 	end
 
-	if vfxSignature == nil then
-		vfxSignature = contentSignature(false)
-	end
-
 	if soundSignature == nil then
 		soundSignature = contentSignature(true)
 	end
 
 	rememberEnabledTracks()
-	if isPlaying or continuous == true then
-		seeking = false
-	elseif lastTimeline ~= timeline or lastTime == nil or time ~= lastTime then
-		seeking = true
-	end
-
-	local enabled = Preferences.get(seeking and "VFXScrubberPreview" or "VFXPausePreview")
-	local preview = if enabled then Preview elseif seeking then nil else Realtime
-	if activePreview and activePreview ~= preview then
-		activePreview.clear()
-	end
-
-	activePreview = preview
-	lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose =
-		timeline, time, isPlaying, continuous, posedRig, posedTime
-	if not preview then
-		return true
-	end
-
-	local ok, err =
-		pcall(preview.update, timeline, time, isPlaying, continuous, posedRig, posedTime)
-	if not ok then
-		preview.clear()
-		warn("Eclipse event preview: " .. tostring(err))
-	end
-
-	return ok
+	return true
 end
 
 function Playback.prepare(timeline, time, posedRig, posedTime, isCurrent)
@@ -257,50 +220,10 @@ function Playback.prepare(timeline, time, posedRig, posedTime, isCurrent)
 		return false
 	end
 
-	if not Preferences.get("VFXPausePreview") then
-		if closed or not isCurrent() then
-			return false
-		end
-
-		if activePreview and activePreview ~= Realtime then
-			activePreview.clear()
-		end
-
-		activePreview = Realtime
-		seeking = false
-		lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose =
-			timeline, time, true, true, posedRig, posedTime
-		local ok, ready = pcall(Realtime.prepare, timeline, time)
-		if not ok then
-			Realtime.clear()
-			warn("Eclipse event playback: " .. tostring(ready))
-			return false
-		end
-
-		return ready and not closed and version == preparationVersion and isCurrent()
-	end
-
-	while not closed and version == preparationVersion and isCurrent() do
-		if not Playback.preview(timeline, time, true, true, posedRig, posedTime) then
-			return false
-		end
-
-		local status = Preview.status()
-		if not status or status.ready then
-			return not closed and version == preparationVersion and isCurrent()
-		end
-
-		task.wait()
-	end
-
-	return false
+	return not closed and version == preparationVersion and isCurrent()
 end
 
 local function process(timeline, first, last, inclusive)
-	if not Preferences.get("VFXPausePreview") then
-		Realtime.queue(timeline, first, last, inclusive)
-	end
-
 	local fps = timeline:GetState().FPS
 	local due = {}
 	for _, track in Events.all() do
@@ -318,6 +241,11 @@ local function process(timeline, first, last, inclusive)
 	end)
 	Playback.didFire = #due > 0 or Playback.didFire
 	for _, entry in due do
+		const event = entry.event
+		if type(event.CodeBegin) == "string" and event.CodeBegin:match("%S") or type(event.CodeEnd) == "string" and event.CodeEnd:match("%S") then
+			require("Notification").showOnce("LUA PREVIEW UNAVAILABLE", "Custom Lua event previews are temporarily unavailable. Your code is still saved and included in module exports.", 7, "EclipseLuaPreviewUnavailable")
+		end
+
 		Sounds.play(entry.rig, entry.event, math.max(0, last - entry.time), timeline)
 		for _, marker in Events.markers(entry.event) do
 			if marker.Name ~= "" then
@@ -348,10 +276,6 @@ function Playback.advance(timeline, startTime, dt, finish, looping, first)
 	end
 
 	local from = startTime
-	if stop >= finish and Preferences.get("VFXPausePreview") then
-		Preview.invalidate()
-	end
-
 	while stop >= finish do
 		process(timeline, from, finish, inclusive)
 		Sounds.stop()
@@ -369,12 +293,6 @@ function Playback.clear()
 	playing = false
 	preparationVersion += 1
 	Sounds.clear()
-	Realtime.clear()
-	Preview.clear()
-	activePreview = nil
-	seeking = false
-	lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose =
-		nil, nil, nil, nil, nil, nil
 end
 
 unsubscribeEvents = Events.subscribe(function()
@@ -382,28 +300,18 @@ unsubscribeEvents = Events.subscribe(function()
 		return
 	end
 
-	local vfx, sounds = contentSignature(false), contentSignature(true)
-	if vfxSignature ~= nil and vfx ~= vfxSignature then
-		Realtime.clear()
-		Preview.invalidate()
-	end
-
+	local sounds = contentSignature(true)
 	if soundSignature ~= nil and sounds ~= soundSignature then
 		preparationVersion += 1
 		Sounds.clear()
 	end
 
-	vfxSignature, soundSignature = vfx, sounds
+	soundSignature = sounds
 end)
 unsubscribe = Preferences.subscribe(function(key)
 	if
 		closed
-		or (
-			key ~= "VFXScrubberPreview"
-			and key ~= "VFXPausePreview"
-			and key ~= "VFXFollowsFPS"
-			and key ~= "DefaultFPS"
-		)
+		or (key ~= "VFXFollowsFPS" and key ~= "DefaultFPS")
 	then
 		return
 	end
@@ -411,11 +319,6 @@ unsubscribe = Preferences.subscribe(function(key)
 	playing = false
 	preparationVersion += 1
 	Sounds.clear()
-	Realtime.clear()
-	Preview.clear()
-	if lastTimeline then
-		Playback.preview(lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose)
-	end
 end)
 unsubscribeOrganization = Organization.subscribe(function()
 	local nextEnabled, changed = {}, false
@@ -442,11 +345,6 @@ unsubscribeOrganization = Organization.subscribe(function()
 	if changed and not closed then
 		preparationVersion += 1
 		Sounds.clear()
-		Realtime.clear()
-		Preview.invalidate()
-		if lastTimeline then
-			Playback.preview(lastTimeline, lastTime, lastPlaying, lastContinuous, lastRig, lastPose)
-		end
 	end
 end)
 return Playback

@@ -139,6 +139,7 @@ function Selection.apply(items, mode)
 	rig._selectedItems, rig._lastClickedItem = selected, primary
 	rig._explicitSelectedKeys, rig._selectedChannels = explicit, {}
 	rig:_SyncAxisToPrimary()
+	rig:SelectKeysForSelectedParts()
 	rig:RefreshHierarchySelectionVisuals()
 end
 
@@ -171,7 +172,7 @@ function Selection.validate()
 		or workspace.CurrentCamera ~= gesture.camera
 		or not raw
 		or State.Timeline:IsExportLocked()
-		or raw.Playing
+		or (raw.Playing and not raw.Recording)
 		or State.LoadingProject
 		or State.WorkspaceSelection
 		or not UI.isAnimatorActive()

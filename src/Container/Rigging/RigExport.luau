@@ -199,13 +199,13 @@ function Export.build(refs, selected, options)
 				then
 					copy:Destroy()
 				elseif original:IsA("Bone") then
-					copy.Transform = CFrame.identity
+					if R6Controls.isControl(original) then
+						copy:Destroy()
+					else
+						copy.Transform = CFrame.identity
+					end
 				elseif original:IsA("BasePart") then
-					if
-						R6Controls.isControl(original)
-						or row.kind == "camera"
-						or original.Transparency >= 1
-					then
+					if row.kind == "camera" or original.Transparency >= 1 then
 						copy:Destroy()
 						continue
 					end

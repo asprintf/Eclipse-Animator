@@ -60,6 +60,8 @@ return function(Timeline)
 				Enum.KeyCode.RightShift,
 				Enum.KeyCode.LeftMeta,
 				Enum.KeyCode.RightMeta,
+				Enum.KeyCode.LeftSuper,
+				Enum.KeyCode.RightSuper,
 			}
 		do
 			if UserInputService:IsKeyDown(key) then
@@ -111,6 +113,8 @@ return function(Timeline)
 				Enum.KeyCode.RightShift,
 				Enum.KeyCode.LeftMeta,
 				Enum.KeyCode.RightMeta,
+				Enum.KeyCode.LeftSuper,
+				Enum.KeyCode.RightSuper,
 			}
 		do
 			if UserInputService:IsKeyDown(key) then
@@ -1041,6 +1045,12 @@ return function(Timeline)
 					SelectionState.selectionDragging
 					and input.UserInputType == Enum.UserInputType.MouseMovement
 				then
+					if not UserInputService.inWidget() and not UserInputService.isPointerHeld() then
+						SelectionState.selectionDragging = false
+						self:HideSelectionBox()
+						return
+					end
+
 					self:UpdateSelectionBox(input.Position)
 					self:SelectKeyframesInSelectionBox(input.Position)
 					return
@@ -1207,6 +1217,16 @@ return function(Timeline)
 						return
 					end
 
+					const keyArea = self.refs.KeysRoot or self.refs.TimelineContainer
+					if
+						not isPointInsideGui(self.refs.TimelineContainer, mousePos)
+						or not isPointInsideGui(keyArea, mousePos)
+						or not UserInputService.isTimelinePress(input, keyArea)
+						or self:IsSelectionModifierDown()
+					then
+						return
+					end
+
 					self._selectionHitTargets = nil
 					for _, target in self:GetSelectionHitTargets() do
 						if
@@ -1225,7 +1245,6 @@ return function(Timeline)
 					end
 
 					local deleteButton = self:GetDeleteButton()
-					local pluginGui = self.refs and self.refs.PluginGui or nil
 
 					if selected and self:IsMouseDirectlyOverKeyframeButton(selected, mousePos) then
 						return
@@ -1239,21 +1258,7 @@ return function(Timeline)
 						return
 					end
 
-					if pluginGui and pluginGui:IsA("GuiObject") then
-						local hoveredGui = getGuiAtPosition(pluginGui, mousePos)
-
-						if not hoveredGui then
-							self:ClearSelectedKeyframe()
-							return
-						end
-
-						if not isDescendantOfGui(hoveredGui, pluginGui) then
-							self:ClearSelectedKeyframe()
-							return
-						end
-					else
-						self:ClearSelectedKeyframe()
-					end
+					self:ClearSelectedKeyframe()
 				end)
 			end
 		end

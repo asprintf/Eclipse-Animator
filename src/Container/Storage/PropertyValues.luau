@@ -511,7 +511,9 @@ function Values.build(frame, selection)
 						editing = table.clone(selection())
 					end)
 					require("NumericInput").connect(field, {
-						step = kind == "Color3" and 1 or 0.1,
+						step = def.facial and 0.05 or kind == "Color3" and 1 or 0.1,
+						min = def.facial and 0 or nil,
+						max = def.facial and 1 or nil,
 						enabled = function()
 							return kind ~= "string"
 						end,

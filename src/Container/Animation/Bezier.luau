@@ -1,4 +1,5 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)

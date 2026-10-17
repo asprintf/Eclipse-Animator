@@ -16,6 +16,7 @@ local attached = false
 local attachedSource, mainGui, helpersGui
 local attachedPlugin
 local ownedToolbar
+const ownedButtons = {}
 local ownedConnections = {}
 local function connect(signal, callback)
 	local connection = signal:Connect(callback)
@@ -33,10 +34,14 @@ function PluginShell.destroy()
 	if plugin then
 		pcall(function() plugin:Deactivate() end)
 	end
+	for _, button in ownedButtons do
+		pcall(button.Destroy, button)
+	end
+	table.clear(ownedButtons)
 	local toolbar = ownedToolbar
 	ownedToolbar = nil
 	if toolbar then
-		toolbar:Destroy()
+		pcall(toolbar.Destroy, toolbar)
 	end
 end
 
@@ -56,6 +61,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 	attached = true
 	attachedPlugin = plugin
 	WindowFX.recoverClosingTools(CoreGui)
+	pcall(WindowFX.recoverOrphanedTools, CoreGui)
 
 	local EclipseUI = eclipseScript:WaitForChild("Eclipse")
 	local MiscUI = eclipseScript:WaitForChild("Miscellaneous")
@@ -63,6 +69,9 @@ local function attach(plugin: any, eclipseScript: Instance)
 	local PlayersFolder = eclipseScript:WaitForChild("Players")
 
 	local RequestEvent = PlayersFolder:WaitForChild("RequestEvent")
+	RequestEvent.OnInvoke = function()
+		return false
+	end
 	local PluginActiveBool = ValuesFolder:WaitForChild("PluginActive")
 	local ClosingEvent = ValuesFolder:FindFirstChild("Closing")
 
@@ -71,7 +80,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental" or "Animator"
-	local build = "v1.0957-10-15-2026"
+	local build = "v1.0961-10-17-2026"
 	attachedSource, mainGui, helpersGui = eclipseScript, EclipseUI, MiscUI
 	for _, gui in { EclipseUI, MiscUI } do
 		gui:SetAttribute("EclipseInstance", token)
@@ -81,7 +90,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 		gui.Enabled = false
 	end
 
-	EclipseUI.Name = "Eclipse Animator [" .. edition .. "] " .. token
+	EclipseUI.Name = "Eclipse Editor [" .. edition .. "] " .. token
 	MiscUI.Name = "Eclipse Helpers [" .. edition .. "] " .. token
 	EclipseUI.Parent = CoreGui
 	MiscUI.Parent = CoreGui
@@ -102,6 +111,8 @@ local function attach(plugin: any, eclipseScript: Instance)
 		"rbxassetid://93890335549588"
 	)
 
+	table.insert(ownedButtons, button)
+	table.insert(ownedButtons, miscButton)
 	button.ClickableWhenViewportHidden = true
 	miscButton.ClickableWhenViewportHidden = true
 
@@ -196,7 +207,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 		end
 
 		if MiscUI.Enabled then
-			WindowFX.shrink(MiscUI:FindFirstChild("HelperFrame"), function()
+			WindowFX.shrink(MiscUI:FindFirstChild("HelperFrame", true), function()
 				MiscUI.Enabled = false
 			end)
 		else
@@ -229,6 +240,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 			ClosingEvent:Fire()
 		end
 
+		pcall(WindowFX.releaseTools, CoreGui, token)
 		EclipseUI:Destroy()
 		MiscUI:Destroy()
 	end)
@@ -305,7 +317,17 @@ local function attach(plugin: any, eclipseScript: Instance)
 	end)
 	connect(plugin.Deactivation, function()
 		if activeLock and PluginActiveBool.Value then
-			State.setWorkspaceSelection(true)
+			task.defer(function()
+				if not (activeLock and PluginActiveBool.Value) or State.WorkspaceSelection then
+					return
+				end
+
+				if require("History").revertingNative() then
+					updatePluginState()
+				else
+					State.setWorkspaceSelection(true)
+				end
+			end)
 		end
 	end)
 

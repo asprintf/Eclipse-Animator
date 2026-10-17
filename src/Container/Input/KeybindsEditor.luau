@@ -172,11 +172,20 @@ function Editor.open()
 	require("Surface").backdrop(window, true)
 	local s = { window = window, connections = {}, controls = {}, rows = {} }
 	active = s
-	local header, _, drag = Chrome.header(window, "KEYBINDS", 111, 140)
+	local header, _, drag = Chrome.header(window, "KEYBINDS", 111, 288)
 	Chrome.close(header, Editor.close, 114)
-	Chrome.bindDrag(window, drag, { clamp = true, threshold = 3 })
-	local reset =
-		button(header, "ResetAll", "RESET ALL", UDim2.new(1, -132, 0, 4), UDim2.fromOffset(92, 20))
+	Chrome.bindDrag(window, drag, { clamp = true, threshold = 3, disabled = function() return window:GetAttribute("EclipseDocked") == true end })
+    require("Tool").attachPopup(window, header, refs, "KeybindsEditor", "KEYBINDS", Vector2.new(520, 300), Editor.close, 274)
+	local reset = require("Tool").headerButton(header, "ResetAll", "RESET ALL", 92, 36)
+	local legacy = require("Tool").headerButton(header, "Legacy", "LEGACY", 70, 134)
+    legacy.Activated:Connect(function()
+        Input.setKeyCapture(nil)
+        require("Confirm").open(parent, refs.Template or require("UI").RigItemTemplate,
+            "LEGACY KEYBINDS", "Apply the legacy keybind preset? Conflicting shortcuts will be replaced.", "Apply", function()
+                local ok, issue = Shortcuts.applyLegacy()
+                Notification.show(ok and "KEYBINDS UPDATED" or "KEYBINDS NEED ATTENTION", ok and "Legacy keybinds applied." or tostring(issue))
+            end)
+    end)
 	local search =
 		text("TextBox", window, "Search", "", UDim2.fromOffset(12, 38), UDim2.new(1, -24, 0, 28))
 	search.PlaceholderText = "Search keybinds"
@@ -204,7 +213,7 @@ function Editor.open()
 	})
 	scroll:SetAttribute("ThemeScr", "Scr")
 	local status =
-		text("TextLabel", window, "Status", "", UDim2.new(0, 12, 1, -32), UDim2.new(1, -124, 0, 24))
+		text("TextLabel", window, "Status", "", UDim2.new(0, 12, 1, -37), UDim2.new(1, -124, 0, 34))
 	status.TextWrapped = true
 	status.TextXAlignment = Enum.TextXAlignment.Left
 	local resolve =
@@ -298,7 +307,23 @@ function Editor.open()
 			s.captureBox:ReleaseFocus()
 		end
 
-		if not ok then
+		if not ok and conflicts and conflicts[1] then
+			const key = Shortcuts.describe(value)
+			const owner = Shortcuts.label(conflicts[1])
+			message = key .. " is already used by the Eclipse shortcut \"" .. owner .. "\". Press REPLACE to move it here."
+			Notification.show(
+				"KEYBIND IN USE",
+				key
+					.. " is assigned to the Eclipse shortcut \""
+					.. owner
+					.. "\" (Keybinds window, not Studio). Press REPLACE to use it for \""
+					.. Shortcuts.label(id)
+					.. "\" and unbind \""
+					.. owner
+					.. "\".",
+				8
+			)
+		elseif not ok then
 			Notification.show("KEYBIND", message, 4)
 		end
 

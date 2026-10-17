@@ -1700,7 +1700,6 @@ function MotionPath.markDirty()
 		dragContext.changed = nil
 	end
 
-	TimelineState.EventPreviewRevision = (TimelineState.EventPreviewRevision or 0) + 1
 	dirty = true
 end
 

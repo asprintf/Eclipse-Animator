@@ -35,6 +35,27 @@ function Avatar.init(options)
 		table.insert(connections, signal:Connect(callback))
 	end
 
+	local function fail(message, detail)
+		error({ message = message, detail = detail }, 0)
+	end
+
+	local function fetch(message, method, ...)
+		const ok, result = pcall(method, Players, ...)
+		if not ok then
+			fail(message, result)
+		end
+
+		return result
+	end
+
+	local function reason(err)
+		if type(err) == "table" then
+			return tostring(err.message), err.detail
+		end
+
+		return (tostring(err):gsub("^.-:%d+: ", ""))
+	end
+
 	local function active()
 		return not destroyed and gui.Enabled and tab.Visible
 	end
@@ -138,7 +159,11 @@ function Avatar.init(options)
 			return cache[id]
 		end
 
-		local description = Players:GetHumanoidDescriptionFromUserIdAsync(id)
+		const description = fetch(
+			"Roblox didn't send this avatar, try again",
+			Players.GetHumanoidDescriptionFromUserIdAsync,
+			id
+		)
 		if destroyed then
 			description:Destroy()
 			error("helpers closed", 0)
@@ -168,16 +193,21 @@ function Avatar.init(options)
 		if id then
 			assert(id > 0 and id % 1 == 0, "enter a username or user id")
 		else
-			id = names[text:lower()] or Players:GetUserIdFromNameAsync(text)
+			id = names[text:lower()]
+				or fetch("no user named " .. text, Players.GetUserIdFromNameAsync, text)
 		end
 
-		local name = Players:GetNameFromUserIdAsync(id)
+		const name = fetch("no user with id " .. id, Players.GetNameFromUserIdAsync, id)
 		names[text:lower()] = id
 		local data = avatarData(id)
 		local humanoid = rig and rig:FindFirstChildOfClass("Humanoid")
 		if not humanoid and bodyMode == "ORIGINAL" and not data.rigType then
-			local original = Players:CreateHumanoidModelFromUserIdAsync(id)
-			data.rigType = original.Humanoid.RigType
+			const original = fetch(
+				"Roblox couldn't build this avatar, try again",
+				Players.CreateHumanoidModelFromUserIdAsync,
+				id
+			)
+			data.rigType = original:FindFirstChildOfClass("Humanoid").RigType
 			original:Destroy()
 		end
 
@@ -207,7 +237,7 @@ function Avatar.init(options)
 			pcall(Players.CreateHumanoidModelFromDescriptionAsync, Players, description, kind)
 		description:Destroy()
 		if not ok then
-			error(model, 0)
+			fail("Roblox couldn't build this avatar as " .. kind.Name, model)
 		end
 
 		return model, id, name
@@ -273,13 +303,15 @@ function Avatar.init(options)
 
 		local recording
 		if not inFile then
-			recording =
-				ChangeHistoryService:TryBeginRecording("EclipseReplaceAvatar", "Replace avatar")
-		end
-
-		if not inFile and not recording then
-			plan:destroy()
-			error("another studio edit is still finishing", 0)
+			pcall(function()
+				recording = ChangeHistoryService:TryBeginRecording(
+					"EclipseReplaceAvatar",
+					"Replace avatar"
+				)
+			end)
+			if not recording then
+				ChangeHistoryService:SetWaypoint("Before Eclipse Replace Avatar")
+			end
 		end
 
 		local function refresh()
@@ -320,6 +352,8 @@ function Avatar.init(options)
 			end, "Replace avatar")
 		elseif recording then
 			ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+		else
+			ChangeHistoryService:SetWaypoint("Eclipse Replace Avatar")
 		end
 
 		refresh()
@@ -385,9 +419,13 @@ function Avatar.init(options)
 				busy = false
 				if not ok then
 					clearDonor()
-					card.TargetName.Text = commit and "couldn't replace this avatar"
-						or "couldn't load this avatar"
-					warn("couldn't update the avatar: " .. tostring(err))
+					const message, detail = reason(err)
+					const action = if not commit then "load" elseif rig then "replace" else "spawn"
+					card.TargetName.Text = "couldn't " .. action .. ": " .. message
+					warn(
+						"couldn't " .. action .. " the avatar: " .. message
+							.. (if detail ~= nil then " (" .. reason(detail) .. ")" else "")
+					)
 				end
 
 				paint()
@@ -501,6 +539,15 @@ function Avatar.init(options)
 		end
 	end)
 	input.PlaceholderText = "Username / User ID"
+	if not card.TargetName:FindFirstChildOfClass("UITextSizeConstraint") then
+		const limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = card.TargetName.TextSize
+		limit.MinTextSize = 7
+		limit.Parent = card.TargetName
+	end
+
+	card.TargetName.TextWrapped = true
+	card.TargetName.TextScaled = true
 	if options.OnTheme then
 		unsubscribeTheme = options.OnTheme(paint)
 	end

@@ -366,10 +366,33 @@ end
 
 Preview.remap = remap
 
+function Preview.syncControls(source, target, raw)
+	local Master = require("MasterControl")
+	local different = false
+	for _, attribute in { "EclipseMasterControl", "EclipseMasterRest", "EclipseMasterRadius" } do
+		if source:GetAttribute(attribute) ~= target:GetAttribute(attribute) then different = true end
+	end
+	if different then Master.read(source, target) end
+	local Scene = require("motors")
+	local destination = Scene.motors(target, raw)
+	local changed = false
+	for id, motor in Scene.motors(source, raw) do
+		local other = destination[id]
+		if other and require("customRest").isJoint(motor) and require("customRest").isJoint(other) then
+			for _, attribute in require("customRest").attributeNames() do
+				local value = motor:GetAttribute(attribute)
+				if other:GetAttribute(attribute) ~= value then other:SetAttribute(attribute, value) changed = true end
+			end
+		end
+	end
+	if changed then require("LimbIK").invalidate(target) end
+end
+
 local function bindMotors(source, target)
 	local Scene = require("motors")
 	local Properties = require("Properties")
 	local raw = context.Timeline:GetState()
+	Preview.syncControls(source, target, raw)
 	local propertyData = Properties.snapshot(source, raw, false)
 	Properties.restore(target, propertyData, context.Timeline, context.UIHelpers.SanitizeName)
 	local a, b = Properties.folder(source, false), Properties.folder(target, false)
@@ -388,7 +411,13 @@ local function bindMotors(source, target)
 			local owner = control
 				and (originals[source] and originals[control.Owner] or locals[control.Owner])
 			if owner and owner.Parent and owner.Part1 then
-				Controls.ensure(owner, bone:GetAttribute("EclipseR6Control"), bone.CFrame)
+				local rest = raw.DefaultPose[control] or bone.CFrame
+				local destination = Controls.ensure(owner, bone:GetAttribute("EclipseR6Control"), rest)
+				destination.CFrame = rest
+				destination.Transform = CFrame.identity
+				for _, attribute in { "EclipseIKControlSpace", "EclipseIKAnchorOffset" } do
+					destination:SetAttribute(attribute, bone:GetAttribute(attribute))
+				end
 			end
 		end
 	end
@@ -539,8 +568,10 @@ local function transfer(mapping)
 		hooks.RefreshStructure()
 	end
 
-	if context.currentRig then
-		context.Timeline:ApplyPoseAtTime(context.currentRig, raw.CurrentTime)
+	require("LimbIK").clearLive()
+	for _, rig in context.getAllRigs() do
+		require("LimbIK").invalidate(rig)
+		context.Timeline:ApplyPoseAtTime(rig, raw.CurrentTime, { OnlyRig = true })
 	end
 end
 

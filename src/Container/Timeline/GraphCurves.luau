@@ -1,3 +1,4 @@
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -190,6 +191,123 @@ function Curves.invalidate(bucket)
 	end
 end
 
+const HANDLE_TIME_LIMIT = 1e5
+const HANDLE_VALUE_LIMIT = 1e7
+
+local function finite(value, limit)
+	return type(value) == "number" and value == value and math.abs(value) <= (limit or 1e15)
+end
+
+local function validHandle(handle)
+	return type(handle) == "table"
+		and finite(handle[1], HANDLE_TIME_LIMIT)
+		and finite(handle[2], HANDLE_VALUE_LIMIT)
+end
+
+local function sanitizePoint(point)
+	for _, side in { "In", "Out" } do
+		if point[side] ~= nil and not validHandle(point[side]) then
+			point[side] = nil
+		end
+	end
+
+	const imported = point.BlenderHandles
+	if imported ~= nil then
+		local valid = type(imported) == "table"
+		for _, side in { "incoming", "outgoing" } do
+			if valid and imported[side] ~= nil and not validHandle(imported[side]) then
+				valid = false
+			end
+		end
+
+		if not valid then
+			point.BlenderHandles = nil
+		end
+	end
+end
+
+local function negatedPoint(point)
+	const copy = table.clone(point)
+	copy.Value = -point.Value
+	for _, side in { "In", "Out" } do
+		if type(point[side]) == "table" then
+			copy[side] = { point[side][1], -point[side][2] }
+		end
+	end
+
+	if type(point.BlenderHandles) == "table" then
+		copy.BlenderHandles = table.clone(point.BlenderHandles)
+		for _, side in { "incoming", "outgoing" } do
+			const handle = point.BlenderHandles[side]
+			if type(handle) == "table" then
+				copy.BlenderHandles[side] = { handle[1], -handle[2] }
+			end
+		end
+	end
+
+	return copy
+end
+
+local function alignedQuaternions(channels)
+	const rows = {}
+	const order = {}
+	for axis, id in { w = "qrot_w", x = "qrot_x", y = "qrot_y", z = "qrot_z" } do
+		for index, row in ipairs(channels[id]) do
+			local item = rows[row.key]
+			if not item then
+				item = { time = row.time, indexes = {}, values = {}, count = 0 }
+				rows[row.key] = item
+				table.insert(order, item)
+			end
+
+			item.indexes[id], item.values[axis] = index, row.point.Value
+			item.count += 1
+		end
+	end
+
+	table.sort(order, function(a, b)
+		return a.time < b.time
+	end)
+
+	local flipped, previous = nil, nil
+	for _, item in order do
+		if item.count == 4 then
+			local q = item.values
+			if previous and previous.w * q.w + previous.x * q.x + previous.y * q.y + previous.z * q.z < 0 then
+				q = { w = -q.w, x = -q.x, y = -q.y, z = -q.z }
+				flipped = flipped or {}
+				for id, index in item.indexes do
+					flipped[id] = flipped[id] or {}
+					flipped[id][index] = true
+				end
+			end
+
+			previous = q
+		end
+	end
+
+	if not flipped then
+		return nil
+	end
+
+	const view = {}
+	for id, indexes in flipped do
+		const source = channels[id]
+		const copy = { id = source.id, loopEntry = source.loopEntry }
+		for index, row in source do
+			if type(index) == "number" then
+				copy[index] = indexes[index]
+						and { key = row.key, point = negatedPoint(row.point), time = row.time, frame = row.frame }
+					or row
+			end
+		end
+
+		view[id] = copy
+	end
+
+	return view
+end
+
 function Curves.compile(bucket)
 	if not bucket then
 		return EMPTY
@@ -210,8 +328,10 @@ function Curves.compile(bucket)
 			end
 
 			hasOnly = hasOnly or key.GraphOnly == true
-			for id, point in pairs(key.GraphCurves or {}) do
-				if type(point) == "table" and type(point.Value) == "number" and key.Time then
+			const curves = type(key.GraphCurves) == "table" and finite(key.Time) and key.GraphCurves
+			for id, point in curves or EMPTY.channels do
+				if type(point) == "table" and finite(point.Value) then
+					sanitizePoint(point)
 					if id:sub(1, 4) == "rot_" and point.RotationOrder then
 						assert(validOrder[point.RotationOrder], "Invalid Euler rotation order")
 						assert(
@@ -253,6 +373,11 @@ function Curves.compile(bucket)
 		end
 	end
 
+	const channels = entry.channels
+	if channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z then
+		entry.alignedQuaternion = alignedQuaternions(channels)
+	end
+
 	cache[bucket] = entry
 	return entry
 end
@@ -277,6 +402,10 @@ function Curves.hasChannelEasing(bucket)
 end
 
 function Curves.hasVisibleKey(bucket, key)
+	if key.PropertyValue ~= nil then
+		return true
+	end
+
 	for _, point in pairs(key.GraphCurves or {}) do
 		if not point.Empty then
 			return true
@@ -306,10 +435,6 @@ function Curves.hasVisibleKey(bucket, key)
 end
 
 function Curves.hasKeyContent(bucket, key)
-	if not Policy.channelsEnabled() and not Curves.rotationOrder(bucket) then
-		return key.C0 ~= nil
-	end
-
 	return Curves.hasVisibleKey(bucket, key)
 end
 
@@ -1049,6 +1174,41 @@ end
 
 Curves.segmentHandles = segmentHandles
 
+local function handleValues(channel, index)
+	if #channel >= 2 and smoothingEnabled(channel) then
+		local cache = channel.smoothed
+		if not cache then
+			cache = smoothChannel(channel)
+			channel.smoothed = cache
+		end
+
+		local h = cache[index]
+		return h[1], h[2], h[3], h[4]
+	end
+
+	local left, right = keyHandles(channel, index, false)
+	return left.time, left.value, right.time, right.value
+end
+
+local function segmentValues(channel, index)
+	local a, b = channel[index], channel[index + 1]
+	local _, _, outgoingTime, outgoingValue = handleValues(channel, index)
+	local incomingTime, incomingValue = handleValues(channel, index + 1)
+	local duration = b.time - a.time
+	local rightLength = math.abs(outgoingTime - a.time)
+	local leftLength = math.abs(b.time - incomingTime)
+	if rightLength + leftLength > duration then
+		local factor = duration / (rightLength + leftLength)
+		outgoingValue = a.point.Value + (outgoingValue - a.point.Value) * factor
+		incomingValue = b.point.Value + (incomingValue - b.point.Value) * factor
+		rightLength *= factor
+		leftLength *= factor
+	end
+
+	local x1, x2 = rightLength / duration, 1 - leftLength / duration
+	return a.time + x1 * duration, outgoingValue, a.time + x2 * duration, incomingValue
+end
+
 function Curves.pointHandles(channel, index, loopEndTime)
 	return pointHandles(loopChannel(channel, loopEndTime), index)
 end
@@ -1203,13 +1363,13 @@ function Curves.value(channel, time, loopEndTime)
 		return a.point.Value + (b.point.Value - a.point.Value) * alpha
 	end
 
-	local outgoing, incoming = segmentHandles(channel, lo)
-	local x1 = (outgoing.time - a.time) / duration
-	local x2 = (incoming.time - a.time) / duration
+	local outgoingTime, outgoingValue, incomingTime, incomingValue = segmentValues(channel, lo)
+	local x1 = (outgoingTime - a.time) / duration
+	local x2 = (incomingTime - a.time) / duration
 	return Bezier.cubic(
 		a.point.Value,
-		outgoing.value,
-		incoming.value,
+		outgoingValue,
+		incomingValue,
 		b.point.Value,
 		Bezier.parameter(alpha, x1, x2)
 	)
@@ -1341,13 +1501,14 @@ function Curves.cframe(bucket, time, base, motor, loopEndTime, rest)
 			q = Quaternion.alignSign(reference, q)
 		end
 
+		const aligned = entry.alignedQuaternion
 		for _, axis in QUATERNION_AXES do
 			local id = "qrot_" .. axis
 			if
 				entry.channels[id]
 				and not (anyDisabled and motor:GetAttribute("EclipseChannelDisabled_" .. id))
 			then
-				q[axis] = Curves.value(entry.channels[id], time, loopEndTime)
+				q[axis] = Curves.value(aligned and aligned[id] or entry.channels[id], time, loopEndTime)
 			end
 		end
 

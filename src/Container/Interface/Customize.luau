@@ -812,20 +812,24 @@ local function openBackgroundLayout()
 		windowRefs,
 		"EclipseBackgroundLayout",
 		"BACKGROUND LAYOUT",
-		Vector2.new(300, 182),
+		Vector2.new(300, 214),
 		false,
 
 		function()
 			if layoutTool == tool then
 				layoutTool = nil
 			end
-		end
+		end,
+		{ AllowMainMenu = true }
 	)
 	layoutTool = tool
 	local panel, boxes = tool.frame, {}
+	local fitLabel
+	local fitNames = { Crop = "FILL", Fit = "FIT", Stretch = "STRETCH" }
 
 	local function refresh()
 		local layout = Theme.getBackgroundLayout()
+		if fitLabel then fitLabel.Text = "MODE: " .. fitNames[layout.fit] end
 		for key, box in boxes do
 			box.Text = tostring(math.round(layout[key] * 100))
 		end
@@ -833,7 +837,7 @@ local function openBackgroundLayout()
 
 	for i, row in
 		{
-			{ "scale", "Scale (%)", 25, 400 },
+			{ "scale", "Scale (%)", 25, 200 },
 			{ "x", "Horizontal (%)", -100, 100 },
 			{ "y", "Vertical (%)", -100, 100 },
 		}
@@ -864,7 +868,14 @@ local function openBackgroundLayout()
 		end)
 	end
 
-	Tool.button(panel, "Reset", "RESET", UDim2.fromOffset(12, 142), UDim2.fromOffset(132, 28), function()
+	local _, label = Tool.button(panel, "FitMode", "MODE: FILL", UDim2.fromOffset(12, 138), UDim2.fromOffset(276, 28), function()
+		local layout = Theme.getBackgroundLayout()
+		layout.fit = ({ Crop = "Fit", Fit = "Stretch", Stretch = "Crop" })[layout.fit]
+		Theme.setBackgroundLayout(layout)
+		refresh()
+	end)
+	fitLabel = label
+	Tool.button(panel, "Reset", "RESET", UDim2.fromOffset(12, 174), UDim2.fromOffset(132, 28), function()
 		if tool.closed then
 			return
 		end
@@ -873,7 +884,7 @@ local function openBackgroundLayout()
 		refresh()
 	end
 )
-	Tool.button(panel, "Done", "DONE", UDim2.fromOffset(156, 142), UDim2.fromOffset(132, 28), function()
+	Tool.button(panel, "Done", "DONE", UDim2.fromOffset(156, 174), UDim2.fromOffset(132, 28), function()
 		tool:close()
 	end
 )
@@ -895,6 +906,14 @@ local function openBackgroundLayout()
 		tool.connections,
 		screenGui.Destroying:Connect(function()
 			tool:close(true)
+		end)
+	)
+	table.insert(
+		tool.connections,
+		require("UserInputService").InputBegan:Connect(function(input)
+			if input.KeyCode == Enum.KeyCode.Escape then
+				tool:close()
+			end
 		end)
 	)
 	refresh()
@@ -1005,6 +1024,37 @@ local function buildCard(setting, order)
 				entry.refresh()
 				return applied
 			end)
+		end)
+		local localImage = mk("TextButton", {
+			Name = "LocalImage",
+			Text = "LOCAL",
+			Position = UDim2.fromOffset(8, 36),
+			Size = UDim2.fromOffset(44, 10),
+			BackgroundColor3 = CHIP_BG,
+			TextColor3 = TXT,
+			FontFace = FONT,
+			TextSize = 9,
+			BorderSizePixel = 0,
+		}, card)
+		corner(localImage, 3)
+		localImage:SetAttribute("ThemeBg", "TopBtn")
+		localImage:SetAttribute("ThemeTxt", "Txt")
+		local importing = false
+		localImage.Activated:Connect(function()
+			if importing then return end
+			importing = true
+			localImage.Interactable = false
+			local id, message = require("Upload").promptLocal()
+			importing = false
+			if not localImage.Parent then return end
+			localImage.Interactable = true
+			if id then
+				local value = copyValue(Theme.getOverride("Img")) or { stops = { Color3.new(1, 1, 1) }, t = 0.85 }
+				value.image, value.mode = id, "image"
+				Theme.set("Img", value)
+				entry.refresh()
+			end
+			if message then require("Notification").show("LOCAL IMAGE", message, 7) end
 		end)
 		local tBox = tagField(mk("TextBox", {
 			Name = "Transparency",
@@ -1138,7 +1188,10 @@ local function buildCard(setting, order)
 		entry.refresh = function()
 			local v = currentValueFor(setting.key)
 			paintSwatch(swatch, v)
-			setFieldText(tBox, tostring(v.t or 0))
+			setFieldText(
+				tBox,
+				tostring(v.t or Theme.restingTransparency(baseKeyFor(setting.key)) or 0)
+			)
 		end
 	end
 
@@ -1514,12 +1567,13 @@ local function showModal(titleText, prefill, buttonText, onConfirm)
 end
 
 local function buildWindow()
-	window = mk("CanvasGroup", {
+	window = mk("Frame", {
 		Name = "EclipseCustomize",
 		Size = UDim2.fromOffset(480, 330),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundTransparency = 1,
+		ClipsDescendants = true,
 		Visible = false,
 		ZIndex = 25,
 	}, screenGui)

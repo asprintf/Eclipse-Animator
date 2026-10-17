@@ -5,6 +5,8 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Math = {}
 local TURN_SENSITIVITY = math.rad(0.8)
+local cameraFlagOK, cameraFlag = pcall(function() return settings():GetFFlag("NewCameraControls") end)
+local smoothKeyboard = cameraFlagOK and cameraFlag == true
 
 function Math.keyboardSpeed(shifted)
 	local fallback = shifted and 0.2 or 0.5
@@ -28,6 +30,10 @@ function Math.keyboardOffset(state, move, speed, dt, disableWASD, disableQE)
 	end
 
 	local target = move * speed
+	if not smoothKeyboard then
+		state.keyboardVelocity = Vector3.zero
+		return target * dt
+	end
 
 	local function axis(v, t)
 		local time = t == 0 and 0.055 or 0.085
@@ -103,6 +109,15 @@ function Math.clearZoom(pose)
 	pose.zoomPivot = nil
 	pose.distance = math.max(0.05, (pose.pivot - pose.frame.Position).Magnitude)
 	pose.depth = math.max(0.05, (pose.pivot - pose.frame.Position):Dot(pose.frame.LookVector))
+end
+
+function Math.lookView(frame, delta, sensitivity)
+	local look = frame.LookVector
+	local yaw = math.atan2(-look.X, -look.Z) - delta.X * sensitivity
+	local pitch = math.asin(math.clamp(look.Y, -1, 1))
+	local limit = math.rad(81)
+	pitch = math.clamp(pitch - delta.Y * sensitivity, -limit, limit)
+	return CFrame.new(frame.Position) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
 end
 
 function Math.rotateView(frame, delta, sensitivity, reverse, previousAxis)

@@ -159,6 +159,13 @@ function Cache.clearRig(state, rig)
 		copy.tracks = table.clone(clip.tracks)
 		copy.owners = table.clone(clip.owners or {})
 		copy.ragdolls = table.clone(clip.ragdolls or {})
+		copy.inert = {}
+		for _, entry in clip.inert or {} do
+			if entry.rig ~= rig then
+				table.insert(copy.inert, entry)
+			end
+		end
+
 		for motor in copy.tracks do
 			if (copy.owners[motor] or clip.rig) == rig then
 				copy.tracks[motor] = nil
@@ -221,6 +228,14 @@ function Cache.write(sequence, rig, state, encode, pathOf)
 				ragdoll = clip.ragdolls and clip.ragdolls[motor],
 				guide = clip.guideMotor == motor,
 			})
+		end
+
+		for _, entry in clip.inert or {} do
+			if entry.rig == rig then
+				const copy = table.clone(entry.track)
+				copy.reference = nil
+				table.insert(tracks, copy)
+			end
 		end
 
 		if #tracks > 0 then
@@ -363,7 +378,13 @@ function Cache.read(
 				end
 			end
 
-			assert(motor, "a physics track is missing from " .. rig.Name)
+			if not motor then
+				warn("[Eclipse] A physics track of " .. rig.Name .. " couldn't be matched; it is kept unchanged in the save.")
+				clip.inert = clip.inert or {}
+				table.insert(clip.inert, { rig = rig, track = track })
+				continue
+			end
+
 			local keys = decode(track.keys)
 			retarget(keys, motor, part)
 			clip.tracks[motor] = keys

@@ -121,6 +121,44 @@ function Scene.all()
 	return result
 end
 
+local function ownerRig(part)
+	const rigs = refs.State.getAllRigs()
+	if table.find(rigs, part) then
+		return nil
+	end
+
+	local limb = false
+	for _, joint in part:GetJoints() do
+		if joint:IsA("Motor6D") then
+			if joint.Part1 == part and joint:GetAttribute("EclipseAddedObject") then
+				return nil
+			end
+
+			limb = true
+		end
+	end
+
+	local nearest
+	local current = part.Parent
+	while current and current ~= workspace do
+		if current:IsA("Model") then
+			if
+				table.find(rigs, current)
+				or current:FindFirstChildOfClass("Humanoid")
+				or current:FindFirstChildOfClass("AnimationController")
+			then
+				return current
+			end
+
+			nearest = nearest or current
+		end
+
+		current = current.Parent
+	end
+
+	return limb and nearest or nil
+end
+
 function Scene.add(mode, objects)
 	assert(not refs.State.Timeline:GetState().Playing, "pause the animation first")
 	local picked, seen = {}, {}
@@ -138,6 +176,10 @@ function Scene.add(mode, objects)
 
 		if object:IsA("Motor6D") then
 			object = object.Part1
+		end
+
+		if mode == "Ragdoll" and object and object:IsA("BasePart") then
+			object = ownerRig(object) or object
 		end
 
 		if not object or seen[object] or object:GetAttribute("EclipsePhysicsForce") then
@@ -231,7 +273,7 @@ function Scene.add(mode, objects)
 				belongs
 				or mode == "Ragdoll"
 					and entry.ragdoll
-					and (object == entry.rig or object:IsDescendantOf(entry.rig))
+					and object == entry.rig
 			then
 				pending[entry.motor] = {
 					rig = entry.rig,

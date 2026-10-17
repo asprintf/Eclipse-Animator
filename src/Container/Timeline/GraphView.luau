@@ -772,6 +772,9 @@ function View:menuInput(input)
 
 	if not self:menuContains(self:mousePosition()) then
 		self.menuDismissInput = input
+		task.defer(function()
+			if self.menuDismissInput == input then self.menuDismissInput = nil end
+		end)
 		self:closeMenu()
 	end
 end
@@ -783,6 +786,8 @@ function View:openMenu(screen, section)
 
 	self:closeMenu()
 	local key, channel = self.inspectorKey, self.inspectorChannel
+	local rotationMotor = section == "rotation" and self.rotationMotor or nil
+	self.rotationMotor = nil
 	if section and section ~= "rotation" and not key then
 		return
 	end
@@ -1025,7 +1030,7 @@ function View:openMenu(screen, section)
 					self:closeMenu()
 					self:_action(
 						entry.action,
-						{ value = entry.value, key = key, channel = channel }
+						{ value = entry.value, key = key, channel = channel, motor = rotationMotor }
 					)
 				end)
 			end
@@ -1234,6 +1239,12 @@ function View:_refreshRows()
 						group = row.item.family,
 						shift = shift,
 					})
+				end
+			end)
+			connect(self, row.select.MouseButton2Click, function()
+				if row.item and row.item.motor then
+					self.rotationMotor = row.item.motor
+					self:openMenu(self:mousePosition(), "rotation")
 				end
 			end)
 			connect(self, row.eye.Activated, function()
@@ -1739,7 +1750,7 @@ function View:render(viewport)
 				local point = self:toScreen(key.frame, key.value, channel)
 				if point.X >= -5 and point.X <= w + 5 and point.Y >= -5 and point.Y <= h + 5 then
 					local selected = key.selected or v.selection and v.selection[key] == true
-					self:_diamond(point, color, selected, selected and 8 or 6, nil, opacity)
+					self:_diamond(point, require("KeyColors").get(key.keyData, channel.channelId) or color, selected, selected and 8 or 6, nil, opacity)
 					if not channel.locked then
 						table.insert(self.hits, {
 							kind = "key",

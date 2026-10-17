@@ -434,8 +434,8 @@ function Window.open()
 			Tool.make("UICorner", marker, "Corner", { CornerRadius = UDim.new(1, 0) })
 			local selectButton = Tool.make("TextButton", row, "Select", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, -33, 0.5, 0),
-				Size = UDim2.new(1, -122, 1, 0),
+				Position = UDim2.new(0.5, 10, 0.5, 0),
+				Size = UDim2.new(1, -28, 1, 0),
 				Text = layer.name,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				FontFace = Chrome.FONT,
@@ -446,28 +446,29 @@ function Window.open()
 				ZIndex = 14,
 			})
 			selectButton:SetAttribute("ThemeTxt", "Txt")
-			selectButton.Activated:Connect(function()
-				Layers.select(layer.id)
-			end)
-			tip(selectButton, "select to edit this layer\u{2019}s keys. double-click to rename.")
 			local lastClick = 0
-			selectButton.MouseButton1Click:Connect(function()
+			selectButton.Activated:Connect(function()
 				local now = os.clock()
-				if now - lastClick < 0.32 and layer.id ~= "base" then
+				local double = now - lastClick < 0.32 and layer.id ~= "base"
+				lastClick = now
+				if double then
 					local rename = field(row, "Rename", layer.name, 28, 2, 218, 26)
-					rename.Parent.Size = UDim2.new(1, -122, 0, 26)
-					rename.Parent.Position = UDim2.new(0.5, -33, 0.5, 0)
 					rename.ZIndex = 20
 					rename:CaptureFocus()
-					rename.FocusLost:Connect(function()
+					rename.FocusLost:Once(function()
 						local name = rename.Text
 						rename.Parent:Destroy()
 						Layers.change(layer.id, "name", name)
 					end)
+				else
+					task.defer(function()
+						if not view.closed and not Layers.select(layer.id) then
+							require("Notification").show("ANIMATION LAYERS", "Finish the active edit or unlock the layer before switching.")
+						end
+					end)
 				end
-
-				lastClick = now
 			end)
+			tip(selectButton, "Select this layer to edit its keys. Double-click to rename.")
 			if layer.id ~= "base" then
 				for n, control in
 					{

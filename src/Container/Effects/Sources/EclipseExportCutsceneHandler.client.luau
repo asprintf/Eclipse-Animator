@@ -6,7 +6,10 @@ local Input = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local folder = Storage:WaitForChild("EclipseCutscenes")
+const folder = Storage:FindFirstChild("EclipseCutscenes") or Storage:WaitForChild("EclipseCutscenes", 30)
+if not folder then
+	return
+end
 local entries = {}
 local connections = {}
 local icons = {
@@ -21,55 +24,15 @@ for _, child in playerGui:GetChildren() do
 	end
 end
 
-local gui = Instance.new("ScreenGui")
-
-gui.Name = "EclipseCutsceneControls"
-gui:SetAttribute("EclipseCutsceneControls", true)
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 60
-gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-gui.Parent = playerGui
-
-local stack = Instance.new("ScrollingFrame")
-
-stack.Name = "Cutscenes"
-stack.AnchorPoint = Vector2.new(1, 1)
-stack.Position = UDim2.new(1, -12, 1, -34)
-stack.Size = UDim2.fromOffset(262, 0)
-stack.BackgroundTransparency = 1
-stack.BorderSizePixel = 0
-stack.ScrollBarThickness = 3
-stack.ScrollBarImageTransparency = 0.4
-stack.ScrollingDirection = Enum.ScrollingDirection.Y
-stack.CanvasSize = UDim2.new()
-stack.Parent = gui
-
-local hint = Instance.new("TextLabel")
-
-hint.Name = "HideHint"
-hint.AnchorPoint = Vector2.new(1, 1)
-hint.Position = UDim2.new(1, -18, 1, -12)
-hint.Size = UDim2.fromOffset(256, 16)
-hint.BackgroundTransparency = 1
-hint.Font = Enum.Font.Gotham
-hint.Text = "ctrl + H to hide"
-hint.TextSize = 11
-hint.TextColor3 = Color3.fromRGB(214, 224, 226)
-hint.TextTransparency = 0.25
-hint.TextXAlignment = Enum.TextXAlignment.Center
-hint.Visible = false
-hint.Parent = gui
-
-local layout = Instance.new("UIListLayout")
-
-layout.Padding = UDim.new(0, 4)
-layout.SortOrder = Enum.SortOrder.Name
-layout.Parent = stack
-
+local gui, stack, hint, layout
 local active
 local closed = false
 
 local function resize()
+	if not gui then
+		return
+	end
+
 	local height = layout.AbsoluteContentSize.Y
 	hint.Visible = height > 0
 	stack.Size = UDim2.fromOffset(262, math.min(height, 120, math.max(40, gui.AbsoluteSize.Y - 46)))
@@ -83,37 +46,117 @@ end
 local coreState
 
 local function setHidden(hidden)
-	gui.Enabled = not hidden
+	if not gui then
+		return
+	end
+
 	if hidden then
-		coreState = {}
+		if coreState then
+			return
+		end
+
+		gui.Enabled = false
+		coreState = { kinds = {} }
 		for _, kind in Enum.CoreGuiType:GetEnumItems() do
 			if kind == Enum.CoreGuiType.All then
 				continue
 			end
 			local ok, enabled = pcall(StarterGui.GetCoreGuiEnabled, StarterGui, kind)
-			coreState[kind] = ok and enabled == true
-			pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, false)
+			if ok and enabled == true then
+				coreState.kinds[kind] = true
+				pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, false)
+			end
 		end
-		pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", false)
+		local ok, topbar = pcall(StarterGui.GetCore, StarterGui, "TopbarEnabled")
+		if ok and topbar == true then
+			coreState.topbar = true
+			pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", false)
+		end
 		return
 	end
-	for kind, enabled in coreState or {} do
-		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, enabled)
-	end
+
+	gui.Enabled = true
+	local state = coreState
 	coreState = nil
-	pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", true)
+	if not state then
+		return
+	end
+	for kind in state.kinds do
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, true)
+	end
+	if state.topbar then
+		pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", true)
+	end
+end
+
+local function cutscenePlaying()
+	local session = active and active.session
+	return session ~= nil and (session.Status == "Playing" or session.Status == "Paused")
 end
 
 local function visibilityShortcut(input, processed)
-	if processed or Input:GetFocusedTextBox() or input.KeyCode ~= Enum.KeyCode.H then
+	if processed or not gui or Input:GetFocusedTextBox() or input.KeyCode ~= Enum.KeyCode.H then
 		return
 	end
 	if Input:IsKeyDown(Enum.KeyCode.LeftControl) or Input:IsKeyDown(Enum.KeyCode.RightControl) then
-		setHidden(gui.Enabled)
+		if coreState then
+			setHidden(false)
+		elseif cutscenePlaying() then
+			setHidden(true)
+		end
 	end
 end
 
-table.insert(connections, Input.InputBegan:Connect(visibilityShortcut))
+local function ensureGui()
+	if gui then
+		return
+	end
+
+	gui = Instance.new("ScreenGui")
+	gui.Name = "EclipseCutsceneControls"
+	gui:SetAttribute("EclipseCutsceneControls", true)
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 60
+
+	stack = Instance.new("ScrollingFrame")
+	stack.Name = "Cutscenes"
+	stack.AnchorPoint = Vector2.new(1, 1)
+	stack.Position = UDim2.new(1, -12, 1, -34)
+	stack.Size = UDim2.fromOffset(262, 0)
+	stack.BackgroundTransparency = 1
+	stack.BorderSizePixel = 0
+	stack.ScrollBarThickness = 3
+	stack.ScrollBarImageTransparency = 0.4
+	stack.ScrollingDirection = Enum.ScrollingDirection.Y
+	stack.CanvasSize = UDim2.new()
+	stack.Parent = gui
+
+	hint = Instance.new("TextLabel")
+	hint.Name = "HideHint"
+	hint.AnchorPoint = Vector2.new(1, 1)
+	hint.Position = UDim2.new(1, -18, 1, -12)
+	hint.Size = UDim2.fromOffset(256, 16)
+	hint.BackgroundTransparency = 1
+	hint.Font = Enum.Font.Gotham
+	hint.Text = "ctrl + H to hide while playing"
+	hint.TextSize = 11
+	hint.TextColor3 = Color3.fromRGB(214, 224, 226)
+	hint.TextTransparency = 0.25
+	hint.TextXAlignment = Enum.TextXAlignment.Center
+	hint.Visible = false
+	hint.Parent = gui
+
+	layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.Name
+	layout.Parent = stack
+
+	table.insert(connections, layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(resize))
+	table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize))
+	table.insert(connections, Input.InputBegan:Connect(visibilityShortcut))
+	gui.Parent = playerGui
+	resize()
+end
 
 local function round(object)
 	local corner = Instance.new("UICorner")
@@ -182,6 +225,7 @@ local function stop(entry, reason)
 
 	if active == entry then
 		active = nil
+		setHidden(false)
 	end
 	refresh(entry, "")
 end
@@ -200,6 +244,7 @@ local function start(entry)
 	if active and active ~= entry then
 		stop(active, "Replaced")
 	end
+	setHidden(false)
 	active = entry
 	entry.request += 1
 
@@ -235,6 +280,7 @@ local function start(entry)
 			end
 			if active == entry then
 				active = nil
+				setHidden(false)
 			end
 			refresh(entry)
 		end)
@@ -258,6 +304,7 @@ local function start(entry)
 	else
 		if active == entry then
 			active = nil
+			setHidden(false)
 		end
 		refresh(entry, "Could not play. See Output for details.")
 		warn(message)
@@ -341,6 +388,7 @@ local function buttonRow(entry)
 	if (math.max(bg, fg) + 0.05) / (math.min(bg, fg) + 0.05) < 4.5 then
 		entry.foreground = bg > 0.179 and Color3.new(0.06, 0.06, 0.07) or Color3.new(1, 1, 1)
 	end
+	ensureGui()
 	local row = Instance.new("Frame")
 
 	row.Name = entry.package.Name
@@ -548,8 +596,6 @@ local function attach(package)
 		task.spawn(configure, launch)
 	end
 end
-table.insert(connections, layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(resize))
-table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize))
 table.insert(connections, folder.ChildAdded:Connect(attach))
 table.insert(connections, folder.ChildRemoved:Connect(remove))
 
@@ -566,8 +612,8 @@ script.Destroying:Once(function()
 	while next(entries) do
 		remove(next(entries))
 	end
-	if coreState then
-		setHidden(false)
+	setHidden(false)
+	if gui then
+		gui:Destroy()
 	end
-	gui:Destroy()
 end)

@@ -70,6 +70,11 @@ local cameraActions = {
 	CycleCameraGrid = true,
 	RotateCameraGrid = true,
 }
+const gridActions = {
+	ToggleCameraGrid = true,
+	CycleCameraGrid = true,
+	RotateCameraGrid = true,
+}
 local digitNames = {
 	Zero = true,
 	One = true,
@@ -117,8 +122,7 @@ local function dispatch(
 	end
 
 	if
-		(GraphRootState.PresentationHidden and not GraphRootState.CameraPoseMode)
-		or Shortcuts.matches("TogglePresentation", input)
+		Shortcuts.matches("TogglePresentation", input)
 		or Shortcuts.matches("ToggleHUD", input)
 		or Shortcuts.matches("CycleCamera", input)
 	then
@@ -196,7 +200,7 @@ local function dispatch(
 	if
 		gameProcessed
 		and not (
-			require("UI").isAnimatorActive()
+			require("UI").isTransportActive()
 			and (
 				Shortcuts.matches("ToggleCameraWASD", input)
 				or Shortcuts.matches("ToggleCameraQE", input)
@@ -221,6 +225,9 @@ local function dispatch(
 				or Shortcuts.matches("SetRotationGizmo", input)
 				or Shortcuts.matches("ReverseKeys", input)
 				or Shortcuts.matches("ReversePaste", input)
+				or Shortcuts.matches("CopyKeyframes", input)
+				or Shortcuts.matches("PasteKeyframes", input)
+				or Shortcuts.matches("CutKeyframes", input)
 			)
 		)
 	then
@@ -235,8 +242,9 @@ local function dispatch(
 		local cb = (
 			not GraphRootState.CameraPoseMode
 			or cameraActions[binding.Action]
-				and (not GraphRootState.CameraBonesHidden or repeatActions[binding.Action] or binding.Action == "JumpToStart")
+				and (not GraphRootState.CameraBonesHidden or repeatActions[binding.Action] or binding.Action == "JumpToStart" or gridActions[binding.Action])
 		)
+			and (not GraphRootState.PresentationHidden or GraphRootState.CameraPoseMode or repeatActions[binding.Action] or binding.Action == "JumpToStart")
 			and binding.Dispatch
 			and (not repeating or repeating == binding.Action)
 			and actionCallbacks[binding.Action]
@@ -281,13 +289,22 @@ function Keybinds.triggerStudioAction(action)
 		return false
 	end
 
-	if not UserInputService.isWindowFocused() or not require("UI").isAnimatorActive() then
+	if not UserInputService.isWindowFocused() or not require("UI").isTransportActive() then
 		return false
 	end
 
 	local binding = Shortcuts.get(action)
 	local key = binding and binding.Key and Enum.KeyCode[binding.Key]
 		or (action == "StepFrameLeft" and Enum.KeyCode.Six or Enum.KeyCode.Seven)
+	for _, command in { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper } do
+		if UserInputService:IsKeyDown(command) then
+			return false
+		end
+	end
+	local alias = binding and binding.Key and Shortcuts.aliasKey(action, binding.Key)
+	if not UserInputService:IsKeyDown(key) and not (alias and UserInputService:IsKeyDown(Enum.KeyCode[alias])) then
+		return false
+	end
 	local input = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = key }
 	observedPress[key] = true
 	return dispatch(input, false, nil, action)
@@ -388,7 +405,7 @@ local function init()
 		connections,
 		RunService.Heartbeat:Connect(function(dt)
 			for key, state in repeats do
-				if not UserInputService:IsKeyDown(key) or not require("UI").isAnimatorActive() then
+				if not UserInputService:IsKeyDown(key) or not require("UI").isTransportActive() then
 					repeats[key] = nil
 				else
 					state.remaining -= dt
@@ -400,7 +417,7 @@ local function init()
 							emitted += 1
 							if
 								not UserInputService:IsKeyDown(key)
-								or not require("UI").isAnimatorActive()
+								or not require("UI").isTransportActive()
 								or not dispatch(state.input, true, state.action)
 							then
 								repeats[key] = nil
@@ -440,7 +457,7 @@ local function init()
 						pressInputs[key] = nil
 					end
 
-					if require("UI").isAnimatorActive() then
+					if require("UI").isTransportActive() then
 						dispatch(
 							{ UserInputType = Enum.UserInputType.Keyboard, KeyCode = key },
 							true
@@ -504,7 +521,7 @@ local function init()
 
 				if
 					not UserInputService.isWindowFocused()
-					or not require("UI").isAnimatorActive()
+					or not require("UI").isTransportActive()
 				then
 					return
 				end

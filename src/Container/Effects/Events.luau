@@ -35,7 +35,7 @@ function Events.range(track, first, last, inclusive, fps, phases)
 		for _, event in track.Events do
 			if event.Enabled ~= false then
 				if phases then
-					if event.CodeBegin ~= "" or #(event.Emits or {}) > 0 then
+					if event.CodeBegin ~= "" then
 						table.insert(index, { frame = event.Frame, event = event, phase = "begin" })
 					end
 
@@ -85,6 +85,10 @@ function Events.range(track, first, last, inclusive, fps, phases)
 	return result
 end
 
+function Events.vfxDisabled()
+	require("Notification").show("VFX DISABLED", "Event VFX is temporarily disabled.")
+end
+
 local function stable(value)
 	if type(value) ~= "table" then
 		return HttpService:JSONEncode(value)
@@ -116,7 +120,7 @@ function Events.runtimeSignature(track, sounds)
 	for id, event in track.Events do
 		local active = sounds and SoundData.has(event.Sounds)
 			or not sounds
-				and (event.CodeBegin ~= "" or event.CodeEnd ~= "" or #(event.Emits or {}) > 0)
+				and (event.CodeBegin ~= "" or event.CodeEnd ~= "")
 		if event.Enabled == false or not active then
 			continue
 		end
@@ -130,7 +134,7 @@ function Events.runtimeSignature(track, sounds)
 				sound.LocalName = nil
 			end
 		else
-			content = { event.CodeBegin, event.CodeEnd, EmitData.copy(event.Emits) }
+			content = { event.CodeBegin, event.CodeEnd }
 		end
 
 		table.insert(
@@ -511,8 +515,8 @@ local function read(folder)
 
 		track.Events[item.Name] = {
 			Id = item.Name,
-			Frame = math.max(0, math.floor(frame + 0.5)),
-			Duration = math.max(0, math.floor((item:GetAttribute("Duration") or 0) + 0.5)),
+			Frame = frameNumber(frame),
+			Duration = frameNumber(item:GetAttribute("Duration")),
 			Speed = Events.normalizeSpeed(item:GetAttribute("Speed")),
 			Name = item:GetAttribute("EventName") or "",
 			Parameter = item:GetAttribute("Parameter") or "",
@@ -934,14 +938,6 @@ function Events.export(rig, sequence, fps)
 			subtitleMarker.Parent = key
 		end
 
-		if #(event.Emits or {}) > 0 then
-			local marker = Instance.new("KeyframeMarker")
-			marker.Name = "EclipseVFX"
-			marker.Value =
-				HttpService:JSONEncode({ Version = 1, Emits = EmitData.copy(event.Emits) })
-			marker.Parent = key
-		end
-
 		for _, value in Events.markers(event) do
 			if value.Name == "" then
 				continue
@@ -962,7 +958,7 @@ function Events.export(rig, sequence, fps)
 	end
 end
 
-function Events.lastFrame(enabledOnly)
+function Events.lastFrame(enabledOnly, keysOnly)
 	local last
 	for _, track in tracks do
 		for _, key in track.FaceKeys or {} do
@@ -988,7 +984,7 @@ function Events.lastFrame(enabledOnly)
 			local frame = event.Frame
 				+ math.max(
 					event.CodeEnd ~= "" and event.Duration or 0,
-					SoundData.frames(event.Sounds, fps),
+					keysOnly and 0 or SoundData.frames(event.Sounds, fps),
 					event.Subtitle and event.Subtitle.Duration or 0
 				)
 			last = math.max(last or 0, frame)

@@ -19,16 +19,17 @@ module.AutoGetMotor6D = AutoGetMotor6D
 module.KeyFrameSequanceToTable = ConvertToTable
 
 local IDENTITY = CFrame.new()
+const PREVIEW_INTERVAL = 1 / 60
+const easingScratch = {}
 
 local function lerpAlpha(timePos, t0, t1, easingStyle, easingDir)
 	if t1 <= t0 then
 		return 1
 	end
 
-	return Easing.apply(math.clamp((timePos - t0) / (t1 - t0), 0, 1), {
-		EasingStyle = easingStyle,
-		EasingDirection = easingDir,
-	})
+	easingScratch.EasingStyle = easingStyle
+	easingScratch.EasingDirection = easingDir
+	return Easing.apply(math.clamp((timePos - t0) / (t1 - t0), 0, 1), easingScratch)
 end
 
 local function getPoseWeight(poseData)
@@ -294,6 +295,10 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 				return nil
 			end
 
+			const Storage = require("KeyframeStorage")
+			const stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
+			const live = typeof(stamped) == "CFrame" and stamped or motor.C0
+			const rebase = Storage.restRebase(rig, sequence, saved, motor, live)
 			local bucket = {}
 			for _, record in saved.keys do
 				local frame = record.frame
@@ -344,6 +349,7 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 					end
 				end
 
+				Storage.rebaseKey(key, rebase, timeline)
 				PoseSpace.retargetKey(key, ratio, nil, nil)
 				key.Frame, key.Time, key.Motor, key.Part = frame, frame / fps, motor, part
 				bucket[frame] = key
@@ -353,7 +359,8 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 				return nil
 			end
 
-			local rest = saved.rest and PoseSpace.scaleTranslation(decode(saved.rest), ratio)
+			local rest = rebase and live
+				or saved.rest and PoseSpace.scaleTranslation(decode(saved.rest), ratio)
 				or motor.C0
 			return timeline:CreatePreviewSampler(motor, bucket, rest)
 		end)
@@ -370,6 +377,17 @@ local function applyPoseToRig(track, timePos)
 		return
 	end
 
+	local fps = track._previewFPS
+	if fps then
+		local step = track._previewFrameStep or 1
+		timePos = math.floor(math.max(0, timePos) * fps / step + 1e-7) * step / fps
+	end
+
+	if track._poseApplied and track._poseTime == timePos then
+		return
+	end
+
+	track._poseTime = timePos
 	track._poseApplied = true
 
 	for jointName, _ in pairs(track._animatedJoints) do
@@ -506,6 +524,8 @@ local function resetTrackPose(track)
 		else
 			RigPose.assemble(track._rig)
 		end
+
+		RigPose.releaseBonds(track._rig)
 	end
 
 	for joint, rest in track._restStamps do
@@ -516,6 +536,7 @@ local function resetTrackPose(track)
 
 	table.clear(track._restStamps)
 	track._poseApplied = false
+	track._poseTime = nil
 end
 
 local function getSafeStartsAt(self)
@@ -575,6 +596,9 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 
 	self._rig = typeof(Motor6DTable) == "Instance" and Motor6DTable or nil
 	self._originalPose = self._rig and RigPose.capture(self._rig) or nil
+	if self._rig then
+		RigPose.captureBonds(self._rig)
+	end
 	self.Motor6D = buildExistingMotorMap(Motor6DTable, Motor6DorBone)
 
 	if not KeyFrameSequance then
@@ -590,6 +614,12 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 		self._importPivot = PoseSpace.getImportPivot(rig, KeyFrameSequance)
 		self._worldRatio = PoseSpace.savedRatio(rig, KeyFrameSequance)
 		self._previewSamplers = buildPreviewSamplers(rig, KeyFrameSequance, self.Motor6D, recovery)
+		local fps = KeyFrameSequance:GetAttribute("FPS")
+		if typeof(fps) == "number" and fps == fps and fps >= 1 and fps <= 1000 then
+			self._previewFPS = fps
+			local skip = KeyFrameSequance:GetAttribute("SkipFrames")
+			self._previewFrameStep = typeof(skip) == "number" and math.clamp(math.floor(skip), 0, 1000) + 1 or 1
+		end
 		self.Animation = animation
 		self.Looped = looped
 		self.Priority = priority
@@ -724,7 +754,7 @@ function module:SamplePreview(time, restart)
 end
 
 function module.previewGroup()
-	local group = { tracks = {}, time = 0, length = 0, connection = nil }
+	local group = { tracks = {}, time = 0, length = 0, pending = 0, connection = nil }
 
 	function group:stopClock()
 		safeDisconnect(self.connection)
@@ -736,7 +766,13 @@ function module.previewGroup()
 			return
 		end
 
-		local nextTime = self.time + math.max(dt or 0, 0)
+		self.pending += math.max(dt or 0, 0)
+		if self.pending < PREVIEW_INTERVAL then
+			return
+		end
+
+		const nextTime = self.time + self.pending
+		self.pending = 0
 		local wrapped = nextTime >= self.length
 		self.time = wrapped and nextTime % self.length or nextTime
 		for track in self.tracks do
@@ -748,6 +784,7 @@ function module.previewGroup()
 		self:stopClock()
 		self.tracks = {}
 		self.time = 0
+		self.pending = 0
 		self.length = 0
 		for _, track in tracks do
 			self.tracks[track] = true

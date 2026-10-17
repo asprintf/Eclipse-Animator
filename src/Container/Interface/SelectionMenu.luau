@@ -388,13 +388,20 @@ return function(Timeline)
 	end
 
 	function Timeline:QueueKeyframeViewportRefresh()
-		if raw._ImportingKeyframes or self._viewportRefreshQueued or self._refreshingKeyGroups then
+		if self._viewportRefreshQueued then
 			return
 		end
 
 		local ticket = {}
 		self._viewportRefreshQueued = ticket
 		task.defer(function()
+			while
+				self._viewportRefreshQueued == ticket
+				and (raw._ImportingKeyframes or self._refreshingKeyGroups)
+			do
+				task.wait()
+			end
+
 			if self._viewportRefreshQueued ~= ticket then
 				return
 			end
@@ -985,6 +992,17 @@ return function(Timeline)
 		self._keyGroupBars = wanted
 		self._refreshingKeyGroups = false
 		self:RefreshKeyframeGroupPositions()
+	end
+
+	const refreshKeyframeGroups = Timeline.RefreshKeyframeGroups
+
+	function Timeline:RefreshKeyframeGroups(...)
+		const refreshing = self._refreshingKeyGroups
+		const ok, err = pcall(refreshKeyframeGroups, self, ...)
+		if not ok then
+			self._refreshingKeyGroups = refreshing
+			error(err, 0)
+		end
 	end
 
 	function Timeline:RefreshKeyframeGroupSelection(entries)

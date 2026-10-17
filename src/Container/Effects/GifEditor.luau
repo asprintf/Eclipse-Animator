@@ -273,8 +273,8 @@ rebuild = function(frames)
 			upload.Interactable = false
 			uploadIcon.Visible = false
 			upload.Text = "…"
-			current.status.Text = "Choose an image to upload to your Roblox account."
-			local asset, err = ImageUpload.prompt()
+			current.status.Text = "Choose a local image frame."
+			local asset, err = ImageUpload.promptLocal()
 			current.uploading = false
 			if session ~= current or not card.Parent then
 				return
@@ -289,7 +289,7 @@ rebuild = function(frames)
 			end
 
 			info()
-			current.status.Text = err or (asset and "Image uploaded." or "")
+			current.status.Text = err or (asset and "Local image loaded." or "")
 		end)
 		id.FocusLost:Connect(function()
 			local asset = Sequence.asset(id.Text)
@@ -298,7 +298,7 @@ rebuild = function(frames)
 				thumbnail.Image = asset
 			end
 
-			current.status.Text = asset and "" or "Enter a numeric Roblox image ID."
+			current.status.Text = asset and "" or "Enter an image ID or rbxasset:// path."
 		end)
 		require("NumericInput").connect(delay, { step = 1, min = 1, integer = true }, function()
 			info()

@@ -63,9 +63,8 @@ local function belongs(motor, rig)
 		or typeof(motor.Part1) == "Instance" and motor.Part1:IsDescendantOf(rig)
 end
 
-local function motors(rig, raw, archivePaths)
+local function collect(rig, raw, archivePaths)
 	local result = {}
-	local seen = {}
 	local membership = archivePaths and require("Membership")
 	local owned = membership and membership.ownedKeys(raw, rig)
 	for _, motor in Parenting.collectMotors(rig) do
@@ -102,7 +101,12 @@ local function motors(rig, raw, archivePaths)
 		end
 	end
 
-	for motor in result do
+	return result
+end
+
+local function motors(rig, raw, archivePaths)
+	local seen = {}
+	for motor in collect(rig, raw, archivePaths) do
 		local id = Paths.motor(motor, rig, not archivePaths)
 		assert(id, "Waiting for shared track " .. motor.Name .. " in " .. rig.Name)
 		assert(
@@ -116,6 +120,7 @@ local function motors(rig, raw, archivePaths)
 end
 
 Scene.motors = motors
+Scene.collect = collect
 
 function Scene.index(state)
 	local rigs, tracks = {}, {}

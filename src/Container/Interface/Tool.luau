@@ -99,6 +99,17 @@ function Tool.button(parent, name, text, position, size, callback)
 	return button, label
 end
 
+function Tool.headerButton(header, name, text, width, right, callback)
+	local height = math.max(20, header.Size.Y.Offset - 8)
+	local button, label = Tool.button(header, name, text, UDim2.new(), UDim2.fromOffset(width, height), callback)
+	label.TextSize = height > 20 and 14 or 12
+	button.AnchorPoint = Vector2.new(0.5, 0.5)
+	button.Position = UDim2.new(1, -right - width / 2, 0.5, 0)
+	button.ZIndex = header.ZIndex + 5
+	label.ZIndex = button.ZIndex + 1
+	return button, label
+end
+
 function Tool.field(parent, name, text, position, size, numericOptions)
 	local shell = Tool.make("Frame", parent, name, {
 		Position = position,
@@ -150,7 +161,13 @@ function Tool.field(parent, name, text, position, size, numericOptions)
 end
 
 function Tool.new(refs, name, title, size, dockable, onClose, options)
+    local transient = name == "EclipseLiveSave" or name == "EclipseLiveInvite" or name == "EclipseAbout"
+    dockable = dockable == true and (refs.Plugin or require("ProjectData").getPlugin()) ~= nil
+    if dockable and not refs.Plugin then refs = table.clone(refs) refs.Plugin = require("ProjectData").getPlugin() end
 	local self = { connections = {}, closed = false, busy = false }
+	local desiredSize = size
+	local saveSize, fitWindow
+	local floatingPosition
 	local gui = Tool.make("ScreenGui", refs.ScreenGui.Parent, name, {
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
@@ -158,6 +175,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	gui:SetAttribute("EclipseOwnedUI", true)
+	gui:SetAttribute("EclipseToolWindow", true)
+	gui:SetAttribute("EclipseToolOwner", refs.ScreenGui:GetAttribute("EclipseInstance"))
 	local frame = Tool.make("Frame", gui, "Window", {
 		Size = UDim2.fromOffset(size.X, size.Y),
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -172,8 +191,9 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 	self.gui, self.frame = gui, frame
 	if options and options.Scrollable then
 		local scroll = Tool.make("ScrollingFrame", frame, "Body", {
-			Position = UDim2.fromOffset(0, 28),
-			Size = UDim2.new(1, 0, 1, -28),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, -3, 0.5, 11),
+			Size = UDim2.new(1, -6, 1, -34),
 			CanvasSize = UDim2.fromOffset(size.X, size.Y - 28),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -184,24 +204,50 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			ZIndex = frame.ZIndex,
 		})
 		self.content = Tool.make("Frame", scroll, "Content", {
-			Position = UDim2.fromOffset(0, -28),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(size.X / 2, size.Y / 2 - 28),
 			Size = UDim2.fromOffset(size.X, size.Y),
 			BackgroundTransparency = 1,
 			ZIndex = frame.ZIndex,
 		})
+
 		local function fit()
 			if self.closed or self.docked then
 				return
 			end
 			local viewport = gui.AbsoluteSize / require("Motion").scale(frame)
 			if viewport.X > 0 and viewport.Y > 0 then
-				frame.Size = UDim2.fromOffset(math.min(size.X, math.max(100, viewport.X - 24)), math.min(size.Y, math.max(100, viewport.Y - 24)))
+				frame.Size = UDim2.fromOffset(math.min(desiredSize.X, math.max(100, viewport.X - 24)), math.min(desiredSize.Y, math.max(100, viewport.Y - 24)))
 				frame.Position = require("Motion").constrain(frame, frame.Position)
 			end
 		end
 		table.insert(self.connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit))
+		fitWindow = fit
+		if options.Resizable then
+			saveSize = require("SizeableWindows").attach({
+				frame = frame,
+				mouse = refs.State and refs.State.mouse,
+				minSize = Vector2.new(240, 180),
+				settingKey = name .. "WindowSize",
+				onResize = function(width, height)
+					desiredSize = Vector2.new(width, height)
+					fit()
+				end,
+			})
+		end
 		task.defer(fit)
 	end
+    if not saveSize and not transient then
+        saveSize = require("SizeableWindows").attach({
+            frame = frame,
+            mouse = refs.State and refs.State.mouse,
+            minSize = size,
+            maxSize = Vector2.new(2494, 1320),
+            settingKey = name .. "WindowSize",
+            onResize = function(width, height) desiredSize = Vector2.new(width, height) end,
+        })
+        desiredSize = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset)
+    end
 	local root = refs.ScreenGui
 	local rootFrame = root:FindFirstChild("Frame", true)
 	local components = rootFrame and rootFrame:FindFirstChild("Components")
@@ -229,6 +275,7 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 		if gui.Enabled ~= enabled then
 			gui.Enabled = enabled
 		end
+        if self.widget and self.docked then self.widget.Enabled = enabled end
 	end
 
 	table.insert(
@@ -262,10 +309,12 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 
 	function self:undock()
 		self.docked = false
+		frame:SetAttribute("EclipseDocked", false)
 		frame.Parent = gui
-		frame.Size = UDim2.fromOffset(size.X, size.Y)
-		frame.Position = UDim2.fromScale(0.5, 0.5)
+		frame.Size = UDim2.fromOffset(desiredSize.X, desiredSize.Y)
+		frame.Position = floatingPosition or UDim2.fromScale(0.5, 0.5)
 		frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		if fitWindow then fitWindow() end
 		if self.widget then
 			self.widget.Enabled = false
 		end
@@ -276,8 +325,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 	end
 
 	function self:dock()
-		if self.busy or self.closed then
-			return
+		if not dockable or self.busy or self.closed then
+			return false
 		end
 
 		if self.docked then
@@ -286,6 +335,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 		end
 
 		self.busy = true
+		floatingPosition = frame.Position
+		if saveSize then saveSize() end
 		local ok, err = pcall(function()
 			if not self.widget then
 				local widget = DockHost.acquire(
@@ -297,8 +348,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 						true,
 						size.X,
 						size.Y,
-						size.X,
-						size.Y
+						options and options.Resizable and 240 or size.X,
+						options and options.Resizable and 180 or size.Y
 					)
 				)
 				if self.closed then
@@ -310,6 +361,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 				widget.Title = title
 				widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 				self.canvas = Tool.make("ScrollingFrame", widget, "Content", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
 					Size = UDim2.fromScale(1, 1),
 					CanvasSize = UDim2.new(),
 					AutomaticCanvasSize = Enum.AutomaticSize.XY,
@@ -350,10 +403,11 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			end
 
 			frame.Parent = self.canvas
-			frame.AnchorPoint = Vector2.zero
-			frame.Position = UDim2.new()
+			frame.AnchorPoint = Vector2.new(0.5, 0.5)
+			frame.Position = UDim2.fromScale(0.5, 0.5)
 			frame.Size = UDim2.fromScale(1, 1)
 			self.docked = true
+			frame:SetAttribute("EclipseDocked", true)
 			dockText.Text = "UNDOCK"
 		end)
 		self.busy = false
@@ -400,6 +454,7 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			return
 		end
 
+		if saveSize and not self.docked then saveSize() end
 		self.closed = true
 		local animate = not immediate
 			and not (options and options.AnimateClose == false)
@@ -474,10 +529,11 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			end
 		end)
 	)
-	if refs.Plugin and refs.Plugin.Unloading then
+	const host = refs.Plugin or require("ProjectData").getPlugin()
+	if host and host.Unloading then
 		table.insert(
 			lifetime,
-			refs.Plugin.Unloading:Connect(function()
+			host.Unloading:Connect(function()
 				self:close(true)
 			end)
 		)
@@ -488,12 +544,12 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 	end)
 	if dockable then
 		local button
-		button, dockText = Tool.button(
+		button, dockText = Tool.headerButton(
 			header,
 			"Dock",
 			"DOCK",
-			UDim2.new(1, -102, 0, 4),
-			UDim2.fromOffset(66, 20),
+			64,
+			36,
 
 			function()
 				self:dock()
@@ -511,11 +567,81 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 	Theme.addRoot(gui)
 	task.defer(function()
 		if not self.closed then
+			if options and options.BeforeOpen then options.BeforeOpen(frame, gui) end
 			Theme.applyTree(frame)
 			FX.pop(frame)
 		end
 	end)
 	return self
+end
+
+function Tool.attachPopup(frame, header, refs, name, title, size, close, right)
+    local plugin = refs.Plugin or require("ProjectData").getPlugin()
+    local parent = frame.Parent or refs.ScreenGui
+    local root = refs.ScreenGui
+    local widget, docked, busy, dead = nil, false, false, false
+    local position, floatingSize = frame.Position, frame.Size
+    local minimum = Instance.new("UISizeConstraint")
+    minimum.MinSize = size
+    minimum.Parent = frame
+    local save = require("SizeableWindows").attach({
+        frame = frame, minSize = size, settingKey = name .. "WindowSize",
+        onResize = function() floatingSize = frame.Size end,
+    })
+    floatingSize = frame.Size
+    local button, label = Tool.headerButton(header, "Dock", "DOCK", 64, (right or 100) - 64)
+    button.Visible = plugin ~= nil
+    local connections = {}
+    local function undock()
+        docked = false
+        frame:SetAttribute("EclipseDocked", false)
+        frame.Parent = parent
+        frame.AnchorPoint = Vector2.new(0.5, 0.5)
+        frame.Position, frame.Size = position, floatingSize
+        if widget then widget.Enabled = false end
+        label.Text = "DOCK"
+    end
+    button.Activated:Connect(function()
+        if dead or busy then return end
+        if docked then undock() return end
+        busy = true
+        local ok, issue = pcall(function()
+            position, floatingSize = frame.Position, frame.Size
+            save()
+            if not widget then
+                widget = DockHost.acquire(plugin, name, DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, true, true, size.X, size.Y, size.X, size.Y))
+                if dead then DockHost.release(widget) widget = nil return end
+                widget.Title = title
+                widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+                widget:BindToClose(close)
+                Theme.addRoot(widget)
+            end
+            assert(DockHost.show(widget, function() return not dead end), "Studio could not open the dock")
+            FX.clear(frame)
+            local scale = frame:FindFirstChildOfClass("UIScale")
+            if scale then scale.Scale = 1 end
+            frame.Parent = widget
+            frame.AnchorPoint = Vector2.new(0.5, 0.5)
+            frame.Position, frame.Size = UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1)
+            frame:SetAttribute("EclipseDocked", true)
+            docked = true
+            label.Text = "UNDOCK"
+        end)
+        busy = false
+        if not ok and not dead then undock() warn(issue) end
+    end)
+    local function sync()
+        if widget and docked then widget.Enabled = root.Enabled and not root:GetAttribute("EclipseConfirmationOpen") end
+    end
+    table.insert(connections, root:GetPropertyChangedSignal("Enabled"):Connect(sync))
+    table.insert(connections, root:GetAttributeChangedSignal("EclipseConfirmationOpen"):Connect(sync))
+    table.insert(connections, root.Destroying:Connect(function() frame:Destroy() end))
+    frame.Destroying:Once(function()
+        dead = true
+        for _, connection in connections do connection:Disconnect() end
+        if widget then local old = widget widget = nil task.defer(DockHost.release, old) end
+    end)
+    return { isDocked = function() return docked end, undock = undock }
 end
 
 return Tool

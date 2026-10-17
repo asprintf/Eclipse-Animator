@@ -35,7 +35,7 @@ local function keyFor(item)
 		return nil
 	end
 
-	return item.linkedRigInstance
+	return item.organizationKey or item.linkedRigInstance
 end
 
 function Hierarchy.dragColor(item)
@@ -84,7 +84,7 @@ local function scaleFor(object)
 	return math.max(0.001, scale)
 end
 
-local function drawTrash(button)
+function Hierarchy.drawTrash(button)
 	local function bar(x, y, w, h, rotation)
 		local part = Instance.new("Frame")
 		part.Name = "TrashStroke"
@@ -133,7 +133,7 @@ local function trash(session, item)
 		button.Image = "rbxassetid://133038504099093"
 		button.ImageColor3 = Color3.fromRGB(190, 212, 229)
 	else
-		drawTrash(button)
+		Hierarchy.drawTrash(button)
 	end
 
 	local hover = session.rig.refs.UIHelpers.hoverDialog
@@ -1281,11 +1281,20 @@ function Hierarchy.build(rig, baseItem, saved)
 	rig._hierarchyOrganization = session
 	local natural, pinned = {}, {}
 	session.authoredChildren = {}
+	local masters, duplicates = {}, {}
+	for _, master in rig._masterItems do
+		masters[master.linkedRigInstance] = master
+	end
 
 	local function capture(item, parentKey, order)
 		session.authoredChildren[item] = table.clone(item.childItems or {})
+		if not item.trackIsMaster and item.itemKind == "bone" and masters[item.linkedRigInstance] then
+			item.organizationKey = item:fetchMotor()
+		end
 		local key = keyFor(item)
-		if key then
+		if key and session.byKey[key] then
+			duplicates[item] = session.byKey[key]
+		elseif key then
 			session.byKey[key] = item
 			table.insert(natural, {
 				key = key,
@@ -1320,6 +1329,13 @@ function Hierarchy.build(rig, baseItem, saved)
 
 	for index, master in rig._masterItems do
 		capture(master, nil, index)
+	end
+	for duplicate, canonical in duplicates do
+		for _, child in pinned[duplicate] or {} do
+			pinned[canonical] = pinned[canonical] or {}
+			table.insert(pinned[canonical], child)
+		end
+		pinned[duplicate] = nil
 	end
 
 	local originalNatural = {}
@@ -1463,6 +1479,11 @@ function Hierarchy.build(rig, baseItem, saved)
 	parking.Name = "MeshPropertyOwners"
 	parking.Visible = false
 	parking.Parent = host
+	for duplicate in duplicates do
+		duplicate.uiElement.Parent = parking
+		duplicate.trackElement.Parent = parking
+		duplicate.childItems = {}
+	end
 	local maximumDepth = 0
 
 	local function attach(key, parent, index, depth)

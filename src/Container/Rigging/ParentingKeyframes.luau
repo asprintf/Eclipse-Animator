@@ -117,6 +117,162 @@ return function(Timeline)
 		refresh(parented, driven, child)
 	end
 
+	local function selectedParentingKeys(self, motor)
+		const controls = {}
+		for _, entry in self._parentingControls or {} do
+			if entry.rig then
+				controls[entry.motor] = entry.rig
+			end
+		end
+
+		if not controls[motor] then
+			return nil
+		end
+
+		const Target = require("Target")
+		const keys = {}
+		local includesMotor = false
+		for key in TimelineState.SelectedKeyframes or {} do
+			const keyMotor = key.Motor
+			const bucket = keyMotor and TimelineState.Keyframes[keyMotor]
+			if
+				controls[keyMotor]
+				and bucket
+				and bucket[key.Frame] == key
+				and not key.GraphOnly
+				and keyMotor.Part1
+				and (typeof(keyMotor) ~= "Instance" or keyMotor.Parent and not keyMotor:GetAttribute("EclipseDisabled"))
+				and not LimbIK.isDriven(keyMotor, key.Time)
+				and not HeadStabilizer.isEnabled(keyMotor, key.Time)
+				and not Target.childAt(keyMotor, key.Time)
+			then
+				table.insert(keys, key)
+				includesMotor = includesMotor or keyMotor == motor
+			end
+		end
+
+		if
+			not includesMotor
+			or #keys == 1 and keys[1].Frame == self:TimeToFrame(TimelineState.CurrentTime)
+		then
+			return nil
+		end
+
+		return keys, controls
+	end
+
+	function Timeline:SwitchParentingForKeys(keys, controls)
+		local allParented = true
+		for _, key in keys do
+			if not Parenting.keyIsParented(key.Motor, key, TimelineState.ParentingDefaults[key.Motor]) then
+				allParented = false
+				break
+			end
+		end
+
+		const parented = not allParented
+		const startTime = TimelineState.CurrentTime
+		const rigs, frames, motors, before = {}, {}, {}, {}
+		TimelineState.Playing = false
+		for _, key in keys do
+			rigs[controls[key.Motor]] = true
+			frames[key.Frame] = frames[key.Frame] or {}
+			table.insert(frames[key.Frame], key)
+			if not motors[key.Motor] then
+				motors[key.Motor] = true
+				before[key.Motor] = self:_snapshotMotorBucket(key.Motor)
+			end
+		end
+
+		for rig in rigs do
+			self:CaptureDefaultPoseAdditive(rig)
+		end
+
+		const MasterControl = require("MasterControl")
+		const captured = {}
+		for frame, list in frames do
+			const time = self:FrameToTime(frame)
+			TimelineState.CurrentTime = time
+			for rig in rigs do
+				self:ApplyPoseAtTime(rig, time)
+			end
+
+			for _, key in list do
+				const keyMotor = key.Motor
+				captured[key] = {
+					c0 = keyMotor.C0,
+					world = Parenting.worldOf(keyMotor, TimelineState.MotorByPart),
+					master = MasterControl.worldDelta(keyMotor),
+				}
+			end
+		end
+
+		const sanitize = self.refs.UIHelpers.SanitizeName
+		const ok, err = pcall(function()
+			for frame, list in frames do
+				const time = self:FrameToTime(frame)
+				TimelineState.CurrentTime = time
+				for rig in rigs do
+					self:ApplyPoseAtTime(rig, time)
+				end
+
+				for _, key in list do
+					const keyMotor, capture = key.Motor, captured[key]
+					self:RecordKeyframeForMotorAtCurrentTime(keyMotor.Part1, keyMotor, capture.c0, nil, sanitize)
+					const bucket = TimelineState.Keyframes[keyMotor]
+					const current = bucket and bucket[frame]
+					if current then
+						current.Parented = parented
+						current.WorldCFrame = not parented and capture.world or nil
+						current.MasterWorld = not parented and capture.master or nil
+						current.PathTangentIn = nil
+						current.PathTangentOut = nil
+					end
+				end
+			end
+		end)
+
+		TimelineState.CurrentTime = startTime
+
+		local function refresh()
+			for rig in rigs do
+				self:ApplyPoseAtTime(rig, TimelineState.CurrentTime)
+			end
+
+			self:RefreshAllKeyframeVisuals()
+			self:RefreshAllChannelDiamondColors()
+			if self.refs.SetCurrentRigUnsaved then
+				self.refs.SetCurrentRigUnsaved()
+			end
+		end
+
+		local function restore(snapshots)
+			for keyMotor, snap in snapshots do
+				self:_restoreMotorBucket(keyMotor, snap)
+			end
+
+			refresh()
+		end
+
+		if not ok then
+			restore(before)
+			error(err, 0)
+		end
+
+		const after = {}
+		for keyMotor in motors do
+			GraphCurves.invalidate(TimelineState.Keyframes[keyMotor])
+			after[keyMotor] = self:_snapshotMotorBucket(keyMotor)
+		end
+
+		History.record(function()
+			restore(before)
+		end, function()
+			restore(after)
+		end, "Switch " .. #keys .. " keyframes to " .. (parented and "Parent" or "World"), self:TimeToFrame(startTime))
+		refresh()
+	end
+
 	function Timeline:SwitchParentingAtCurrentTime(motor, rig)
 		if BlenderEdit.blocked() then
 			return
@@ -141,6 +297,11 @@ return function(Timeline)
 
 		if HeadStabilizer.isEnabled(motor, TimelineState.CurrentTime) then
 			return
+		end
+
+		const selectedKeys, controls = selectedParentingKeys(self, motor)
+		if selectedKeys then
+			return self:SwitchParentingForKeys(selectedKeys, controls)
 		end
 
 		TimelineState.Playing = false

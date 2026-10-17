@@ -1,4 +1,5 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -18,6 +19,10 @@ local DYNAMIC_STYLES = {
 	Elastic = true,
 }
 
+local function finite(value, fallback)
+	return type(value) == "number" and value == value and math.abs(value) < 1e4 and value or fallback
+end
+
 local function bezierAlpha(t, x1, y1, x2, y2)
 	if t <= 0 then
 		return 0
@@ -26,6 +31,8 @@ local function bezierAlpha(t, x1, y1, x2, y2)
 	if t >= 1 then
 		return 1
 	end
+
+	x1, y1, x2, y2 = finite(x1, 0.42), finite(y1, 0), finite(x2, 0.58), finite(y2, 1)
 
 	x1, x2 = math.clamp(x1, 0, 1), math.clamp(x2, 0, 1)
 	if x1 == y1 and x2 == y2 then
@@ -422,7 +429,7 @@ local function resolveDirName(dir)
 	return nil
 end
 
-function Easing.apply(alpha, keyData, unreversed)
+local function evaluate(alpha, keyData, unreversed)
 	if keyData and keyData.Reversed and not unreversed then
 		return 1 - Easing.apply(1 - alpha, keyData, true)
 	end
@@ -521,6 +528,19 @@ function Easing.apply(alpha, keyData, unreversed)
 	end
 
 	return fn(alpha, keyData)
+end
+
+function Easing.apply(alpha, keyData, unreversed)
+	if type(alpha) ~= "number" or alpha ~= alpha then
+		return 0
+	end
+
+	const value = evaluate(alpha, keyData, unreversed)
+	if type(value) ~= "number" or value ~= value or math.abs(value) > 1e4 then
+		return math.clamp(alpha, 0, 1)
+	end
+
+	return value
 end
 
 return Easing

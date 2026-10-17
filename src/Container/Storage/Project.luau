@@ -23,6 +23,7 @@ local Notification = require("Notification")
 local WindowFX = require("WindowFX")
 local Main = require("Main")
 local History = require("History")
+local WorkBudget = require("WorkBudget")
 local MotorMath = require("MotorMath")
 local Easing = require("Easing")
 local PoseSpace = require("PoseSpace")
@@ -43,9 +44,44 @@ local AnimationList = require("AnimationList")
 
 local previewGroup = Main.previewGroup()
 local animationList
+
+local function clearRetainedData()
+	KeyframeStorage.clearRetained()
+	require("RigIO").clearRetained()
+	State.MissingRigEntries = {}
+end
+
+local function notifyUnmatched(kind)
+	const count = KeyframeStorage.retainedCount() + require("RigIO").retainedCount()
+	if count > 0 then
+		Notification.show(
+			"OPENED WITH UNMATCHED TRACKS",
+			"Opened with "
+				.. count
+				.. (count == 1 and " track that couldn't be matched; its" or " tracks that couldn't be matched; their")
+				.. " data is kept and saved with the "
+				.. kind
+				.. ". Restore the missing objects and reopen to use them. Details are in Output."
+		)
+	end
+
+	return count
+end
 local previewButtons = {}
 local previewSelections = {}
 local previewConnections = {}
+local previewSettled = {}
+
+local function releaseSettled(rig)
+	const snapshot = previewSettled[rig]
+	previewSettled[rig] = nil
+	if snapshot then
+		const restored, problem = pcall(require("Recovery").restoreSnapshot, snapshot)
+		if not restored then
+			warn("[Eclipse] Could not put the rig back after preview: " .. tostring(problem))
+		end
+	end
+end
 
 local function disconnectPreview(rig)
 	for _, connection in previewConnections[rig] or {} do
@@ -76,6 +112,7 @@ local function stopRigPreview(rig)
 		end)
 	end
 
+	releaseSettled(rig)
 	if State.currentPlayingTrack == anim then
 		State.currentPlayingTrack = nil
 		State.currentPlayingRig = nil
@@ -113,6 +150,10 @@ local function stopAllAnimations()
 		end
 
 		State.currentAnimations[rig] = nil
+	end
+
+	for rig in previewSettled do
+		releaseSettled(rig)
 	end
 
 	State.currentPlayingTrack = nil
@@ -201,6 +242,14 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 		stopAllAnimations()
 	end
 
+	releaseSettled(rig)
+	const settled, snapshot = pcall(require("Recovery").settleRig, rig)
+	if settled then
+		previewSettled[rig] = snapshot
+	else
+		warn("[Eclipse] Rest pose check before preview: " .. tostring(snapshot))
+	end
+
 	local animInstance = Main.new(rig, keyframeSequence)
 	animInstance.Speed = 1
 	animInstance.Weight = 1
@@ -228,6 +277,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 		if State.currentAnimations[rig] == animInstance then
 			disconnectPreview(rig)
 			State.currentAnimations[rig] = nil
+			releaseSettled(rig)
 			previewGroup:remove(animInstance)
 			AnimationList.setPreview(previewButtons[rig], false)
 			previewButtons[rig] = nil
@@ -447,6 +497,20 @@ local function restoreUnparentedStateFromSequence(rig, keyframeSequence)
 					break
 				end
 			end
+		end
+	end
+end
+
+local function keepUnkeyedPlacement(rig, pivot)
+	if typeof(pivot) ~= "CFrame" or Properties.inheritedTransform(rig) then
+		return
+	end
+
+	const raw = State.Timeline:GetState()
+	for _, motor in Properties.list(rig, true) do
+		if motor.PropertyId == "CFrame" and not next(raw.Keyframes[motor] or {}) then
+			motor.Part1:SetAttribute("Default", require("Document").pack(pivot))
+			raw.DefaultPose[motor] = Properties.encode(pivot)
 		end
 	end
 end
@@ -865,7 +929,9 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 
 	ArmatureAnimation.read(keyframeSequence, rig, State.Timeline, sanitizeName, budget)
 	if not (options and options.KeepPropertyTracks) then
+		const placement = rig:IsA("Model") and rig:GetPivot()
 		Properties.read(keyframeSequence, rig, State.Timeline, sanitizeName)
+		keepUnkeyedPlacement(rig, placement)
 	end
 
 	if not bakedArmature then
@@ -1022,6 +1088,12 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 		return
 	end
 
+    local nativeCopy
+    local authoredRig = keyframeSequence and keyframeSequence:GetAttribute("EclipseAuthoredRigId")
+    if authoredRig and authoredRig ~= rig:GetAttribute("EclipseTrackId") and not keyframeSequence:GetAttribute("EclipseRawRecovery") and require("Import").isR15(rig) then
+        nativeCopy = require("Import").nativeR15(keyframeSequence)
+        keyframeSequence = nativeCopy or keyframeSequence
+    end
 	local previousLoading, previousThread = State.LoadingProject, State.ProjectLoadThread
 	State.LoadingProject = true
 	State.ProjectLoadThread = coroutine.running()
@@ -1089,6 +1161,10 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 
 	State.LoadingProject, State.ProjectLoadThread = previousLoading, previousThread
 	State.ProjectWorkStep = previousWorkStep
+	if nativeCopy then
+		if State.exportSequences[rig] == nativeCopy then State.exportSequences[rig] = nil end
+		nativeCopy:Destroy()
+	end
 	if not result[1] then
 		error(result[2], 0)
 	end
@@ -1132,6 +1208,11 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	CameraRig.resume(rig)
 	if State.LiveSession then
 		State.LiveSession.leave()
+	end
+
+	const claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
+	if not claimed then
+		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
 	end
 
 	if State.GreasePencil then
@@ -1185,6 +1266,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 
 	State.Timeline:ClearTimelineData()
 	Organization.reset()
+	clearRetainedData()
 	State.Timeline:LoadProjectSettings(keyframeSequence, settings)
 	AnimationEvents.loadSubtitles(settings or keyframeSequence)
 	State.Timeline:CaptureDefaultPose(State.currentRig)
@@ -1265,6 +1347,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings)
 		end
 
 		stopAllAnimations()
+		require("RigPose").captureHome(rig)
 		local pose = require("RigPose").capture(rig)
 		local attributes = {}
 		for object, properties in pose do
@@ -1361,6 +1444,10 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings)
 		return false
 	end
 
+	if not settings then
+		notifyUnmatched("animation")
+	end
+
 	return table.unpack(result, 2, result.n)
 end
 
@@ -1407,7 +1494,7 @@ populateAnimButtons = function(rig)
 end
 
 local function jumpToNearestSelectedLimbKeyframe(direction, byFrame, frameStep)
-	if not UI.isAnimatorActive() or (not byFrame and not State.currentRig) then
+	if not UI.isTransportActive() or (not byFrame and not State.currentRig) then
 		return
 	end
 
@@ -1481,11 +1568,13 @@ local function restoreRigToDefaultPose(rig)
 
 	local nativeRest, nativeSizes = ArmatureRuntime.nativeRestPose(rig)
 	require("Faces").restore(rig)
-	Properties.restoreDefaults(rig)
 	local master = rig and MasterControl.get(rig, true)
 	if master then
 		master.C0 = master.DefaultC0
 	end
+
+	Properties.restoreDefaults(rig)
+	require("RigPose").restoreHome(rig)
 
 	if rig then
 		Parenting.restoreDefaults(rig)
@@ -1548,6 +1637,7 @@ local function restoreRigToDefaultPose(rig)
 		end
 
 		if motor:IsA("Motor6D") then
+			require("RigPose").restoreLoadedC1(motor)
 			local stamped = motor:GetAttribute("EclipseAnimatorDefaultC0")
 			local defaultC0 = nativeRest[motor]
 				or motor:GetAttribute("EclipseArmaturePreviewC0")
@@ -1590,7 +1680,7 @@ local function restoreRigToDefaultPose(rig)
 
 	require("Recovery").restoreArmature(rig)
 	require("RigPose").assemble(rig)
-	require("PartRig").flush(rig)
+	require("PartRig").flush(rig, true)
 	for _, motor in restoredJoints do
 		motor:SetAttribute("EclipseAnimatorDefaultC0", nil)
 	end
@@ -1627,6 +1717,8 @@ local function suspendPreview()
 end
 
 local function gracefulShutdown()
+	Project.finalizeCurrentManipulation()
+	Project.finishLiveRecording(false)
 	stopAllAnimations()
 	suspendPreview()
 	if State.ScaleGizmo then
@@ -1681,7 +1773,7 @@ local function gracefulShutdown()
 			pcall(function()
 				for _, m in ipairs(RigTraversal.rigDescendants(rig)) do
 					if m:IsA("Motor6D") and m:GetAttribute("EclipseAddedObject") == true then
-						m.Enabled = false
+						require("RigPose").restoreObjectJoint(m)
 					end
 				end
 			end)
@@ -1761,6 +1853,8 @@ local function clearCurrentRig()
 		return
 	end
 
+	Project.finishLiveRecording(false)
+
 	if State.Timeline then
 		State.Timeline:GetState().Playing = false
 	end
@@ -1793,6 +1887,7 @@ local function clearCurrentRig()
 	Confirm.close(true)
 	EventPlayback.clear()
 	Organization.reset()
+	clearRetainedData()
 	stopAllAnimations()
 
 	if State.OnionSkin and State.OnionSkin.Clear then
@@ -1800,8 +1895,6 @@ local function clearCurrentRig()
 			State.OnionSkin:Clear()
 		end)
 	end
-
-	History.clear()
 
 	if State.Axis then
 		State.Axis:SelectBone(nil)
@@ -1816,7 +1909,7 @@ local function clearCurrentRig()
 			end)
 			for _, m in ipairs(RigTraversal.rigDescendants(rig)) do
 				if m:IsA("Motor6D") and m:GetAttribute("EclipseAddedObject") == true then
-					m.Enabled = false
+					require("RigPose").restoreObjectJoint(m)
 				end
 			end
 
@@ -1846,6 +1939,8 @@ local function clearCurrentRig()
 	end
 
 	require("NativeJoints").clear()
+	require("RigPose").forgetHome()
+	Properties.forget()
 	require("RigCleanup").run()
 	State.currentRig = nil
 	State.currentProjectSave = nil
@@ -1874,6 +1969,7 @@ local function clearCurrentRig()
 	UI.AnimatorFrame.Visible = false
 
 	UI.PluginActiveBool.Value = false
+	History.clear()
 end
 
 local function setProjectName(name)
@@ -2224,7 +2320,7 @@ local function sameAuthoredValue(a, b)
 	return true
 end
 
-local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulation)
+local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulation, collectRecords)
 	if not motorList or #motorList == 0 then
 		return 0
 	end
@@ -2325,6 +2421,10 @@ local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulati
 	end
 
 	State.currentProjectSaved = false
+	if collectRecords then
+		collectRecords(records)
+		return #records
+	end
 
 	local description
 	if #records == 1 then
@@ -2387,6 +2487,114 @@ local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulati
 	end, description, if manipulation then nil else capturedFrame)
 
 	return #records
+end
+
+local liveTake
+
+function Project.hasLiveRecording()
+	return liveTake ~= nil
+end
+
+function Project.finishLiveRecording(cancel)
+	local take = liveTake
+	if not take then return false end
+	liveTake = nil
+	if not next(take.records) then return false end
+	local function apply(which)
+		for _, frames in take.records do
+			for _, record in frames do
+				if record.motor.Parent then
+					applyKeyDataSnapshot(record.motor, record.frame, record.part, record.sanitizeName, record[which])
+				end
+			end
+		end
+		require("motionPath").markDirty()
+		if State.currentRig then
+			State.Timeline:ApplyPoseAtTime(State.currentRig, State.Timeline:GetState().CurrentTime)
+		end
+	end
+	if cancel then
+		apply("beforeSnapshot")
+	else
+		History.record(function() apply("beforeSnapshot") end, function() apply("afterSnapshot") end, "Live recording")
+	end
+	return true
+end
+
+function Project.captureLiveRecording(finishing)
+	local timeline = State.Timeline and State.Timeline:GetState()
+	local axis = State.Axis
+	local manipulating = axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
+	if not timeline or not manipulating or not UI.isAnimatorActive() or not State.currentRig
+		or timeline.Exporting or State.LoadingProject or State.PhysicsSimulating or History.isApplying()
+		or not timeline.Recording or not (timeline.Playing or finishing and liveTake)
+	then return nil end
+	local infos = State.manipulationMotors
+	if not infos or #infos == 0 then return nil end
+	if liveTake and (liveTake.infos ~= infos or liveTake.rig ~= State.currentRig) then
+		Project.finishLiveRecording(false)
+	end
+	if not liveTake then
+		liveTake = { infos = infos, rig = State.currentRig, baseline = {}, authored = {}, records = {} }
+		for _, info in infos do liveTake.baseline[info.motor] = info.startC0 end
+	end
+	local take = liveTake
+	if axis:IsBlenderRotateMode() then axis:FlushBlenderRotateInput() end
+	local records, values, handles = {}, {}, {}
+	for _, info in infos do
+		local motor = info.motor
+		if motor and motor.Parent and info.part and not info.skipIKRecord then
+			local value = motor.C0
+			if take.baseline[motor] and c0Changed(value, take.baseline[motor]) then
+				take.authored[motor] = true
+			end
+			if take.authored[motor] then
+				local frames = take.records[motor]
+				local previous = frames and frames[State.Timeline:TimeToFrame(timeline.CurrentTime)]
+				if not previous or previous.newC0 ~= value then
+					local record = table.clone(info)
+					record.forceFull, record.ikFollower = true, nil
+					table.insert(records, record)
+				end
+				values[motor] = value
+			end
+		end
+	end
+	for _, info in axis:GetManipulationSnapshots() or {} do
+		if info.motor and info.motor.Parent then handles[info.motor] = info.motor.C0 end
+	end
+	if #records > 0 then
+		recordKeyframesForMotors(records, "Live recording", {}, function(captured)
+			for _, record in captured do
+				local frames = take.records[record.motor]
+				if not frames then frames = {}; take.records[record.motor] = frames end
+				local previous = frames[record.frame]
+				if previous then
+					previous.afterSnapshot = record.afterSnapshot
+					previous.newC0 = record.newC0
+				else
+					frames[record.frame] = record
+				end
+			end
+		end)
+	end
+	return { take = take, values = values, handles = handles }
+end
+
+function Project.restoreLiveRecording(capture)
+	if not capture or capture.take ~= liveTake then return end
+	for motor, value in capture.values do
+		if motor.Parent then motor.C0 = value end
+	end
+	for motor, value in capture.handles do
+		if motor.Parent then motor.C0 = value end
+	end
+	for _, info in capture.take.infos do
+		if info.motor and info.motor.Parent then
+			capture.take.baseline[info.motor] = info.motor.C0
+			State.lastCFrames[info.motor] = info.motor.C0
+		end
+	end
 end
 
 local function getSelectedMotorListWithDefaults()
@@ -2464,55 +2672,56 @@ local function resetSelectedMotors(component)
 		return 0
 	end
 
-	local first = motorList[1].motor
-	local rig = Properties.is(first) and first.Rig or State.currentRig
-	local before = not Properties.is(first) and LimbIK.snapshot(rig) or nil
-	if not Properties.is(first) then
-		LimbIK.resetSelected(rig, motorList, component, Properties.scaleFactor)
-	end
-
+	local groups, nativeIK = {}, {}
 	for _, info in motorList do
-		if info.ikReset then
-			continue
+		local motor = info.motor
+		local owner = Properties.is(motor) and motor.Rig or nil
+		if not owner then
+			local part = motor.Part1
+			for _, rig in State.getAllRigs() do
+				if typeof(part) == "Instance" and (part == rig or part:IsDescendantOf(rig))
+					and (not owner or rig:IsDescendantOf(owner)) then
+					owner = rig
+				end
+			end
 		end
+		owner = owner or State.currentRig
+		groups[owner] = groups[owner] or {}
+		table.insert(groups[owner], info)
+	end
 
-		local locked = MotorMath.collectTrackParentLockedDescendants(rig, info.motor)
-		if component == "Position" then
-			info.motor.C0 = info.motor.C0.Rotation
-				+ info.defaultC0.Position * Properties.scaleFactor(info.motor)
-		else
-			info.motor.C0 = info.defaultC0.Rotation + info.motor.C0.Position
+	local recordedMotors = {}
+	for rig, infos in groups do
+		local property = Properties.is(infos[1].motor)
+		local before = not property and LimbIK.snapshot(rig) or nil
+		if not property then
+			LimbIK.resetSelected(rig, infos, component, Properties.scaleFactor)
 		end
-
-		MotorMath.restoreTrackParentLockedDescendants(locked)
+		for _, info in infos do
+			table.insert(recordedMotors, info)
+			if info.ikReset then continue end
+			local locked = MotorMath.collectTrackParentLockedDescendants(rig, info.motor)
+			if component == "Position" then
+				info.motor.C0 = info.motor.C0.Rotation + info.defaultC0.Position * Properties.scaleFactor(info.motor)
+			else
+				info.motor.C0 = info.defaultC0.Rotation + info.motor.C0.Position
+			end
+			MotorMath.restoreTrackParentLockedDescendants(locked)
+		end
+		local entry = not property and LimbIK.getRig(rig) or nil
+		if entry then
+			LimbIK.apply(rig, State.Timeline:GetState().CurrentTime, false)
+			HeadStabilizer.apply(rig, State.Timeline:GetState().CurrentTime, false, entry.motors, entry.map)
+		end
+		if before then nativeIK[rig] = { before = before, after = LimbIK.snapshot(rig) } end
+		if State.Rig then State.Rig:UpdateBonesFollowRig(rig) end
 	end
-
-	local transaction
-	local entry = not Properties.is(first) and LimbIK.getRig(rig) or nil
-	if entry then
-		LimbIK.apply(rig, State.Timeline:GetState().CurrentTime, false)
-		HeadStabilizer.apply(
-			rig,
-			State.Timeline:GetState().CurrentTime,
-			false,
-			entry.motors,
-			entry.map
-		)
-	end
-
-	if before then
-		transaction = {
-			rig = rig,
-			time = State.Timeline:GetState().CurrentTime,
-			motors = {},
-			graphs = {},
-			nativeIK = { [rig] = { before = before, after = LimbIK.snapshot(rig) } },
-		}
-	end
-
-	if State.Rig then
-		State.Rig:UpdateBonesFollowRig(rig)
-	end
+	motorList = recordedMotors
+	local transaction = next(nativeIK) and {
+		rig = State.currentRig,
+		time = State.Timeline:GetState().CurrentTime,
+		motors = {}, graphs = {}, nativeIK = nativeIK,
+	} or nil
 
 	if State.Axis and State.Axis:GetSelectedBone() then
 		State.Axis:RefreshAxis()
@@ -2525,7 +2734,7 @@ local function resetSelectedMotors(component)
 		transaction
 	)
 	if transaction then
-		transaction.nativeIK[rig].after = LimbIK.snapshot(rig)
+		for rig, snapshot in transaction.nativeIK do snapshot.after = LimbIK.snapshot(rig) end
 	end
 
 	return recorded
@@ -2630,7 +2839,7 @@ local function recordPartialKeyframesForChannels(targets, descriptionPrefix)
 	return #records
 end
 
-local function recordTimelineSelection(allTracks)
+local function recordTimelineSelection(allTracks, masterItem)
 	local timeline, rig, axis = State.Timeline, State.Rig, State.Axis
 	if
 		not timeline
@@ -2732,6 +2941,11 @@ local function recordTimelineSelection(allTracks)
 					end
 				end
 			end
+		end
+
+		if masterItem then
+			table.clear(selectedOwners)
+			selectOwner(masterItem)
 		end
 
 		if not next(selectedOwners) then
@@ -2844,6 +3058,11 @@ function Project.recordAllTrackKeyframes()
 	return recordTimelineSelection(true)
 end
 
+function Project.recordRigTrackKeys(item)
+	if not item or item._destroyed or item.disabled or not item.trackIsMaster or item.itemKind == "origin" then return 0 end
+	return recordTimelineSelection(true, item)
+end
+
 function Project.recordTrackKey(item)
 	local timeline, axis = State.Timeline, State.Axis
 	if
@@ -2911,6 +3130,23 @@ local function appendIKManipulationEntries(list)
 		return
 	end
 
+	local properties = State.Axis and State.Axis.GetMixedPropertyMotors and State.Axis:GetMixedPropertyMotors()
+	for _, member in properties or {} do
+		if member.Parent and member.Rig.Parent then
+			local exists = false
+			for _, entry in list do
+				if entry.motor == member then
+					exists = true
+					break
+				end
+			end
+
+			if not exists then
+				table.insert(list, { part = member.Part1, motor = member, startC0 = member.C0 })
+			end
+		end
+	end
+
 	LimbIK.appendManipulation(State.currentRig, list)
 	for _, chainBone in ipairs(BoneIK.gatherChainBones(State.currentRig)) do
 		local adapter = BoneMotor.get(chainBone)
@@ -2958,6 +3194,16 @@ local function finalizeCurrentManipulation()
 		or State.Axis:IsBlenderRotateMode()
 	if not wasManipulating then
 		return false
+	end
+
+	Project.captureLiveRecording(true)
+	if liveTake then
+		State.Axis:StopDrag()
+		Project.finishLiveRecording(false)
+		State.manipulationStartC0 = nil
+		State.manipulationMotor = nil
+		State.manipulationMotors = nil
+		return true
 	end
 
 	local snapshots, rigBefore, editRig, rigSnapshots, nativeIKSnapshots =
@@ -3069,6 +3315,7 @@ local function cancelCurrentManipulation()
 		return
 	end
 
+	Project.finishLiveRecording(true)
 	State.Axis:CancelDrag()
 	State.manipulationStartC0 = nil
 	State.manipulationMotor = nil
@@ -3115,28 +3362,48 @@ function syncObjectMotorStates()
 	for _, rig in ipairs(State.getAllRigs()) do
 		for _, m in ipairs(RigTraversal.rigDescendants(rig)) do
 			if m:IsA("Motor6D") and m:GetAttribute("EclipseAddedObject") == true then
-				m.Enabled = (State.activeObjectMotors[m] == true)
-					and not Organization.isRemoved(m.Part1)
+				if State.activeObjectMotors[m] == true and not Organization.isRemoved(m.Part1) then
+					require("RigPose").setObjectJoint(m, true)
+				else
+					require("RigPose").restoreObjectJoint(m)
+				end
 			end
 		end
 	end
 end
 
+local function refreshStructure(targets)
+	WorkBudget.run(function()
+		State.Timeline:EnsureTransformChannelStarts()
+		syncObjectMotorStates()
+		State.Timeline:InvalidateMotorListCache()
+		if structureBatch then
+			structureBatch.dirty = true
+			if targets and structureBatch.rigs ~= false then
+				structureBatch.rigs = structureBatch.rigs or {}
+				for rig in targets do
+					structureBatch.rigs[rig] = true
+				end
+			else
+				structureBatch.rigs = false
+			end
+
+			return
+		end
+
+		State.Rig:BuildRigHierarchy(State.currentRig)
+		for _, rig in ipairs(State.getAllRigs()) do
+			if not targets or targets[rig] then
+				State.Rig:CreateBonesForRig(rig)
+			end
+		end
+
+		State.Timeline:UpdatePlayhead()
+	end)
+end
+
 local function refreshTimelineAfterStructureChange()
-	State.Timeline:EnsureTransformChannelStarts()
-	syncObjectMotorStates()
-	State.Timeline:InvalidateMotorListCache()
-	if structureBatch then
-		structureBatch.dirty = true
-		return
-	end
-
-	State.Rig:BuildRigHierarchy(State.currentRig)
-	for _, rig in ipairs(State.getAllRigs()) do
-		State.Rig:CreateBonesForRig(rig)
-	end
-
-	State.Timeline:UpdatePlayhead()
+	refreshStructure(nil)
 end
 
 local function batchStructure(callback)
@@ -3158,7 +3425,7 @@ local function batchStructure(callback)
 
 	if batch.dirty and State.Timeline then
 		local flushed, flushError = xpcall(function()
-			refreshTimelineAfterStructureChange()
+			refreshStructure(batch.rigs or nil)
 			if batch.visuals then
 				for motor in State.Timeline:GetState().Keyframes do
 					State.Timeline:RefreshAllChannelDiamondsForMotor(motor)
@@ -3176,6 +3443,13 @@ local function batchStructure(callback)
 		end, debug.traceback)
 		if not flushed and result[1] then
 			result = table.pack(false, flushError)
+		end
+	end
+
+	if batch.changed and Project.structureChanged then
+		local saved, saveError = xpcall(Project.structureChanged, debug.traceback)
+		if not saved and result[1] then
+			result = table.pack(false, saveError)
 		end
 	end
 
@@ -3229,10 +3503,23 @@ local function captureRigMembership(rig)
 end
 
 local function setRigList(rigs)
-	State.currentRig = rigs[1]
+	const ordered = {}
+	for _, rig in rigs do
+		if rig.Parent then
+			table.insert(ordered, rig)
+		end
+	end
+
+	for _, rig in rigs do
+		if not rig.Parent then
+			table.insert(ordered, rig)
+		end
+	end
+
+	State.currentRig = ordered[1]
 	table.clear(State.extraRigs)
-	for i = 2, #rigs do
-		table.insert(State.extraRigs, rigs[i])
+	for i = 2, #ordered do
+		table.insert(State.extraRigs, ordered[i])
 	end
 
 	State.Axis:SetCurrentRig(State.currentRig)
@@ -3289,7 +3576,7 @@ local function detachRig(snapshot, organization)
 	for motor in snapshot.active do
 		State.activeObjectMotors[motor] = nil
 		if motor.Parent then
-			motor.Enabled = false
+			require("RigPose").restoreObjectJoint(motor)
 		end
 	end
 
@@ -3339,7 +3626,7 @@ local function attachRig(snapshot)
 		State.Rig:LockRigLimbs(snapshot.rig, true)
 	end
 
-	refreshTimelineAfterStructureChange()
+	refreshStructure({ [snapshot.rig] = true })
 	State.Timeline:ApplyPoseAtTime(State.currentRig, State.Timeline:GetState().CurrentTime)
 	State.currentProjectSaved = false
 end
@@ -3420,6 +3707,10 @@ local function addRigToTimeline(rig, options)
 	Project.finalizeCurrentManipulation()
 	local before = Organization.snapshot()
 	CameraRig.resume(rig)
+	const claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
+	if not claimed then
+		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
+	end
 	if
 		Properties.propertyOnly(rig)
 		and #Properties.list(rig, true) == 0
@@ -3447,7 +3738,7 @@ local function addRigToTimeline(rig, options)
 
 	State.Rig:LockRigLimbs(rig, true)
 
-	refreshTimelineAfterStructureChange()
+	refreshStructure({ [rig] = true })
 	if State.setWorkspaceSelection then
 		State.setWorkspaceSelection(false)
 	end
@@ -3474,7 +3765,9 @@ local function addRigToTimeline(rig, options)
 			Properties.propertyOnly(rig) and "OBJECT ADDED" or "RIG ADDED",
 			rig.Name .. " was added to the timeline."
 		)
-		if Project.structureChanged then
+		if structureBatch then
+			structureBatch.changed = true
+		elseif Project.structureChanged then
 			Project.structureChanged()
 		end
 	end
@@ -3551,6 +3844,7 @@ local function beginScoreDrag(axis)
 end
 
 Project.openEmptyProject = openEmptyProject
+Project.notifyUnmatched = notifyUnmatched
 Project.removeRigFromTimeline = removeRigFromTimeline
 Project.getCurrentRig = getCurrentRig
 Project.stopAllAnimations = stopAllAnimations
@@ -3601,10 +3895,18 @@ Project.gracefulShutdown = gracefulShutdown
 function Project.addSelectionToTimeline(selected, options)
 	selected = selected or getSelectedAnimatableRigs()
 	local added = 0
-	for _, object in selected do
-		if object.Parent and addRigToTimeline(object, options) then
-			added += 1
+	local function addAll()
+		for _, object in selected do
+			if object.Parent and addRigToTimeline(object, options) then
+				added += 1
+			end
 		end
+	end
+
+	if #selected > 1 then
+		batchStructure(addAll)
+	else
+		addAll()
 	end
 
 	return added

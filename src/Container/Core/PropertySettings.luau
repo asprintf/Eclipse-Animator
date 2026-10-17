@@ -217,7 +217,102 @@ function Settings.setPartTracks(rig, enabled)
 	end, "Toggle individual parts")
 end
 
+local function missing(rig)
+	return typeof(rig) == "Instance" and not rig:IsDescendantOf(game)
+end
+
+local function placeholder(rig)
+	for _, record in refs.State.MissingRigEntries or {} do
+		if record.holder == rig then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function restoreMissing(rig)
+	assert(not Edit.blocked(), "Finish the current edit first")
+	assert(missing(rig) and table.find(refs.State.getProjectRigs(), rig), "This item is no longer missing")
+	refs.Finalize()
+	const before = rig.Parent
+	local function place(parent)
+		rig.Parent = parent
+		if parent and CameraRig.isRig(rig) then
+			CameraRig.organize(rig, require("Project").getProjectExportName())
+		end
+
+		refs.RefreshStructure()
+		const timeline = refs.State.Timeline
+		if rig:IsDescendantOf(workspace) then
+			timeline:ApplyPoseAtTime(rig, timeline:GetState().CurrentTime)
+		end
+
+		refs.State.currentProjectSaved = false
+	end
+
+	place(workspace)
+	const after = rig.Parent
+	History.record(function()
+		place(before)
+	end, function()
+		place(after)
+	end, "Restore " .. rig.Name)
+end
+
+local function openMissing(rig)
+	Settings.close()
+	owner = rig
+	const restorable = not placeholder(rig)
+	window = Tool.new(refs, "EclipseItemSettings", "MISSING ITEM", Vector2.new(290, restorable and 176 or 146), false, function()
+		window = nil
+		owner = nil
+	end)
+	const frame = window.frame
+	const title = Tool.label(frame, "Item", rig.Name, UDim2.fromOffset(12, 33), UDim2.new(1, -24, 0, 21))
+	title.TextWrapped = false
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	const note = Tool.label(
+		frame,
+		"Note",
+		restorable and "This item was deleted from the place. Its keys are kept."
+			or "This saved item isn't in the place. Its keys are kept and saved.",
+		UDim2.fromOffset(12, 58),
+		UDim2.new(1, -24, 0, 34)
+	)
+	note.TextWrapped = true
+	note.TextTransparency = 0.25
+	if restorable then
+		Tool.button(frame, "RestoreRig", "RESTORE TO WORKSPACE", UDim2.new(0, 12, 1, -66), UDim2.new(1, -24, 0, 24), function()
+			Settings.close()
+			const ok, err = pcall(restoreMissing, rig)
+			if not ok then
+				Notification.show("RESTORE", (tostring(err):gsub("^.-:%d+: ", "")))
+			end
+		end)
+	end
+
+	const _, label = Tool.button(frame, "DeleteRig", "REMOVE FROM ANIMATION", UDim2.new(0, 12, 1, -36), UDim2.new(1, -24, 0, 24), function()
+		Settings.close()
+		refs.Remove(rig)
+	end)
+	label:SetAttribute("ThemeTxt", nil)
+	label.TextColor3 = Color3.fromRGB(245, 135, 148)
+	Theme.applyTree(frame)
+end
+
 function Settings.open(rig)
+	if refs and refs.Active() and refs.Remove and missing(rig) and table.find(refs.State.getProjectRigs(), rig) then
+		const ok, err = pcall(openMissing, rig)
+		if not ok then
+			warn("Eclipse could not open the missing item menu:", err)
+			Settings.close()
+			refs.Remove(rig)
+		end
+
+		return
+	end
+
 	if not refs or not refs.Active() or not table.find(refs.State.getAllRigs(), rig) then
 		return
 	end
@@ -341,6 +436,16 @@ function Settings.open(rig)
 		section(camera and "Camera target" or "Properties", trackCount * 10 + 2)
 	end
 
+	if rig:IsA("ParticleEmitter") then
+		local emit = Tool.make("Frame", list, "Emit", { Size = UDim2.new(1, -6, 0, 28), BackgroundTransparency = 1, LayoutOrder = trackCount * 10 + 3 })
+		local count = Tool.make("TextBox", emit, "Count", { Text = tostring(rig:GetAttribute("EmitCount") or 1), ClearTextOnFocus = false, Size = UDim2.new(0.4, -4, 1, 0), BackgroundTransparency = 0.5, TextSize = 12 })
+		count:SetAttribute("ThemeBg", "TopBtn")
+		count:SetAttribute("ThemeTxt", "Txt")
+		local button = Tool.make("TextButton", emit, "Add", { Text = "Emit() at playhead", Position = UDim2.fromScale(0.4, 0), Size = UDim2.fromScale(0.6, 1), TextSize = 12 })
+		button:SetAttribute("ThemeBg", "TopBtn")
+		button:SetAttribute("ThemeTxt", "Txt")
+		button.Activated:Connect(Events.vfxDisabled)
+	end
 	local rows = {}
 
 	local function refresh()
@@ -517,6 +622,34 @@ function Settings.open(rig)
 	label.TextColor3 = Color3.fromRGB(245, 135, 148)
 	Theme.applyTree(frame)
 end
+
+function Settings.setFaceValue(rig, id, value)
+	assert(refs and refs.Active() and not Edit.blocked(), "Finish the current edit first")
+	assert(Tracks.faceControls(rig), "This rig has no dynamic head")
+	local definition = Tracks.definition(rig, id)
+	assert(definition and definition.facial and typeof(value) == "number" and value == value and value >= 0 and value <= 1, "Enter a value from 0 to 1")
+	local timeline = refs.State.Timeline
+	local raw = timeline:GetState()
+	assert(not raw.Playing, "Pause playback to edit the face")
+	local motor = Tracks.enable(rig, id, true, raw)
+	local before = timeline:_snapshotMotorBucket(motor)
+	local frame = timeline:TimeToFrame(raw.CurrentTime)
+	timeline:RecordKeyframeForMotorAtCurrentTime(motor.Part1, motor, Tracks.encode(value), { Frame = frame, PropertyValue = value }, refs.State.UIHelpers.SanitizeName)
+	local after = timeline:_snapshotMotorBucket(motor)
+	local function apply(bucket)
+		timeline:_restoreMotorBucket(motor, bucket)
+		timeline:ApplyPoseAtTime(rig, raw.CurrentTime, { OnlyRig = true })
+		refs.State.currentProjectSaved = false
+	end
+	apply(after)
+	History.record(function() apply(before) end, function() apply(after) end, "Edit " .. definition.label, frame)
+	return motor
+end
+
+function Settings.openFaceControls(rig)
+	return require("PoseSliders").toggleFace(rig)
+end
+
 
 function Settings.init(options)
 	refs = options

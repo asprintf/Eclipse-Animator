@@ -39,7 +39,9 @@ function Data.copy(rows)
 					or action == "Enable"
 					or action == "Disable"
 				then
-					table.insert(out, { Mode = row.Mode, Path = path, Action = action })
+					local count = tonumber(row.Count)
+					if count and (count ~= count or math.abs(count) == math.huge) then count = nil end
+					table.insert(out, { Mode = row.Mode, Path = path, Action = action, Count = count and math.clamp(math.floor(count), 0, 100000) })
 				end
 			end
 		end

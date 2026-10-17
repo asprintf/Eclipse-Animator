@@ -20,6 +20,30 @@ E.fields = {
 	"Overshoot",
 }
 
+function E.isAutomaticBezier(key)
+	local points = key.BezierPoints or Defaults.BezierPoints
+	for i, value in { 0.42, 0, 0.58, 1 } do
+		if type(points[i]) ~= "number" or math.abs(points[i] - value) > 1e-7 then
+			return false
+		end
+	end
+	local handle = key.HandleType or Defaults.HandleType
+	return handle == "Automatic" or handle == "AutoClamped" or handle == "Vector"
+end
+
+function E.setOption(key, field, value)
+	key[field] = value
+	if (key.EasingStyle or Defaults.EasingStyle) == "Bezier"
+		and (field == "EasingDirection" and value == "Automatic"
+			or field == "HandleType" and (value == "Automatic" or value == "AutoClamped"))
+	then
+		key.BezierPoints = { 0.42, 0, 0.58, 1 }
+		if field == "EasingDirection" then
+			key.HandleType = "AutoClamped"
+		end
+	end
+end
+
 function E.clone(v)
 	if type(v) ~= "table" then
 		return v
@@ -117,7 +141,7 @@ function E.editAll(key, mutate, bucket, handleOnly)
 		end
 
 		mutate(draft)
-		table.insert(drafts, { target = target, field = field, value = draft })
+		table.insert(drafts, { target = target, field = field, value = draft, handle = source.HandleType })
 	end
 
 	for _, channel in pairs(key.Channels or {}) do
@@ -141,6 +165,11 @@ function E.editAll(key, mutate, bucket, handleOnly)
 		end
 
 		row.target[row.field] = next(overrides) and overrides or nil
+		if row.field == "ChannelEasing" and row.handle ~= row.value.HandleType then
+			row.target.HandleType = row.value.HandleType
+			row.target.BlenderHandles = nil
+			row.target.In, row.target.Out = nil, nil
+		end
 	end
 
 	require("GraphCurves").syncEasing(key, handleOnly, bucket)
@@ -195,6 +224,11 @@ function E.edit(key, id, mutate, bucket, handleOnly)
 
 	if point then
 		point.ChannelEasing = overrides
+		if before.HandleType ~= draft.HandleType then
+			point.HandleType = draft.HandleType
+			point.BlenderHandles = nil
+			point.In, point.Out = nil, nil
+		end
 		require("GraphCurves").syncEasing(key, handleOnly, bucket, id)
 		if handleOnly then
 			E.graphChanged(key, id)

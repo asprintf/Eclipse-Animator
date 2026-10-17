@@ -14,6 +14,8 @@ local RotationInput = require("RotationInput")
 local RotationCursor = require("RotateCursor")
 local Preferences = require("Preferences")
 local PresentationState = require("State")
+local PoseCache = require("cache")
+local TimelineRaw = require("RawState").Timeline
 local Axis = {}
 
 local RunService = game:GetService("RunService")
@@ -734,6 +736,30 @@ local function trackballRotation(cameraCF, delta, sensitivity)
 		snapped:Dot(cameraCF.RightVector)
 end
 
+const selectionMotorMemo = { list = {} }
+
+local function selectionMotors()
+	local memo = selectionMotorMemo
+	local rigModule = PresentationState.Rig
+	local revision = PoseCache.revision()
+	local time = TimelineRaw.CurrentTime
+	local parts = rigModule and rigModule._partToMotorCache
+	if
+		memo.bones ~= selectedBones
+		or memo.revision ~= revision
+		or memo.time ~= time
+		or memo.rig ~= currentRig
+		or memo.module ~= rigModule
+		or memo.parts ~= parts
+	then
+		memo.bones, memo.revision, memo.time = selectedBones, revision, time
+		memo.rig, memo.module, memo.parts = currentRig, rigModule, parts
+		table.clear(memo.list)
+	end
+
+	return memo.list
+end
+
 local function getSelectionCentroid(centerParts)
 	if centerParts == nil then
 		centerParts = false
@@ -745,9 +771,16 @@ local function getSelectionCentroid(centerParts)
 
 	local sum = Vector3.zero
 	local count = 0
-	for _, bone in ipairs(selectedBones) do
+	local motors = selectionMotors()
+	for index, bone in ipairs(selectedBones) do
 		if bone and bone.Parent then
-			local motor = getMotorForBone(bone)
+			local motor = motors[index]
+			if motor == nil then
+				motor = getMotorForBone(bone) or false
+				motors[index] = motor
+			end
+
+			motor = motor or nil
 			local pos
 			if CameraRig.isTransform(motor) then
 				pos = CameraRig.gizmoFrame(CameraRig.owner(motor)).Position
@@ -1755,7 +1788,8 @@ function Axis:GetPropertyTarget()
 	return propertySource
 end
 
-function Axis:SetPropertyTarget(motor)
+function Axis:SetPropertyTarget(motor, group, keepSelection)
+	self._propertyGroup = group
 	if propertySource ~= motor then
 		if propertyBone then
 			if selectedBone == propertyBone then
@@ -1790,14 +1824,39 @@ function Axis:SetPropertyTarget(motor)
 			IsEclipsePropertyGizmo = true,
 		}, {
 			__index = function(_, key)
-				if key == "C0" and motor.Rig:IsA("Attachment") then
-					return motor.Rig.WorldCFrame
+				if key == "C0" then
+					if motor.Rig:IsA("Attachment") then
+						return motor.Rig.WorldCFrame
+					elseif motor.Rig:IsA("BasePart") then
+						return motor.C0 * motor.Rig.PivotOffset
+					end
 				end
 
 				return motor[key]
 			end,
 			__newindex = function(_, key, value)
-				if key == "C0" and motor.Rig:IsA("Attachment") then
+				if key == "C0" and self._propertyGroup and #self._propertyGroup > 1 then
+					local current = propertyMotor.C0
+					local offset = value * current:Inverse()
+					local targets = {}
+					for _, member in self._propertyGroup do
+						if member.Parent and member.Rig.Parent then
+							local frame = member.Rig:IsA("Attachment") and member.Rig.WorldCFrame or member.C0
+							table.insert(targets, { motor = member, frame = offset * frame })
+						end
+					end
+					for _, entry in targets do
+						local member = entry.motor
+						if member.Rig:IsA("Attachment") then
+							local parent = member.Rig.WorldCFrame * member.Rig.CFrame:Inverse()
+							member.C0 = parent:ToObjectSpace(entry.frame)
+						else
+							member.C0 = entry.frame
+						end
+					end
+				elseif key == "C0" and motor.Rig:IsA("BasePart") then
+					motor.C0 = value * motor.Rig.PivotOffset:Inverse()
+				elseif key == "C0" and motor.Rig:IsA("Attachment") then
 					local parentFrame = motor.Rig.WorldCFrame * motor.Rig.CFrame:Inverse()
 					motor.C0 = parentFrame:ToObjectSpace(value)
 				else
@@ -1809,11 +1868,65 @@ function Axis:SetPropertyTarget(motor)
 
 	propertyBone.CFrame = propertyMotor.C0
 	propertyBone.Parent = getCamera()
+	if keepSelection then
+		return
+	end
+
 	if selectedBone ~= propertyBone then
 		self:SelectBone(propertyBone)
 	else
 		self:RefreshAxis()
 	end
+end
+
+local function topLevelProperties(motors)
+	local result = {}
+	for _, member in motors do
+		local nested = false
+		for _, parent in motors do
+			if
+				parent ~= member
+				and (parent.Rig:IsA("Model") or parent.Rig:IsA("BasePart"))
+				and member.Rig:IsDescendantOf(parent.Rig)
+			then
+				nested = true
+				break
+			end
+		end
+
+		if not nested then
+			table.insert(result, member)
+		end
+	end
+
+	return result
+end
+
+function Axis:SelectBonesWithProperties(bones, motors, lead)
+	motors = topLevelProperties(motors)
+	if lead and not table.find(motors, lead) then
+		lead = nil
+	end
+
+	self:SetPropertyTarget(lead or motors[1], motors, true)
+	local list = table.clone(bones)
+	if propertyBone then
+		if lead then
+			table.insert(list, propertyBone)
+		else
+			table.insert(list, 1, propertyBone)
+		end
+	end
+
+	self:SelectBones(list)
+end
+
+function Axis:GetMixedPropertyMotors()
+	if not propertyBone or #selectedBones < 2 or not table.find(selectedBones, propertyBone) then
+		return nil
+	end
+
+	return self._propertyGroup
 end
 
 function Axis:SelectBone(bone)
@@ -2554,7 +2667,8 @@ function Axis:StartBlenderRotate(mousePos, useTrackball, showCircle)
 	RotationCursor.start(
 		rotateData.pivotPos,
 		blenderRotateTrackball,
-		showCircle and math.max(24, (mousePos - rotateData.screenCenter).Magnitude) or nil
+		showCircle and math.max(24, (mousePos - rotateData.screenCenter).Magnitude) or nil,
+		function() return blenderRotateMode end
 	)
 
 	return true
@@ -2645,6 +2759,7 @@ function Axis:FlushBlenderRotateInput()
 end
 
 function Axis:StopBlenderRotate(discardPending)
+	RotationCursor.stop()
 	destroyDragGuides()
 	if not blenderRotateMode then
 		return
@@ -2677,7 +2792,6 @@ function Axis:StopBlenderRotate(discardPending)
 	rotateData.pendingMouse = nil
 	rotateData.pendingRotation = nil
 
-	RotationCursor.stop()
 	self:UpdateHover()
 end
 
@@ -3124,6 +3238,8 @@ function Axis:StartDrag(axis, mousePos)
 	dragData.gizmoStartCF = getGizmoPivotCFrame()
 	dragData.startWorldCF = motor.Part0.CFrame * dragData.startMotorC0
 	dragData.startMouse = mousePos
+	dragData.lastRotationMouse = nil
+	dragData.rotationSnapStep = nil
 	dragData.motor = motor
 	dragData.pivotPos = (#selectedBones > 1 and getSelectionCentroid(false))
 		or primaryPivot.Position
@@ -3341,6 +3457,10 @@ function Axis:ProcessDrag(currentMouse)
 	local motor = dragData.motor
 	local lockedDescendants = dragData.lockedDescendants
 		or captureLockedDescendants(motor, dragData.dragAllMotors)
+	if dragData.mode == "Rotation" or dragData.isSpinCore then
+		dragData.lastRotationMouse = currentMouse
+		dragData.rotationSnapStep = rotationSnapStep()
+	end
 
 	if dragData.isSpinCore then
 		local mouseDelta =
@@ -3584,15 +3704,17 @@ function Axis:ProcessDrag(currentMouse)
 				) / dragData.rotationScreenRadius
 			end
 		else
-			local currentVec = getMouseAxisPlaneVector(currentMouse, pivotPos, worldAxisDir)
-			if not currentVec or (currentMouse - center).Magnitude <= 6 then
+			local offset = currentMouse - center
+			local currentVec = Vector3.new(offset.X, -offset.Y, 0)
+			if currentVec.Magnitude <= 6 then
 				dragData.rotationVector = nil
 				return
 			end
 
-			local previousVec = dragData.rotationVector
+			local previousOffset = previousMouse and previousMouse - center
+			local previousVec = previousOffset and Vector3.new(previousOffset.X, -previousOffset.Y, 0)
 			dragData.rotationVector = currentVec
-			if not previousVec then
+			if not previousVec or previousVec.Magnitude <= 6 then
 				return
 			end
 
@@ -3607,7 +3729,8 @@ function Axis:ProcessDrag(currentMouse)
 				end
 			end
 
-			dragData.rotationAngle += signedAngleAroundAxis(previousVec, currentVec, worldAxisDir)
+			local direction = worldAxisDir:Dot(camera.CFrame.LookVector) > 0 and -1 or 1
+			dragData.rotationAngle += signedAngleAroundAxis(previousVec.Unit, currentVec.Unit, Vector3.zAxis) * direction
 		end
 
 		local angle = snapRotationAmount(precision(dragData, "angle", dragData.rotationAngle, 1 / 30))
@@ -3667,6 +3790,12 @@ function Axis:ProcessDrag(currentMouse)
 	end
 end
 
+function Axis:RefreshRotationModifiers()
+	if holdingAxis and dragData.lastRotationMouse and (dragData.mode == "Rotation" or dragData.isSpinCore) and dragData.rotationSnapStep ~= rotationSnapStep() then
+		return self:ProcessDrag(dragData.lastRotationMouse)
+	end
+end
+
 function Axis:RebaseAfterCameraLook(mouse)
 	if not finiteVector(mouse) then
 		return false
@@ -3709,6 +3838,7 @@ function Axis:RebaseAfterCameraLook(mouse)
 	data.startMotorC0, data.startMotorC1 = data.motor.C0, data.motor.C1
 	data.startWorldCF = data.motor.Part0.CFrame * data.motor.C0
 	data.startMouse, data.precision = mouse, nil
+	data.lastRotationMouse, data.rotationSnapStep = nil, nil
 	data.pivotPos = (#selectedBones > 1 and getSelectionCentroid(false)) or pivot.Position
 	local projected = camera:WorldToViewportPoint(data.pivotPos)
 	data.screenCenter = Vector2.new(projected.X, projected.Y)
@@ -3803,6 +3933,7 @@ function Axis:CancelDrag()
 end
 
 function Axis:StopDrag()
+	if blenderRotateMode then RotationCursor.stop() end
 	ArmatureRuntime.endDeferredEdits()
 
 	local wasHolding = holdingAxis
@@ -3816,6 +3947,7 @@ function Axis:StopDrag()
 	destroyDragGuides()
 
 	dragData.startMouse = nil
+	dragData.lastRotationMouse, dragData.rotationSnapStep = nil, nil
 	dragData.startTransform = nil
 	dragData.motor = nil
 	dragData.planeNormal = nil

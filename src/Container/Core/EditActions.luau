@@ -31,7 +31,7 @@ end
 
 function EditActions.Undo()
 	local timeline = getTimeline()
-	if not timeline or not History.canUndo() then
+	if not timeline then
 		return false
 	end
 
@@ -46,7 +46,7 @@ end
 
 function EditActions.Redo()
 	local timeline = getTimeline()
-	if not timeline or not History.canRedo() then
+	if not timeline then
 		return false
 	end
 

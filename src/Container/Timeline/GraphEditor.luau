@@ -1674,7 +1674,7 @@ action = function(name, payload)
 	end
 
 	if s.gesture then
-		endGesture(s, true)
+		endGesture(s, name ~= "play" and name ~= "playPause")
 	end
 
 	local channel = type(payload) == "table" and (payload.channel or payload.track) or nil
@@ -1706,6 +1706,7 @@ action = function(name, payload)
 	elseif name == "frameSelection" then
 		fit(s, true)
 	elseif name == "focusLost" then
+		s.playbackKey = nil
 		if s.gesture then
 			endGesture(s, true)
 		end
@@ -1765,6 +1766,11 @@ action = function(name, payload)
 			motors[item.track.motor] = true
 		end
 
+		if not next(motors) and channel then motors[channel.motor] = true end
+		if not next(motors) and type(payload) == "table" and payload.motor then motors[payload.motor] = true end
+		if not next(motors) then
+			for _, track in s.channels do if s.focusChannels[track.id] then motors[track.motor] = true end end
+		end
 		if not next(motors) and s.activeTrack then
 			motors[s.activeTrack.motor] = true
 		end
@@ -1791,6 +1797,11 @@ action = function(name, payload)
 			motors[item.track.motor] = true
 		end
 
+		if not next(motors) and channel then motors[channel.motor] = true end
+		if not next(motors) and type(payload) == "table" and payload.motor then motors[payload.motor] = true end
+		if not next(motors) then
+			for _, track in s.channels do if s.focusChannels[track.id] then motors[track.motor] = true end end
+		end
 		if not next(motors) and s.activeTrack then
 			motors[s.activeTrack.motor] = true
 		end
@@ -2069,6 +2080,14 @@ local function keyboard(s, input)
 			s.view:closeMenu()
 		end
 
+		return
+	end
+
+	if Shortcuts.matches("TogglePlayback", input, heldKeys) then
+		if not s.playbackKey then
+			s.playbackKey = key
+			action("playPause")
+		end
 		return
 	end
 
@@ -2567,14 +2586,14 @@ local function keyboard(s, input)
 		Shortcuts.matches("Undo", input, heldKeys)
 		or Shortcuts.matches("UndoAlternate", input, heldKeys)
 	then
-		History.undo()
+		History.shortcut("undo")
 		Editor.invalidate()
 	elseif
 		Shortcuts.matches("Redo", input, heldKeys)
 		or Shortcuts.matches("RedoAlternate", input, heldKeys)
 		or Shortcuts.matches("RedoShift", input, heldKeys)
 	then
-		History.redo()
+		History.shortcut("redo")
 		Editor.invalidate()
 	elseif Shortcuts.matches("Copy", input, heldKeys) then
 		action("copy")
@@ -2596,8 +2615,7 @@ local function keyboard(s, input)
 		s.view:openMenu(mousePosition(), "interpolation")
 	elseif Shortcuts.matches("GraphHandles", input, heldKeys) then
 		s.view:openMenu(mousePosition(), "handles")
-	elseif Shortcuts.matches("TogglePlayback", input, heldKeys) then
-		action("playPause")
+
 	elseif Shortcuts.matches("GraphPreviousKeyframe", input, heldKeys) then
 		local frame = State.Timeline:GetJumpKeyframe(currentFrame(), "Left", 1)
 		if frame then
@@ -3052,6 +3070,9 @@ function Editor.open()
 	end
 
 	local function ended(input)
+		if input.KeyCode == s.playbackKey then
+			s.playbackKey = nil
+		end
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			s.view.heldKeys[input.KeyCode] = nil
 		end
@@ -3187,6 +3208,7 @@ function Editor.open()
 	end
 
 	connect(s.connections, UserInputService.WindowFocusReleased, function()
+		s.playbackKey = nil
 		if not s.view.docked and s.gesture then
 			endGesture(s, true)
 		end
@@ -3250,6 +3272,14 @@ function Editor.init(options)
 	refs = options or {}
 	State.GraphEditor = Editor
 	unsubscribePreferences = Preferences.subscribe(function(key)
+		if key == "ColorKeysByInterpolation" then
+			if State.Timeline then
+				State.Timeline:RefreshAllKeyframeVisuals()
+				State.Timeline:RefreshAllChannelDiamondColors()
+			end
+			if session then session.dataDirty = true end
+			return
+		end
 		if key == "GraphAutoSmoothing" then
 			require("GraphCurves").resetAll()
 			local s = session

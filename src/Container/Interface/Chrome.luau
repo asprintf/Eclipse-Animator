@@ -77,6 +77,7 @@ function Chrome.header(window, title, z, reserved)
 	header:SetAttribute("ThemeBg", "Top")
 	local text = make("TextLabel", header, "Title", {
 		Text = title,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(10, 0),
 		Size = UDim2.new(1, -(reserved or 42), 1, 0),
 		BackgroundTransparency = 1,

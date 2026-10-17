@@ -11,7 +11,7 @@ local groups = {
 	Ctrl = { "LeftControl", "RightControl" },
 	Shift = { "LeftShift", "RightShift" },
 	Alt = { "LeftAlt", "RightAlt" },
-	Meta = { "LeftMeta", "RightMeta" },
+	Meta = { "LeftMeta", "RightMeta", "LeftSuper", "RightSuper" },
 }
 local order = { "Ctrl", "Shift", "Alt", "Meta" }
 local byId, values, listeners = {}, {}, {}
@@ -157,6 +157,12 @@ function Shortcuts.init(refs)
 	end
 
 	if ok and type(saved) == "table" then
+		for id, value in saved do
+			if byId[id] and type(value) == "table" and (value.Key == "LeftSuper" or value.Key == "RightSuper") then
+				saved[id] = { Key = false, Modifiers = {} }
+			end
+		end
+
 		for id, value in saved do
 			if byId[id] and not normalize(value) then
 				writer = function()
@@ -417,8 +423,11 @@ function Shortcuts.label(id)
 end
 
 function Shortcuts.format(id)
-	local value = values[id]
-	if not value or not value.Key then
+	return Shortcuts.describe(values[id])
+end
+
+function Shortcuts.describe(value)
+	if type(value) ~= "table" or not value.Key then
 		return "Unbound"
 	end
 
@@ -434,7 +443,7 @@ function Shortcuts.format(id)
 		Eight = "8",
 		Nine = "9",
 	}
-	local parts = table.clone(value.Modifiers)
+	local parts = table.clone(value.Modifiers or {})
 	table.insert(parts, digits[value.Key] or value.Key)
 	return table.concat(parts, " + ")
 end
@@ -655,6 +664,17 @@ function Shortcuts.aliasKey(id, key)
 	return name
 end
 
+local function groupHeld(keys, heldKeys)
+	for _, name in keys do
+		const key = Enum.KeyCode[name]
+		if Input:IsKeyDown(key) or heldKeys and heldKeys[key] then
+			return true
+		end
+	end
+
+	return false
+end
+
 function Shortcuts.matches(id, input, heldKeys)
 	if Input.isCapturedKey and Input.isCapturedKey(input.KeyCode) then
 		return false
@@ -680,11 +700,9 @@ function Shortcuts.matches(id, input, heldKeys)
 		return false
 	end
 
+	local ctrl, meta = false, false
 	for name, keys in groups do
-		local held = Input:IsKeyDown(Enum.KeyCode[keys[1]])
-			or Input:IsKeyDown(Enum.KeyCode[keys[2]])
-			or heldKeys and (heldKeys[Enum.KeyCode[keys[1]]] or heldKeys[Enum.KeyCode[keys[2]]])
-			or false
+		local held = groupHeld(keys, heldKeys)
 		local ok, down = pcall(function()
 			return input:IsModifierKeyDown(Enum.ModifierKey[name])
 		end)
@@ -692,12 +710,22 @@ function Shortcuts.matches(id, input, heldKeys)
 			held = down
 		end
 
-		if held ~= (table.find(value.Modifiers, name) ~= nil) then
+		if name == "Ctrl" then
+			ctrl = held
+		elseif name == "Meta" then
+			meta = held
+		elseif held ~= (table.find(value.Modifiers, name) ~= nil) then
 			return false
 		end
 	end
 
-	return true
+	const wantsCtrl = table.find(value.Modifiers, "Ctrl") ~= nil
+	const wantsMeta = table.find(value.Modifiers, "Meta") ~= nil
+	if wantsCtrl and not wantsMeta and meta then
+		ctrl, meta = true, false
+	end
+
+	return ctrl == wantsCtrl and meta == wantsMeta
 end
 
 function Shortcuts.isDown(id)
@@ -733,16 +761,69 @@ function Shortcuts.chord(input)
 		local ok, down = pcall(function()
 			return input:IsModifierKeyDown(Enum.ModifierKey[name])
 		end)
-		if
-			ok and down
-			or Input:IsKeyDown(Enum.KeyCode[keys[1]])
-			or Input:IsKeyDown(Enum.KeyCode[keys[2]])
-		then
+		if ok and down or groupHeld(keys) then
 			table.insert(value.Modifiers, name)
 		end
 	end
 
 	return normalize(value)
+end
+
+local legacyBindings = {
+	ToggleGizmoMode = { Key = "R", Modifiers = {} },
+	ToggleAxisSpace = { Key = "Y", Modifiers = {} },
+	RecordKeyframe = { Key = "Equals", Modifiers = {} },
+	ResetMotorPosition = { Key = "G", Modifiers = {} },
+	FitTimeline = { Key = "F", Modifiers = { "Shift" } },
+	GroupKeyframes = { Key = "G", Modifiers = { "Ctrl" } },
+	UngroupAllKeyframes = { Key = "U", Modifiers = { "Ctrl", "Shift" } },
+	Undo = { Key = "Z", Modifiers = { "Ctrl" } },
+	UndoAlternate = { Key = "Z", Modifiers = { "Shift" } },
+	Redo = { Key = "Z", Modifiers = { "Ctrl", "Shift" } },
+	RedoAlternate = { Key = "Y", Modifiers = { "Ctrl" } },
+	RedoShift = { Key = "Y", Modifiers = { "Shift" } },
+	CutKeyframes = { Key = "X", Modifiers = { "Ctrl" } },
+	Copy = { Key = "C", Modifiers = { "Ctrl" } },
+	CopyKeyframes = { Key = "C", Modifiers = { "Shift" } },
+	Paste = { Key = "V", Modifiers = { "Ctrl" } },
+	PasteKeyframes = { Key = "V", Modifiers = { "Shift" } },
+	PasteFlipped = { Key = "V", Modifiers = { "Ctrl", "Shift" } },
+	ApplyOnionSkin = { Key = "N", Modifiers = {} },
+	ToggleOnionSkin = { Key = "B", Modifiers = {} },
+	ClearOnionSkin = { Key = "B", Modifiers = { "Alt" } },
+	FocusSelection = { Key = "F", Modifiers = {} },
+	JumpKeyframeLeft = { Key = "J", Modifiers = {} },
+	JumpKeyframeRight = { Key = "K", Modifiers = {} },
+	SplitKeyframes = { Key = "M", Modifiers = {} },
+	SplitStride = { Key = "M", Modifiers = { "Shift" } },
+	UngroupKeyframes = { Key = "U", Modifiers = { "Ctrl" } },
+	AnimationSettings = { Key = "Eight", Modifiers = {} },
+	OpenKeyframeMenu = { Key = "Seven", Modifiers = {} },
+	AddObject = { Key = "Nine", Modifiers = {} },
+	ImportToRig = { Key = "I", Modifiers = { "Shift" } },
+	FlipPose = { Key = "R", Modifiers = { "Ctrl" } },
+	HideSelectedBones = { Key = "B", Modifiers = { "Ctrl" } },
+	FillFrames = { Key = "K", Modifiers = { "Shift" } },
+	StretchFrames = { Key = "Three", Modifiers = {} },
+	CaptureOnionSkin = { Key = "B", Modifiers = { "Shift" } },
+	RotateCameraGrid = { Key = "C", Modifiers = {} },
+	JumpToStart = { Key = "One", Modifiers = {} },
+	StepFrameLeft = { Key = "Four", Modifiers = {} },
+	StepFrameRight = { Key = "Six", Modifiers = {} },
+	ExportAnimation = { Key = "Five", Modifiers = {} },
+	SaveProject = { Key = "Zero", Modifiers = {} },
+	SaveAndCloseProject = { Key = "Slash", Modifiers = {} },
+	TogglePresentation = { Key = "H", Modifiers = { "Ctrl" } },
+	SelectAll = { Key = "F", Modifiers = { "Alt" } },
+	TogglePlayback = { Key = "Space", Modifiers = {} },
+}
+
+function Shortcuts.applyLegacy()
+    local changes = {}
+    for id, chord in legacyBindings do
+        if byId[id] then changes[id] = copy(chord) end
+    end
+    return Shortcuts.setMany(changes, true)
 end
 
 return Shortcuts

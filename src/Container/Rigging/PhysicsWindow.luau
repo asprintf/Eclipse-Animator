@@ -31,6 +31,17 @@ local function notify(message)
 	Notice.show("PHYSICS", message)
 end
 
+const STILL_REASONS = {
+	removed = "Nothing moved: the physics parts were deleted while simulating. Another plugin or script may be removing new parts, or the start pose is below FallenPartsDestroyHeight.",
+	hold = 'Nothing moved: "Stay still until hit" is on and no blast reached the parts. Turn it off or add a blast.',
+	gravity = "Nothing moved: Gravity is 0 and nothing pushed the parts. Raise Gravity or add a push.",
+	objects = "Nothing moved: Objects mode drops the parts as loose objects and they were already resting. For a ragdoll, switch to Ragdoll, then simulate again.",
+	limbs = "Nothing moved: none of the added parts are rig limbs joined by Motor6Ds, so they fell as loose objects and were already resting. Add a push or a blast to move them.",
+	anchored = "Nothing moved: another plugin or script kept anchoring the physics parts while simulating. Turn it off, then simulate again.",
+	frozen = "Nothing moved: Roblox physics did not start moving the parts within 3 seconds. Close plugins that anchor or move new parts, then simulate again.",
+	resting = "Nothing moved: every part started at rest on a surface and nothing pushed it. Add a push (X, Y or Z) or a blast to knock it over.",
+}
+
 local refs, window, warning, controls
 local revision = 0
 local connections = {}
@@ -41,6 +52,16 @@ local function numberText(value)
 	end
 
 	return (string.format("%.3f", value):gsub("0+$", ""):gsub("%.$", ""))
+end
+
+function Window.matchesNumber(text, value, vector)
+	local number = tonumber(text)
+	if not number or number ~= number or math.abs(number) == math.huge or type(value) ~= "number" then
+		return false
+	end
+	return number == value
+		or number == tonumber(numberText(value))
+		or vector == true and Vector3.new(number, 0, 0).X == value
 end
 
 local function errorText(err)
@@ -209,13 +230,14 @@ function Window.open()
 			"EclipsePhysicsWarning",
 			"PHYSICS",
 			Vector2.new(460, textHeight + 108),
-			false,
+			true,
 
 			function()
 				warning = nil
-			end
+			end,
+			{ Scrollable = true, Resizable = true }
 		)
-		local host, frame = warning, warning.frame
+		local host, frame = warning, warning.content
 		local body = Tool.label(
 			frame,
 			"Message",
@@ -263,11 +285,35 @@ function Window.open()
 		proceedText.TextSize = 14
 		proceedText.TextTransparency = 0.15
 		proceed:SetAttribute("ThemeBg", "MenuSel")
+		local scroll = host.frame.Body
+		local function layoutWarning()
+			if host.closed then return end
+			local scale = require("Motion").scale(host.frame)
+			local width = math.max(210, scroll.AbsoluteSize.X / scale - 6)
+			local height = game:GetService("TextService"):GetTextSize(body.Text:gsub("<[^>]+>", ""), body.TextSize, Enum.Font.RobotoMono, Vector2.new(width - 28, 10000)).Y + 8
+			local total = height + 70
+			frame.AnchorPoint = Vector2.new(0.5, 0.5)
+			frame.Position = UDim2.fromOffset(width / 2, total / 2)
+			frame.Size = UDim2.fromOffset(width, total)
+			body.AnchorPoint = Vector2.new(0.5, 0.5)
+			body.Position = UDim2.fromOffset(width / 2, 10 + height / 2)
+			body.Size = UDim2.fromOffset(width - 28, height)
+			for i, button in {cancel, proceed} do
+				button.AnchorPoint = Vector2.new(0.5, 0.5)
+				button.Size = UDim2.fromOffset((width - 36) / 2, 34)
+				button.Position = UDim2.fromOffset(14 + (i - 1) * (width - 20) / 2 + (width - 36) / 4, height + 39)
+			end
+			scroll.CanvasSize = UDim2.fromOffset(0, total)
+			scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+		end
+		table.insert(host.connections, scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutWarning))
+		layoutWarning()
+
 		return frame
 	end
 
 	local raw = refs.State.Timeline:GetState()
-	window = Tool.new(refs, "EclipsePhysics", "PHYSICS", Vector2.new(440, 676), false, function()
+	window = Tool.new(refs, "EclipsePhysics", "PHYSICS", Vector2.new(440, 676), true, function()
 		window = nil
 		controls = nil
 		revision += 1
@@ -279,7 +325,7 @@ function Window.open()
 		end
 
 		require("SceneSync").hide()
-	end, { Scrollable = true })
+	end, { Scrollable = true, Resizable = true })
 	local host, frame = window, window.content
 	local mode, chosen, busy = "Ragdoll", nil, false
 	local progress = "CANCEL"
@@ -384,6 +430,24 @@ function Window.open()
 		repaint()
 	end
 
+	local function addSelected()
+		const before = table.clone(Scene.get().entries)
+		Scene.add(mode)
+		if mode ~= "Ragdoll" then
+			return
+		end
+
+		for motor, entry in Scene.get().entries do
+			if not before[motor] and not entry.ragdoll then
+				notify(
+					Scene.part(motor).Name
+						.. " isn't a rig limb, so it falls as a loose object. To ragdoll a character, select the rig model itself, then Add selected."
+				)
+				return
+			end
+		end
+	end
+
 	Tool.button(
 		frame,
 		"AddSelected",
@@ -392,9 +456,7 @@ function Window.open()
 		UDim2.fromOffset(202, 26),
 
 		function()
-			setupAction(function()
-				Scene.add(mode)
-			end)
+			setupAction(addSelected)
 		end
 	)
 	Tool.button(
@@ -715,8 +777,8 @@ function Window.open()
 
 		if
 			chosen.settings.mode ~= mode
-			or chosen.settings.inherit ~= inherit()
-			or chosen.settings.selfCollision ~= collision()
+			or (chosen.settings.inherit == true) ~= inherit()
+			or (chosen.settings.selfCollision == true) ~= collision()
 			or (chosen.settings.detached == true) ~= detached()
 		then
 			return true
@@ -724,7 +786,7 @@ function Window.open()
 
 		for name, box in inputs do
 			if name == "X" or name == "Y" or name == "Z" then
-				if tonumber(box.Text) ~= (chosen.settings.velocity or Vector3.zero)[name] then
+				if not Window.matchesNumber(box.Text, (chosen.settings.velocity or Vector3.zero)[name], true) then
 					return true
 				end
 			elseif (name ~= "pathEnd" and name ~= "pathLaunch") or #Scene.paths() > 0 then
@@ -737,7 +799,7 @@ function Window.open()
 					value = value or 0
 				end
 
-				if tonumber(box.Text) ~= value then
+				if not Window.matchesNumber(box.Text, value) then
 					return true
 				end
 			end
@@ -766,6 +828,10 @@ function Window.open()
 			return
 		end
 
+		if next(Scene.get().entries) == nil then
+			local added, issue = pcall(addSelected)
+			if not added then notify(errorText(issue)) repaint() return end
+		end
 		local settings = {
 			mode = mode,
 			inherit = inherit(),
@@ -837,6 +903,16 @@ function Window.open()
 			busy = false
 			if ok then
 				chosen = result
+				Physics.preview(true)
+				Window.jump(result.first)
+				if result.still then
+					notify(
+						STILL_REASONS[result.stillReason]
+							or "Nothing moved in this simulation. Check the start and end frames, Gravity and the pushes, then simulate again."
+					)
+				else
+					notify("Simulation ready. Click PLAY to preview, then BAKE KEYS to keep it.")
+				end
 			else
 				notify(errorText(result))
 			end
@@ -874,6 +950,7 @@ function Window.open()
 			end
 
 			if refs.State.Timeline:IsExportLocked() then
+				notify("Wait for the export to finish before playing.")
 				return
 			end
 
@@ -882,8 +959,13 @@ function Window.open()
 				return
 			end
 
-			if not chosen or dirty() then
+			if not chosen then
+				notify("Simulate first, then select the simulation to play.")
 				return
+			end
+
+			if dirty() then
+				notify("Playing the last simulation. Click UPDATE SIM to preview changed settings.")
 			end
 
 			Window.jump(chosen.first)
@@ -906,7 +988,16 @@ function Window.open()
 		UDim2.fromOffset(132, 28),
 
 		function()
-			if not chosen or busy or dirty() then
+			if busy then
+				return
+			elseif not chosen then
+				notify("Simulate first, then select the simulation to bake.")
+				return
+			elseif refs.State.Timeline:GetState().Playing then
+				notify("Pause playback before baking keys.")
+				return
+			elseif dirty() then
+				notify("The simulation settings changed. Click UPDATE SIM, then BAKE KEYS.")
 				return
 			end
 
@@ -928,6 +1019,7 @@ function Window.open()
 
 				if ok then
 					chosen = nil
+					notify("Physics baked into animation keys.")
 				else
 					notify(errorText(result))
 				end
@@ -944,6 +1036,96 @@ function Window.open()
 		UDim2.fromOffset(132, 28),
 		Window.play
 	)
+	local body = host.frame.Body
+	local function place(object, x, y, width, height)
+		object.AnchorPoint = Vector2.new(0.5, 0.5)
+		object.Position = UDim2.fromOffset(x + width / 2, y + height / 2)
+		object.Size = UDim2.fromOffset(width, height)
+	end
+	local function layout()
+		if host.closed then return end
+		local scale = require("Motion").scale(host.frame)
+		local width = math.max(210, body.AbsoluteSize.X / scale - 6)
+		local height = body.AbsoluteSize.Y / scale
+		local usable = width - 24
+		local function buttons(items, x, y, w, minimum, h)
+			local columns = math.clamp(math.floor((w + 8) / (minimum + 8)), 1, #items)
+			local cell = (w - (columns - 1) * 8) / columns
+			for i, object in items do
+				place(object, x + ((i - 1) % columns) * (cell + 8), y + math.floor((i - 1) / columns) * (h + 8), cell, h)
+			end
+			return y + math.ceil(#items / columns) * (h + 8)
+		end
+		local function fields(names, parent, x, y, w, minimum)
+			local columns = math.clamp(math.floor((w + 8) / (minimum + 8)), 1, #names)
+			local cell = (w - (columns - 1) * 8) / columns
+			for i, name in names do
+				local left = x + ((i - 1) % columns) * (cell + 8)
+				local top = y + math.floor((i - 1) / columns) * 56
+				if name == "here" then
+					place(here, left, top + 22, cell, 26)
+				else
+					place(parent[name .. "Label"], left, top, cell, 20)
+					place(inputs[name].Parent, left, top + 22, cell, 26)
+				end
+			end
+			return y + math.ceil(#names / columns) * 56
+		end
+		place(bar, 12, 8, usable, 30)
+		for i, name in { "Ragdoll", "Objects" } do
+			place(tabs[name], 3 + (i - 1) * usable / 2, 3, usable / 2 - 6, 24)
+		end
+		place(target, 12, 44, usable, 22)
+		local top = buttons({frame.AddSelected, frame.ClearParticipants}, 12, 72, usable, 100, 26)
+		top = buttons({guide, clearGuide, forces}, 12, top, usable, 100, 26) + 8
+		local wide = usable >= 720
+		local listWidth = wide and math.floor(usable * 0.38) or usable
+		local settingsX = wide and 12 + listWidth + 16 or 12
+		local settingsWidth = wide and usable - listWidth - 16 or usable
+		local inner = settingsWidth - 20
+		local extraY = fields({"gravity", "bounce", "friction", "X", "Y", "Z"}, extra, 10, 8, inner, 104)
+		local names = {"Inherit", "SelfCollision", "Hold", "Detached"}
+		local columns = inner >= 360 and 2 or 1
+		local cell = (inner - (columns - 1) * 12) / columns
+		for row = 1, math.ceil(#names / columns) do
+			local rowHeight = 0
+			for column = 1, columns do
+				local name = names[(row - 1) * columns + column]
+				if name then
+					local button, help = extra[name], extra[name .. "Hint"]
+					local x = 10 + (column - 1) * (cell + 12)
+					local textHeight = game:GetService("TextService"):GetTextSize(help.Text, help.TextSize, Enum.Font.RobotoMono, Vector2.new(cell, 1000)).Y + 4
+					place(button, x, extraY, cell, 24)
+					place(button.Label, 23, 0, cell - 23, 24)
+					place(help, x, extraY + 24, cell, textHeight)
+					rowHeight = math.max(rowHeight, 24 + textHeight + 8)
+				end
+			end
+			extraY += rowHeight
+		end
+		local function settings(y)
+			y = fields({"first", "last", "speed", "here"}, frame, settingsX, y, settingsWidth, 90)
+			local pathHeight = fields({"pathEnd", "pathLaunch"}, pathTiming, 0, 0, settingsWidth, 110)
+			place(pathTiming, settingsX, y, settingsWidth, pathHeight)
+			y += pathHeight + 6
+			place(extra, settingsX, y, settingsWidth, extraY)
+			y += extraY + 12
+			return buttons({simulate, bake, remove}, settingsX, y, settingsWidth, 100, 28) + 4
+		end
+		local settingsHeight = settings(0)
+		local listHeight = wide and math.max(100, height - top - 44, settingsHeight - 32)
+			or math.max(72, height - top - settingsHeight - 44)
+		place(previews, 12, top, math.max(70, listWidth - 116), 24)
+		place(fresh, 12 + listWidth - 108, top, 108, 24)
+		place(clips, 12, top + 32, listWidth, listHeight)
+		local bottom = settings(wide and top or top + 32 + listHeight + 12)
+		local total = math.max(bottom, top + 32 + listHeight + 12)
+		place(frame, 0, 0, width, total)
+		body.CanvasSize = UDim2.fromOffset(0, total)
+		body.ScrollingDirection = Enum.ScrollingDirection.Y
+	end
+	table.insert(host.connections, body:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+
 	repaint = function()
 		if host.closed then
 			return
@@ -972,7 +1154,17 @@ function Window.open()
 			chosen = nil
 		end
 
-		if listed ~= list then
+		local listChanged = not listed or #listed ~= #list
+		if not listChanged then
+			for i, clip in list do
+				if listed[i] ~= clip then
+					listChanged = true
+					break
+				end
+			end
+		end
+
+		if listChanged then
 			listed = list
 			for _, child in clips:GetChildren() do
 				if child:IsA("GuiObject") then
@@ -1071,11 +1263,11 @@ function Window.open()
 		end
 
 		local playing = refs.State.Timeline:GetState().Playing
-		simulate.Interactable = busy or valid and not playing
+		simulate.Interactable = busy or not playing
 		simulate:SetAttribute("Ready", simulate.Interactable)
 		simulate.TextLabel.Text = busy and progress or chosen and "UPDATE SIM" or "SIMULATE"
-		bake.Interactable = not busy and not playing and chosen ~= nil and not dirty()
-		remove.Interactable = not busy and (playing or chosen ~= nil and not dirty())
+		bake.Interactable = not busy
+		remove.Interactable = not busy
 		remove.TextLabel.Text = playing and "STOP" or "PLAY"
 		for _, button in { bake, remove } do
 			button:SetAttribute("Ready", button.Interactable)
@@ -1105,13 +1297,7 @@ function Window.open()
 		end
 
 		pathTiming.Visible = true
-		extra.Position = UDim2.fromOffset(12, 400)
-		previews.Position = UDim2.fromOffset(12, 174)
-		fresh.Position = UDim2.fromOffset(312, 174)
-		clips.Position = UDim2.fromOffset(12, 202)
-		for i, button in { simulate, bake, remove } do
-			button.Position = UDim2.fromOffset(12 + (i - 1) * 142, 636)
-		end
+		layout()
 	end
 
 	local elapsed = 0

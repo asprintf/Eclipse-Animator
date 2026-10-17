@@ -127,6 +127,32 @@ function Binding.fit(pairs)
 	local rotation = if #pairs >= 3 and variance > 1e-10
 		then bestRotation(covariance)
 		else pairs[1].target.Rotation * pairs[1].source.Rotation:Inverse()
+    local direction, spread
+    for _, pair in pairs do
+        local delta = pair.source.Position - sourceCenter
+        if not spread or delta.Magnitude > spread then direction, spread = delta, delta.Magnitude end
+    end
+    local collinear = true
+    if spread and spread > 1e-5 then
+        for _, pair in pairs do
+            if (pair.source.Position - sourceCenter):Cross(direction.Unit).Magnitude > spread * 1e-5 then
+                collinear = false
+                break
+            end
+        end
+    end
+    if collinear then
+        local oriented = pairs[1].target.Rotation * pairs[1].source.Rotation:Inverse()
+        local error, bestError = 0, 0
+        for _, pair in pairs do
+            local a, b = pair.source.Position - sourceCenter, pair.target.Position - targetCenter
+            if a.Magnitude > 1e-7 and b.Magnitude > 1e-7 then
+                error += (oriented * a.Unit - b.Unit).Magnitude
+                bestError += (rotation * a.Unit - b.Unit).Magnitude
+            end
+        end
+        if error <= bestError + 1e-5 then rotation = oriented end
+    end
 	local scale = 1
 	if variance > 1e-10 then
 		local numerator = 0
@@ -155,6 +181,63 @@ function Binding.fit(pairs)
 		"The exported rest skeleton does not match the selected rig"
 	)
 	return frame, scale, maximum
+end
+
+function Binding.followers(data)
+	const objects, skinned, direct, cache = {}, {}, {}, {}
+	for _, object in data.objects or {} do
+		if typeof(object) == "table" and typeof(object.name) == "string" then
+			objects[object.name] = object
+		end
+	end
+
+	for _, item in data.mesh_bindings or {} do
+		local active = nil
+		for _, binding in item.bindings or {} do
+			if binding.kind == "SKIN" then
+				skinned[item.object] = true
+			elseif
+				typeof(binding.bone) == "string"
+				and binding.mute ~= true
+				and (tonumber(binding.influence) or 1) >= 1 - 1e-6
+			then
+				active = if active == nil then binding.bone else false
+			end
+		end
+
+		if active then
+			direct[item.object] = active
+		end
+	end
+
+	local function resolve(name)
+		if typeof(name) ~= "string" then
+			return nil
+		end
+
+		const cached = cache[name]
+		if cached ~= nil then
+			return cached or nil
+		end
+
+		cache[name] = false
+		const object = objects[name]
+		local bone = false
+		if object and not skinned[name] then
+			if direct[name] then
+				bone = direct[name]
+			elseif object.parent_type == "BONE" and typeof(object.parent_bone) == "string" then
+				bone = object.parent_bone
+			elseif typeof(object.parent) == "string" then
+				bone = resolve(object.parent) or false
+			end
+		end
+
+		cache[name] = bone
+		return bone or nil
+	end
+
+	return resolve, objects
 end
 
 function Binding.plan(data, rig)

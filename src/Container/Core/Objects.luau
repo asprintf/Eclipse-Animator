@@ -85,6 +85,7 @@ function Objects.catalog(model)
 	if Objects.kind(model) == "Letterbox" then
 		table.insert(result, { id = "FollowFOV", label = "Follow FOV", kind = "boolean" })
 		table.insert(result, { id = "AlwaysOnTop", label = "Always on top", kind = "boolean" })
+		table.insert(result, { id = "Depth", label = "Depth", kind = "number", optional = true })
 		table.insert(result, { id = "ZIndex", label = "ZIndex", kind = "number", optional = true })
 		for _, id in
 			model:GetAttribute("EffectStyle") == "Solid" and { "TopSize", "BottomSize" } or {
@@ -106,6 +107,7 @@ function Objects.catalog(model)
 end
 
 function Objects.read(model, id)
+	if id == "Depth" then return model:GetAttribute("EffectDepth") or model:GetAttribute("EffectReferenceDepth") or 1.2 end
 	if id == "ZIndex" then
 		return model:GetAttribute("EffectZIndex")
 			or (model:GetAttribute("EffectStyle") == "Solid" and 0 or 1)
@@ -228,6 +230,7 @@ function Objects.build(value, camera, aspect)
 		/ require("CameraRig").DEPTH
 	model:SetAttribute("EffectReferenceFOV", camera.fov)
 	model:SetAttribute("EffectReferenceDepth", depth)
+	model:SetAttribute("EffectReferenceAspect", aspect or 16 / 9)
 	local height = 2 * depth * math.tan(math.rad(camera.fov) * 0.5)
 	local width = height * (aspect or 16 / 9)
 	local cf = camera.cf
@@ -462,6 +465,15 @@ function Objects.paint(model, visible, time)
 	local color2 = Objects.read(model, "Color2")
 	local rotation = Objects.read(model, "GradientRotation")
 	local solid = model:GetAttribute("EffectStyle") == "Solid"
+	if solid and not model:GetAttribute("EffectReferenceAspect") then
+		local topPart = model:FindFirstChild("Top")
+		local depth = model:GetAttribute("EffectReferenceDepth") or 1.2
+		local fov = model:GetAttribute("EffectReferenceFOV") or 70
+		local height = 2 * depth * math.tan(math.rad(math.clamp(fov, 1, 120)) * 0.5)
+		if topPart and topPart:IsA("BasePart") and height > 0 then
+			model:SetAttribute("EffectReferenceAspect", math.max(0.01, topPart.Size.X / height / 1.2))
+		end
+	end
 	local top = Objects.read(model, "AlwaysOnTop") ~= false
 	local layer = require("layer")
 	local z = Objects.read(model, "ZIndex")
@@ -508,7 +520,7 @@ function Objects.paint(model, visible, time)
 				end
 			end
 
-			layer.update(part, alpha > 0 and top, z, true)
+			layer.update(part, alpha > 0, z, true, not top and Objects.read(model, "Depth") or nil, model:GetAttribute("EffectReferenceAspect"))
 		else
 			part.Transparency = 1
 			local original = part:GetAttribute("EffectOriginalSize")

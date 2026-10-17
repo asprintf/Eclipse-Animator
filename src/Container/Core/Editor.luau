@@ -203,7 +203,6 @@ function Editor.open(timeline, track, id, anchor)
 	local tabs, pages, numericFields = {}, {}, {}
 	local speed, durationLabel, duration
 	local selectedTab = event.Subtitle and "Subtitle"
-		or #(event.Emits or {}) > 0 and "Emit"
 		or SoundData.has(event.Sounds) and "Sound"
 		or "Event"
 	local sessionSound
@@ -414,18 +413,18 @@ function Editor.open(timeline, track, id, anchor)
 	)
 	round(tabBar, 5)
 	outline(tabBar, 0.35)
-	for index, tabTitle in { "Event", "Emit", "Subtitle", "Code Begin", "Code End", "Sound" } do
+	const tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
+	for index, tabTitle in tabTitles do
 		local tab = button(
 			tabBar,
 			tabTitle .. "Tab",
 			(
 				tabTitle == "Code Begin" and "Begin"
 				or tabTitle == "Code End" and "End"
-				or tabTitle == "Emit" and "VFX"
 				or tabTitle
 			),
-			UDim2.new((index - 1) / 6, 2, 0, 2),
-			UDim2.new(1 / 6, -4, 0, 26)
+			UDim2.new((index - 1) / #tabTitles, 2, 0, 2),
+			UDim2.new(1 / #tabTitles, -4, 0, 26)
 		)
 		neutralHover(tab)
 		tabs[tabTitle] = tab
@@ -487,124 +486,6 @@ function Editor.open(timeline, track, id, anchor)
 		Editor.close(timeline)
 		require("SubtitleEditor").open(track, id)
 	end)
-	local Picker = require("EffectPicker")
-	local Data = require("ClipboardRows")
-	local action, actionButtons = "Emit", {}
-
-	local function eventAction(rows)
-		local chosen
-		for _, row in Data.copy(rows) do
-			local value = row.Action or "Emit"
-			if chosen and chosen ~= value then
-				return nil
-			end
-
-			chosen = value
-		end
-
-		return chosen or action
-	end
-
-	local choose = button(
-		pages.Emit,
-		"ChooseTargets",
-		"Choose targets…",
-		UDim2.fromOffset(0, 34),
-		UDim2.new(1, -64, 0, 30)
-	)
-	local clear = button(
-		pages.Emit,
-		"ClearEmits",
-		"Clear",
-		UDim2.new(1, -58, 0, 34),
-		UDim2.fromOffset(58, 30)
-	)
-	local summary =
-		label(pages.Emit, "Summary", "", UDim2.fromOffset(0, 68), UDim2.new(1, 0, 0, 18))
-
-	local function paintEmits()
-		local current = track.Events[id]
-		if not current then
-			return
-		end
-
-		action = eventAction(current.Emits)
-		for value, control in actionButtons do
-			control.Text = (action == value and "\u{2713} " or "")
-				.. (value == "Emit" and "Emit / pulse" or value)
-		end
-
-		local count = #Picker.selection(track.Rig, current.Emits, action):export()
-		summary.Text = count == 0 and "nothing selected"
-			or tostring(count) .. (count == 1 and " effect selected" or " effects selected")
-		clear.Interactable = #Data.copy(current.Emits) > 0
-		clear.TextTransparency = clear.Interactable and 0 or 0.6
-	end
-
-	session.openEmitPicker = function()
-		if session.closing or session.emitPicker or not track.Events[id] then
-			return
-		end
-
-		Editor.commit(timeline)
-		session.emitPicker = Picker.open({
-			window = window,
-			root = track.Rig,
-			entries = track.Events[id].Emits,
-			action = action,
-			label = label,
-			button = button,
-			apply = function(entries)
-				if session.closing or timeline._eventEditor ~= session or not track.Events[id] then
-					return
-				end
-
-				change("Emits", entries)
-				Editor.commit(timeline)
-				paintEmits()
-			end,
-			closed = function()
-				session.emitPicker = nil
-				place(session, restingPosition(window))
-			end,
-		})
-	end
-
-	choose.Activated:Connect(session.openEmitPicker)
-	clear.Activated:Connect(function()
-		change("Emits", {})
-		Editor.commit(timeline)
-		paintEmits()
-	end)
-	for index, value in { "Emit", "Enable", "Disable" } do
-		local control = button(
-			pages.Emit,
-			value .. "Action",
-			value,
-			UDim2.new((index - 1) / 3, 0, 0, 0),
-			UDim2.new(1 / 3, -4, 0, 28)
-		)
-		actionButtons[value] = control
-		control.Activated:Connect(function()
-			if session.closing or not track.Events[id] then
-				return
-			end
-
-			action = value
-			local rows = Data.copy(track.Events[id].Emits)
-			for _, row in rows do
-				row.Action = value
-			end
-
-			rows = Picker.selection(track.Rig, rows, value):export()
-			change("Emits", rows)
-			Editor.commit(timeline)
-			paintEmits()
-		end)
-	end
-
-	paintEmits()
-
 	local eventPage = pages.Event
 	local markerIndex, painting = 1, false
 	local count =
@@ -734,16 +615,7 @@ function Editor.open(timeline, track, id, anchor)
 	for _, field in { "CodeBegin", "CodeEnd" } do
 		local page = pages[field == "CodeBegin" and "Code Begin" or "Code End"]
 		local isEnd = field == "CodeEnd"
-		local notice = label(
-			page,
-			"CodePreviewNotice",
-			"Runs in exported cutscenes; Studio preview skips custom code.",
-			UDim2.new(),
-			UDim2.new(1, 0, 0, 28)
-		)
-		notice.TextSize = 11
-		notice.TextWrapped = true
-		local shell = fieldShell(page, field, UDim2.fromOffset(0, 32), UDim2.new(1, 0, 1, -32))
+		local shell = fieldShell(page, field, UDim2.new(), UDim2.fromScale(1, 1))
 		local scroll = tag(
 			make("ScrollingFrame", shell, "CodeScroll", {
 				Position = UDim2.fromOffset(2, 2),
@@ -760,7 +632,7 @@ function Editor.open(timeline, track, id, anchor)
 			"Scr"
 		)
 		local code = textBox(scroll, field, event[field], true)
-		code.PlaceholderText = "Exported cutscene code..."
+		code.PlaceholderText = "Event code..."
 		code.Size = UDim2.fromOffset(WIDTH - 38, 94)
 		code.AutomaticSize = Enum.AutomaticSize.XY
 		code.TextWrapped = false
@@ -985,10 +857,6 @@ function Editor.close(timeline)
 	Editor.commit(timeline)
 	if session.sound then
 		session.sound.close()
-	end
-
-	if session.emitPicker then
-		session.emitPicker.close(true)
 	end
 
 	session.closing = true

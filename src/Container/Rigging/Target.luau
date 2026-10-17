@@ -87,8 +87,11 @@ function Target.attachmentFrame(rig, time)
 		return
 	end
 
+	local motor = rig.RootPart:FindFirstChild("AttachToPart")
+	local offset = require("PivotSpace").get(motor) or Vector3.zero
 	if time == nil then
-		return object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame
+		local world = object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame
+		return world * CFrame.new(offset)
 	end
 
 	local Parenting = require("Parenting")
@@ -103,7 +106,7 @@ function Target.attachmentFrame(rig, time)
 			return State.Timeline:EvaluateMotorC0(motor, at)
 		end
 	).worldAt
-	return Target.linkWorld(link, time, Target.parentSampler(worldAt))
+	return Target.linkWorld(link, time, Target.parentSampler(worldAt)) * CFrame.new(offset)
 end
 
 function Target.hasAttachment(rig, keys)
@@ -237,31 +240,71 @@ function Target.reference(object)
 	}
 end
 
+local misses = {}
+
+local function within(object, id)
+	local node = object
+	while node and node ~= game do
+		if node:GetAttribute("EclipseTrackId") == id then
+			return true
+		end
+
+		node = node.Parent
+	end
+
+	return false
+end
+
+local function tagged(object, link)
+	return object ~= nil
+		and object:GetAttribute("EclipseCameraTargetId") == link.id
+		and (not link.rigId or within(object, link.rigId))
+end
+
 function Target.resolve(link)
 	if typeof(link) ~= "table" then
 		return
 	end
 
-	local object = objects[link.id]
+	local object = link.id and objects[link.id]
 	if object and object:IsDescendantOf(workspace) then
 		return object
 	end
 
-	object = nil
-	for _, rig in State.getAllRigs() do
-		if link.rigId and rig:GetAttribute("EclipseTrackId") == link.rigId then
-			object = walk(rig, link.path)
-			if object then
-				break
+	const scene = link.scene and walk(workspace, link.scene) or nil
+	object = if tagged(scene, link) then scene else nil
+	local fallback
+	if not object then
+		for _, rig in State.getAllRigs() do
+			if link.rigId and rig:GetAttribute("EclipseTrackId") == link.rigId then
+				const found = walk(rig, link.path)
+				if tagged(found, link) then
+					object = found
+					break
+				end
+
+				fallback = fallback or found
 			end
 		end
 	end
 
-	if not object and link.scene then
-		object = walk(workspace, link.scene)
+	if not object and link.id and (misses[link.id] or 0) < os.clock() then
+		const matches = {}
+		for _, candidate in workspace:GetDescendants() do
+			if (candidate:IsA("BasePart") or candidate:IsA("Bone")) and tagged(candidate, link) then
+				table.insert(matches, candidate)
+			end
+		end
+
+		if #matches == 1 then
+			object = matches[1]
+		else
+			misses[link.id] = os.clock() + 2
+		end
 	end
 
-	if object then
+	object = object or fallback or scene
+	if object and link.id then
 		objects[link.id] = object
 	end
 

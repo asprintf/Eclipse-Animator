@@ -8,6 +8,8 @@ local cameras = setmetatable({}, { __mode = "k" })
 local TYPE = "EclipseCameraTypeBeforeControl"
 local OWNED = "EclipseCameraOwned"
 local LEASE = "EclipseCameraLease"
+local FOV = "EclipseCameraFOVBeforeControl"
+local FOV_MODE = "EclipseCameraFOVModeBeforeControl"
 
 local function leaseFor(camera, create)
 	local core = game:GetService("CoreGui")
@@ -244,6 +246,16 @@ local function restore(camera, expected)
 			cameraType(lease and lease:GetAttribute("Before") or camera:GetAttribute(TYPE))
 	end
 
+	local fov = camera:GetAttribute(FOV)
+	if camera.Parent and typeof(fov) == "number" and fov == fov and fov >= 1 and fov <= 120 then
+		local mode = camera:GetAttribute(FOV_MODE)
+		for _, value in Enum.FieldOfViewMode:GetEnumItems() do
+			if value.Name == mode then camera.FieldOfViewMode = value break end
+		end
+		camera.FieldOfView = fov
+	end
+	camera:SetAttribute(FOV, nil)
+	camera:SetAttribute(FOV_MODE, nil)
 	camera:SetAttribute(OWNED, nil)
 	camera:SetAttribute(TYPE, nil)
 	camera:SetAttribute(LEASE, nil)
@@ -273,6 +285,8 @@ function Recovery.acquire(camera)
 		lease:SetAttribute("Token", entry.token)
 		lease:SetAttribute("Before", entry.kind.Name)
 		cameras[camera] = entry
+		if camera:GetAttribute(FOV) == nil then camera:SetAttribute(FOV, camera.FieldOfView) end
+		if camera:GetAttribute(FOV_MODE) == nil then camera:SetAttribute(FOV_MODE, camera.FieldOfViewMode.Name) end
 		camera:SetAttribute(TYPE, entry.kind.Name)
 		camera:SetAttribute(OWNED, true)
 		camera:SetAttribute(LEASE, entry.token)
@@ -328,7 +342,7 @@ function Recovery.maintain(camera)
 	return true
 end
 
-function Recovery.recover(scope)
+function Recovery.recover(scope, localOnly)
 	local removed, restored = 0, 0
 	local functionScan = function(parent)
 		local legacy = false
@@ -357,7 +371,7 @@ function Recovery.recover(scope)
 		return legacy
 	end
 
-	functionScan(scope)
+	if not localOnly then functionScan(scope) end
 	for _, object in scope:GetChildren() do
 		if not object:IsA("Camera") then
 			continue
@@ -375,6 +389,8 @@ function Recovery.recover(scope)
 			restored += 1
 		end
 	end
+
+	if localOnly then return { removed = removed, restored = restored } end
 
 	for _, object in require("RigTraversal").descendants(scope) do
 		if not poses[object] and not joints[object] then
@@ -452,12 +468,131 @@ function Recovery.cleanup()
 	end
 end
 
+const STAMP_TOKEN = "EclipseAnimatorStampToken"
+const REST_C0 = "EclipseAnimatorDefaultC0"
+const REST_SIZE = "EclipseAnimatorDefaultSize"
+const HOME_C1 = "EclipseAnimatorDefaultC1"
+const LOADED_C1 = "EclipseAnimatorLoadedC1"
+
+local function inUse(model)
+	const State = require("State")
+	for _, rig in State.getAllRigs and State.getAllRigs() or {} do
+		if rig == model or rig:IsDescendantOf(model) or model:IsDescendantOf(rig) then
+			return true
+		end
+	end
+
+	return false
+end
+
+function Recovery.applyRest(scope, state)
+	if typeof(scope) ~= "Instance" or not scope.Parent then
+		return nil
+	end
+
+	const owner = scope:IsA("Model") and scope or scope:FindFirstAncestorOfClass("Model") or scope
+	const token = owner:GetAttribute(STAMP_TOKEN)
+	const objects = require("RigTraversal").descendants(scope)
+	table.insert(objects, 1, scope)
+	const changes = {}
+	for _, object in objects do
+		if
+			object:GetAttribute("EclipseArmatureSkinningHelper")
+			or object:GetAttribute(STAMP_TOKEN) ~= token
+		then
+			continue
+		end
+
+		if object:IsA("Motor6D") and not (state and state.DefaultPose[object]) then
+			const rest = object:GetAttribute(REST_C0)
+			if typeof(rest) == "CFrame" and not object.C0:FuzzyEq(rest, 1e-6) then
+				table.insert(changes, { object, "C0", rest })
+			end
+
+			const home, loaded = object:GetAttribute(HOME_C1), object:GetAttribute(LOADED_C1)
+			if
+				typeof(home) == "CFrame"
+				and (typeof(loaded) ~= "CFrame" or object.C1:FuzzyEq(loaded, 1e-5))
+				and not object.C1:FuzzyEq(home, 1e-6)
+			then
+				table.insert(changes, { object, "C1", home })
+			end
+		elseif object:IsA("BasePart") and not (state and state.DefaultSize[object]) then
+			const size = object:GetAttribute(REST_SIZE)
+			if typeof(size) == "Vector3" and (object.Size - size).Magnitude > 1e-6 then
+				table.insert(changes, { object, "Size", size })
+			end
+		end
+	end
+
+	if #changes == 0 then
+		return nil
+	end
+
+	const snapshot = { values = {}, parts = {}, frames = {} }
+	for _, object in require("RigTraversal").descendants(owner) do
+		if object:IsA("BasePart") then
+			table.insert(snapshot.parts, object)
+			table.insert(snapshot.frames, object.CFrame)
+		end
+	end
+
+	for _, change in changes do
+		table.insert(snapshot.values, { change[1], change[2], change[1][change[2]] })
+		change[1][change[2]] = change[3]
+	end
+
+	if owner:IsA("Model") then
+		require("RigPose").assemble(owner)
+	end
+
+	return snapshot
+end
+
+function Recovery.restoreSnapshot(snapshot)
+	if type(snapshot) ~= "table" then
+		return
+	end
+
+	for index = #snapshot.values, 1, -1 do
+		const entry = snapshot.values[index]
+		if entry[1].Parent then
+			entry[1][entry[2]] = entry[3]
+		end
+	end
+
+	const parts, frames = {}, {}
+	for index, part in snapshot.parts do
+		if part.Parent then
+			table.insert(parts, part)
+			table.insert(frames, snapshot.frames[index])
+		end
+	end
+
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+function Recovery.settleRig(rig)
+	if
+		typeof(rig) ~= "Instance"
+		or not rig:IsA("Model")
+		or not rig:IsDescendantOf(workspace)
+		or inUse(rig)
+	then
+		return nil
+	end
+
+	return Recovery.applyRest(rig, nil)
+end
+
 function Recovery.init(plugin)
 	if unload then
 		unload:Disconnect()
 	end
 
-	Recovery.recover(workspace)
+	Recovery.recover(workspace, true)
 	unload = plugin.Unloading:Connect(Recovery.cleanup)
 end
 
@@ -1501,7 +1636,7 @@ end
 local autosave, recoveryWindow
 
 function Recovery.migrateSession(session)
-	if session.stopped or session.legacyImported or session.migratingLegacy then
+	if session.stopped or not session.journal or session.legacyImported or session.migratingLegacy then
 		return
 	end
 
@@ -1522,19 +1657,20 @@ end
 
 function Recovery.checkpoint()
 	local session = autosave
-	if not session or session.busy or session.stopped then
+	if not session or session.busy or session.stopped or not session.journal then
 		return false
 	end
 
 	local refs = session.refs
 	local state = refs.State
 	local timeline = state.Timeline
+	require("WorkBudget").settle()
 	if
 		not timeline
 		or not refs.Active()
 		or state.LoadingProject
 		or state.PhysicsSimulating
-		or state.LiveSession and state.LiveSession.isJoined and state.LiveSession.isJoined()
+		or state.LiveSession and state.LiveSession.recoveryToken and state.LiveSession.recoveryToken() == nil
 	then
 		return false
 	end
@@ -1572,10 +1708,12 @@ function Recovery.checkpoint()
 		return false
 	end
 
-	session.busy = true
+	session.busy = coroutine.running()
 	local archive
 	local revision = session.revision
 	local keyframes = raw.Keyframes
+	local live = state.LiveSession
+	local liveToken = live and live.recoveryToken and live.recoveryToken()
 	local cancelled = false
 	local ok, result = xpcall(function()
 		local identity = state.currentProjectSave
@@ -1595,6 +1733,7 @@ function Recovery.checkpoint()
 
 		local function current()
 			local valid = not session.stopped
+				and (not live or not live.recoveryToken or live.recoveryToken() == liveToken)
 				and session.revision == revision
 				and state.Timeline == timeline
 				and timeline:GetState().Keyframes == keyframes
@@ -1716,7 +1855,19 @@ function Recovery.openAutosaves()
 	end
 
 	local legacyErrors = session.legacyErrors or 0
-	local rows, errors = session.journal:list()
+	local rows, errors = {}, 0
+	if session.journal then
+		local listed, found, issues = pcall(session.journal.list, session.journal)
+		if listed then
+			rows, errors = found, issues
+		else
+			errors = 1
+			warn("[Eclipse recovery] " .. tostring(found))
+		end
+	else
+		status.Text = session.status
+	end
+
 	errors += legacyErrors
 	local seen = {}
 	local count = 0
@@ -1842,8 +1993,8 @@ function Recovery.initAutosave(refs)
 		status = "Automatic recovery saves in this place after editing settles.",
 	}
 	autosave = session
-	session.journal =
-		Recovery.newPlaceRecoveryJournal(require("root").get("EclipseRecovery", true), {
+	const opened, journal = xpcall(function()
+		return Recovery.newPlaceRecoveryJournal(require("root").get("EclipseRecovery", true), {
 			get = function(key)
 				return refs.Plugin:GetSetting(key)
 			end,
@@ -1856,11 +2007,24 @@ function Recovery.initAutosave(refs)
 			end,
 			transaction = require("ProjectData").withSettingsWriter,
 		}, "Place_" .. tostring(game.PlaceId))
+	end, debug.traceback)
+	if opened then
+		session.journal = journal
+	else
+		session.due = math.huge
+		session.status = "Recovery copies could not be opened in this place. Save the project and the Studio place manually."
+		warn("[Eclipse recovery] " .. tostring(journal))
+	end
+
 	local unsubscribe = require("History").subscribe(function()
 		session.revision += 1
 		session.due = math.min(session.due, math.max(os.clock() + 5, session.lastWrite + 30))
 	end)
 	local connection = game:GetService("RunService").Heartbeat:Connect(function()
+		if type(session.busy) == "thread" and coroutine.status(session.busy) == "dead" then
+			session.busy = false
+		end
+
 		if session.stopped or session.busy or os.clock() < session.due then
 			return
 		end
@@ -1876,16 +2040,19 @@ function Recovery.initAutosave(refs)
 	local label = assert(button:FindFirstChildWhichIsA("TextLabel"))
 	label.Text = "RECOVERY"
 	button.Parent = refs.HomeMenu
-	local style = require("Style").bind(button, label)
-	button.MouseEnter:Connect(style.hover)
-	button.MouseLeave:Connect(style.idle)
-	button.MouseButton1Down:Connect(style.open)
-	button.Activated:Connect(function()
-		style.hover()
-		Recovery.openAutosaves()
+	button.Activated:Connect(Recovery.openAutosaves)
+	const styled, issue = pcall(function()
+		const style = require("Style").bind(button, label)
+		button.MouseEnter:Connect(style.hover)
+		button.MouseLeave:Connect(style.idle)
+		button.MouseButton1Down:Connect(style.open)
+		button.Activated:Connect(style.hover)
+		require("Theme").applyTree(button)
+		style.idle()
 	end)
-	require("Theme").applyTree(button)
-	style.idle()
+	if not styled then
+		warn("[Eclipse recovery] " .. tostring(issue))
+	end
 
 	function session.stop()
 		if session.stopped then

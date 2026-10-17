@@ -418,7 +418,50 @@ local function build(refs, options, progress)
 		end
 
 		require("context").dependencies(context)
+		local captureRoots = table.clone(rigs)
+		for object, kind in rootKinds do
+			if kind == "Bound" and not table.find(captureRoots, object) then table.insert(captureRoots, object) end
+		end
 		local referenceFields = context.referenceFields
+		local boundLinks = {}
+		local function bound(part)
+			while part do
+				if rootKinds[part] then return rootKinds[part] == "Bound" end
+				part = part.Parent
+			end
+			return false
+		end
+		local linked
+		repeat
+			linked = false
+			for source in copies do
+				if not (source:IsA("JointInstance") or source:IsA("WeldConstraint")) or not source.Enabled or not source.Part0 or not source.Part1 then continue end
+				for _, reverse in { false, true } do
+					local parent = reverse and source.Part1 or source.Part0
+					local child = reverse and source.Part0 or source.Part1
+					if bound(child) and not boundLinks[child] and (not bound(parent) or boundLinks[parent]) then
+						boundLinks[child] = { joint = source, parent = parent, reverse = reverse, offset = parent.CFrame:ToObjectSpace(child.CFrame) }
+						linked = true
+					end
+				end
+			end
+		until not linked
+		local function boundWorld(part, visiting)
+			local link = boundLinks[part]
+			if not link then return part.CFrame end
+			visiting = visiting or {}
+			assert(not visiting[part], "Cycle in bound export parts: " .. part:GetFullName())
+			visiting[part] = true
+			local joint = link.joint
+			local offset = link.offset
+			if joint:IsA("JointInstance") then
+				offset = joint.C0 * (joint:IsA("Motor6D") and joint.Transform or CFrame.identity) * joint.C1:Inverse()
+				if link.reverse then offset = offset:Inverse() end
+			end
+			local result = boundWorld(link.parent, visiting) * offset
+			visiting[part] = nil
+			return result
+		end
 		for source, copy in copies do
 			local dependency = false
 			local ancestor = source
@@ -452,7 +495,7 @@ local function build(refs, options, progress)
 							"CastShadow",
 						}
 					do
-						channel(source, key)
+						channel(source, key, nil, key == "CFrame" and boundLinks[source] and function() return boundWorld(source) end or nil)
 					end
 
 					channel(source, "LocalTransparencyModifier", nil, function()
@@ -584,6 +627,15 @@ local function build(refs, options, progress)
 				continue
 			end
 
+			local controls = Properties.faceControls(rig)
+			if controls and controls ~= rig then
+				for _, motor in Properties.list(rig) do
+					if motor.Definition.facial then
+						local name = motor.PropertyId:sub(14)
+						channel(controls, name)
+					end
+				end
+			end
 			if Objects.is(rig) then
 				table.insert(data.Effects, ids[rig])
 				if Objects.kind(rig) == "Letterbox" then
@@ -635,7 +687,7 @@ local function build(refs, options, progress)
 			else
 				for _, motor in Properties.list(rig) do
 					local id = motor.PropertyId
-					if rig:IsA("Model") then
+					if rig:IsA("Model") or motor.Definition.facial or motor.Definition.trigger then
 						continue
 					end
 
@@ -726,7 +778,6 @@ local function build(refs, options, progress)
 						if
 							event.CodeBegin ~= ""
 							or event.CodeEnd ~= ""
-							or #(event.Emits or {}) > 0
 							or #(event.Sounds or {}) > 0
 							or #Events.markers(event) > 0
 						then
@@ -739,6 +790,7 @@ local function build(refs, options, progress)
 							copy.CodeBegin = nil
 							copy.CodeEnd = nil
 							copy.Subtitle = nil
+							copy.Emits = nil
 							copy.Sounds = {}
 							local SoundData = require("SoundData")
 							for _, sound in SoundData.copy(event.Sounds) do
@@ -834,7 +886,7 @@ local function build(refs, options, progress)
 			end
 		end
 
-		restore = Snapshot.new(rigs, raw, surfaces)
+		restore = Snapshot.new(captureRoots, raw, surfaces)
 		local slice = os.clock()
 		local lastTime = raw.CurrentTime
 		local frameSet = {}
@@ -980,7 +1032,7 @@ local function build(refs, options, progress)
 					assert(present[i] == rig and rig.Parent, "An actor changed during export")
 				end
 
-				restore = Snapshot.new(rigs, raw, surfaces)
+				restore = Snapshot.new(captureRoots, raw, surfaces)
 				slice = os.clock()
 			end
 		end
@@ -1078,10 +1130,8 @@ function Bake.build(refs, options, progress)
 		local recording = raw.Recording
 		raw.Recording = false
 		local result = table.pack(xpcall(function()
-			return require("EventPreview").withCleanScene(refs.State.Timeline, function()
-				return require("Cache").withPreview(raw, function()
-					return build(refs, options, progress)
-				end)
+			return require("Cache").withPreview(raw, function()
+				return build(refs, options, progress)
 			end)
 		end, debug.traceback))
 		raw.Recording = recording

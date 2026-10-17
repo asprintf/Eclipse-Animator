@@ -101,6 +101,19 @@ local function contentBuckets()
 	return result
 end
 
+local function liveMotor(motor)
+	if typeof(motor) == "Instance" then
+		return motor.Parent ~= nil
+	end
+
+	if typeof(motor) ~= "table" or motor.IsEclipseProperty then
+		return true
+	end
+
+	const part = motor.Part1
+	return typeof(part) ~= "Instance" or part.Parent ~= nil
+end
+
 return function(Timeline)
 	function Timeline:GetState()
 		return TimelineState
@@ -140,8 +153,8 @@ return function(Timeline)
 
 		local lastFrame = nil
 
-		for _, bucket in pairs(contentBuckets()) do
-			if bucket then
+		for motor, bucket in pairs(contentBuckets()) do
+			if bucket and liveMotor(motor) then
 				for frameNumber, key in pairs(bucket) do
 					if
 						GraphCurves.hasKeyContent(bucket, key)
@@ -179,7 +192,7 @@ return function(Timeline)
 		if require("Preferences").get("ContinuousTimeline") then
 			finish = self:FrameToTime(self:GetMaxFrame())
 		else
-			local last = self:GetLastKeyframeFrame() or 0
+			local last = self:GetLastKeyframeFrame(true) or 0
 			for _, clip in PhysicsCache.list(TimelineState) do
 				last = math.max(last, clip.last)
 			end
@@ -188,6 +201,10 @@ return function(Timeline)
 				if effect.enabled ~= false then
 					last = math.max(last, effect.start + effect.duration)
 				end
+			end
+
+			if last <= 0 then
+				last = self:GetMaxFrame()
 			end
 
 			finish = self:FrameToTime(last)
@@ -256,6 +273,7 @@ return function(Timeline)
 		end
 
 		if rig then
+			require("RigPose").captureHome(rig)
 			if preserveCurrent then
 				Properties.captureDefaults(rig)
 			else
@@ -263,7 +281,9 @@ return function(Timeline)
 			end
 		end
 
-		if rig and not preserveCurrent then
+		if rig and preserveCurrent then
+			require("Recovery").applyRest(rig, nil)
+		elseif rig then
 			require("RigPose").recoverStamps(rig)
 		end
 
@@ -288,11 +308,13 @@ return function(Timeline)
 
 				TimelineState.DefaultPose[m] = c0
 				m:SetAttribute("EclipseAnimatorDefaultC0", c0)
+				require("RigPose").claimStamp(rig, m)
 			elseif m:IsA("Bone") and not m:GetAttribute("EclipseArmatureSkinningHelper") then
 				local adapter = BoneMotor.get(m)
 				local c0 = adapter.C0
 				TimelineState.DefaultPose[adapter] = c0
 				m:SetAttribute("EclipseAnimatorDefaultC0", c0)
+				require("RigPose").claimStamp(rig, m)
 			end
 		end
 
@@ -303,6 +325,7 @@ return function(Timeline)
 			TimelineState.DefaultPose[motor] = nativeRest[motor]
 				or (typeof(motor) == "table" and motor.DefaultC0 or motor.C0)
 			motor:SetAttribute("EclipseAnimatorDefaultC0", nativeRest[motor] or motor.C0)
+			require("RigPose").claimStamp(rig, motor)
 			TimelineState.ParentingDefaults[motor] = Parenting.captureDefault(motor)
 			TimelineState.DefaultWorldPose[motor] =
 				Parenting.worldOf(motor, TimelineState.MotorByPart)
@@ -316,6 +339,7 @@ return function(Timeline)
 					"EclipseAnimatorDefaultSize",
 					(not preserveCurrent and nativeSizes[p]) or p.Size
 				)
+				require("RigPose").claimStamp(rig, p)
 			end
 		end
 
@@ -333,6 +357,7 @@ return function(Timeline)
 		end
 
 		if root then
+			require("RigPose").captureHome(root)
 			if preserveCurrent then
 				Properties.captureDefaults(root)
 			else
@@ -344,11 +369,14 @@ return function(Timeline)
 			return
 		end
 
-		if not preserveCurrent then
+		if preserveCurrent then
+			require("Recovery").applyRest(root, TimelineState)
+		else
 			require("RigPose").recoverStamps(root, TimelineState)
 		end
 
 		self:InvalidateMotorListCache()
+		const owner = root:IsA("Model") and root or root:FindFirstAncestorOfClass("Model")
 		local motors = Parenting.collectMotors(root)
 		if root:IsA("Motor6D") and root.Part0 and root.Part1 then
 			table.insert(motors, root)
@@ -368,6 +396,7 @@ return function(Timeline)
 				TimelineState.DefaultPose[motor] = nativeRest[motor]
 					or (typeof(motor) == "table" and motor.DefaultC0 or motor.C0)
 				motor:SetAttribute("EclipseAnimatorDefaultC0", nativeRest[motor] or motor.C0)
+				require("RigPose").claimStamp(owner, motor)
 				TimelineState.ParentingDefaults[motor] = Parenting.captureDefault(motor)
 				TimelineState.DefaultWorldPose[motor] =
 					Parenting.worldOf(motor, TimelineState.MotorByPart)
@@ -386,6 +415,7 @@ return function(Timeline)
 					"EclipseAnimatorDefaultSize",
 					(not preserveCurrent and nativeSizes[part]) or part.Size
 				)
+				require("RigPose").claimStamp(owner, part)
 			end
 		end
 

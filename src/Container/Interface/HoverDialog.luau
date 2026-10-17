@@ -4,8 +4,28 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local TweenService = game:GetService("TweenService")
+const RunService = game:GetService("RunService")
+const Input = require("UserInputService")
 local hover = {}
 local hoverWait = 0.1
+const CHECK_INTERVAL = 0.1
+
+local function shownOn(object)
+	local current = object
+	while current do
+		if current:IsA("LayerCollector") then
+			return current.Enabled, current
+		end
+
+		if current:IsA("GuiObject") and not current.Visible then
+			return false
+		end
+
+		current = current.Parent
+	end
+
+	return false
+end
 
 function hover.initialize(ui: Frame, mouse: Mouse)
 	local label = ui.Information
@@ -92,12 +112,86 @@ function hover.initialize(ui: Frame, mouse: Mouse)
 	end
 
 	ui.Visible = false
+	self:_track(ui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if self.open and not self.destroyed then
+			self:_cancelPosition()
+			ui.Position = self:_position(Vector2.new(mouse.x, mouse.y))
+		end
+	end))
 	self:_track(mouse.Move:Connect(function()
-		if not self.dragOwner and self.open and not self.bindings[self.causedElement] then
+		if
+			not self.dragOwner
+			and self.open
+			and (not self.bindings[self.causedElement] or not self:_hovering(self.causedElement))
+		then
+			self:disappear()
+		end
+	end))
+	self:_track(Input.InputBegan:Connect(function(input)
+		if
+			self.open
+			and not self.dragOwner
+			and input
+			and input.UserInputType == Enum.UserInputType.Keyboard
+		then
 			self:disappear()
 		end
 	end))
 	return self
+end
+
+function hover:_hovering(owner)
+	if typeof(owner) ~= "Instance" or not owner:IsA("GuiObject") then
+		return true
+	end
+
+	const visible, surface = shownOn(owner)
+	if not visible then
+		return false
+	end
+
+	if not surface:IsA("PluginGui") then
+		return not Input.pointerInWidget()
+	end
+
+	const point, size = surface:GetRelativeMousePosition(), surface.AbsoluteSize
+	if point.X < 0 or point.Y < 0 or point.X >= size.X or point.Y >= size.Y then
+		return false
+	end
+
+	const start, extent = owner.AbsolutePosition, owner.AbsoluteSize
+	return point.X >= start.X - 1
+		and point.Y >= start.Y - 1
+		and point.X <= start.X + extent.X + 1
+		and point.Y <= start.Y + extent.Y + 1
+end
+
+function hover:_unwatch()
+	if self.watcher then
+		self.watcher:Disconnect()
+		self.watcher = nil
+	end
+end
+
+function hover:_watch()
+	if self.watcher then
+		return
+	end
+
+	local elapsed = 0
+	self.watcher = RunService.Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed < CHECK_INTERVAL then
+			return
+		end
+
+		elapsed = 0
+		if self.destroyed or not self.open then
+			self:_unwatch()
+		elseif not self.dragOwner and not self:_hovering(self.causedElement) then
+			self:disappear()
+		end
+	end)
 end
 
 function hover:_track(connection)
@@ -161,7 +255,7 @@ function hover:latchToInstance(otherFrame: Frame, info: any, options)
 				return
 			end
 
-			if self.open or self.dragOwner or not otherFrame.Parent then
+			if self.open or self.dragOwner or not otherFrame.Parent or not self:_hovering(otherFrame) then
 				return
 			end
 
@@ -223,9 +317,9 @@ function hover:_format(options, literal)
 		math.huge
 	)
 	label.AutomaticSize = if options and options.maxWidth
-		then Enum.AutomaticSize.XY
+		then Enum.AutomaticSize.Y
 		else defaults.AutomaticSize
-	label.Size = if options and options.maxWidth then UDim2.fromOffset(0, 0) else defaults.Size
+	label.Size = if options and options.maxWidth then UDim2.fromOffset(math.max(1, options.maxWidth), 0) else defaults.Size
 end
 
 function hover:_position(point)
@@ -243,6 +337,14 @@ function hover:_position(point)
 	local origin = if parent and parent:IsA("GuiBase2d")
 		then parent.AbsolutePosition
 		else Vector2.zero
+	local surface = self.ui:FindFirstAncestorWhichIsA("LayerCollector")
+	if surface then
+		local start, size = surface.AbsolutePosition, surface.AbsoluteSize
+		point = Vector2.new(
+			math.clamp(point.X, start.X, math.max(start.X, start.X + size.X - self.ui.AbsoluteSize.X - 10 * scale)),
+			math.clamp(point.Y, start.Y, math.max(start.Y, start.Y + size.Y - self.ui.AbsoluteSize.Y - 10 * scale))
+		)
+	end
 	return UDim2.fromOffset(
 		(point.X - origin.X) / math.max(scale, 0.001) + 10,
 		(point.Y - origin.Y) / math.max(scale, 0.001) + 10
@@ -291,6 +393,7 @@ function hover:_show(info, owner, options, literal)
 	local target = self:_position(Vector2.new(self.mouse.x, self.mouse.y))
 	self.ui.Position = if literal then target else target + UDim2.fromOffset(0, 5)
 	self.ui.Visible, self.open = true, true
+	self:_watch()
 	if not literal then
 		self.positionTween = TweenService:Create(
 			self.ui,
@@ -334,6 +437,7 @@ function hover:disappear(owner)
 	self.generation += 1
 	local generation = self.generation
 	self.open, self.causedElement = false, nil
+	self:_unwatch()
 	self:_cancelPosition()
 	self.positionTween = TweenService:Create(
 		self.ui,
@@ -393,6 +497,7 @@ function hover:Destroy(external)
 	end
 
 	table.clear(self.connections)
+	self:_unwatch()
 	self:_cancelPosition()
 	for _, tween in self.tweens do
 		tween:Destroy()

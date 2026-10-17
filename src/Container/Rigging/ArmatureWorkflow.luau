@@ -101,29 +101,11 @@ function Library.apply(entry)
 		end, "Insert sound")
 	elseif entry.kind == "Faces" then
 		local image = Images.resolve(data.id)
-		local head = rig:FindFirstChild("Head", true)
-		assert(head and head:IsA("BasePart"), "Select a rig with a Head part to use this face.")
-		local decal = head:FindFirstChild("face") or head:FindFirstChildWhichIsA("Decal")
-		local before = decal and decal.Texture
-		local created = not decal
-		if not decal then
-			decal = Instance.new("Decal")
-			decal.Name = "face"
-			decal.Face = Enum.NormalId.Front
-		end
-
-		decal.Texture = image
-		decal.Parent = head
-		History.record(function()
-			if created then
-				decal.Parent = nil
-			else
-				decal.Texture = before
-			end
-		end, function()
-			decal.Texture = image
-			decal.Parent = head
-		end, "Change face")
+		local faces = require("Faces")
+		assert(faces.supports(rig), "Select a rig with a Head part to use this face.")
+		local timeline = refs.State.Timeline
+		faces.set(timeline, rig, timeline:TimeToFrame(timeline:GetState().CurrentTime), image)
+		if refs.RefreshStructure then refs.RefreshStructure() end
 	else
 		Animation.apply(
 			data,

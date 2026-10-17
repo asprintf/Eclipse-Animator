@@ -94,16 +94,15 @@ function Weld.apply(anchor, targets, inPlace, animatable, workspaceRoot)
 	for _, joint in workspaceRoot:GetDescendants() do
 		if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
 			local p0, p1 = joint.Part0, joint.Part1
-			if primaries[p0] or primaries[p1] then
-				local child = primaries[p1]
-				local incoming = child
-					and joint:GetAttribute("EclipseHelperWeld") == true
-					and not table.find(child.parts, p0)
-				if incoming or p0 == anchor or p1 == anchor then
-					joint:Destroy()
-				else
-					table.insert(joints, joint)
-				end
+			local child = primaries[p1]
+			local incoming = child
+				and joint:GetAttribute("EclipseHelperWeld") == true
+				and not table.find(child.parts, p0)
+			local rebound = primaries[p0] and p1 == anchor or primaries[p1] and p0 == anchor
+			if incoming or rebound then
+				joint:Destroy()
+			else
+				table.insert(joints, joint)
 			end
 		end
 	end
@@ -119,27 +118,24 @@ function Weld.apply(anchor, targets, inPlace, animatable, workspaceRoot)
 			end
 		end
 
+		local groups = {}
+		for _, part in entry.parts do groups[part] = part end
+		local function find(part)
+			while groups[part] ~= part do part = groups[part] end
+			return part
+		end
+		local function connect(a, b)
+			if groups[a] and groups[b] then groups[find(b)] = find(a) end
+		end
+		for _, joint in joints do connect(joint.Part0, joint.Part1) end
 		for _, part in entry.parts do
-			if part ~= primary then
-				local connected = false
-				for _, joint in joints do
-					if
-						joint.Part0 == primary and joint.Part1 == part
-						or joint.Part1 == primary and joint.Part0 == part
-					then
-						connected = true
-						break
-					end
-				end
-
-				if not connected then
-					local internal = Instance.new("WeldConstraint")
-					internal.Name, internal.Part0, internal.Part1 = "EclipseWeld", primary, part
-					internal:SetAttribute("EclipseHelperWeld", true)
-					internal.Parent = primary
-				end
+			if find(part) ~= find(primary) then
+				local internal = Instance.new("WeldConstraint")
+				internal.Name, internal.Part0, internal.Part1 = "EclipseWeld", primary, part
+				internal:SetAttribute("EclipseHelperWeld", true)
+				internal.Parent = primary
+				connect(primary, part)
 			end
-
 			part.Anchored = false
 		end
 

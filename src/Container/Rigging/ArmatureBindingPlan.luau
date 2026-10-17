@@ -12,7 +12,10 @@ function Plan.build(data, rig)
 	local descendants = require("RigTraversal").rigDescendants(rig)
 	for _, item in descendants do
 		if item:IsA("JointInstance") and item.Part0 and item.Part1 then
-			motorByPart[item.Part1] = item
+			local existing = motorByPart[item.Part1]
+			if not existing or item:IsA("Motor6D") and not existing:IsA("Motor6D") then
+				motorByPart[item.Part1] = item
+			end
 		end
 	end
 
@@ -78,7 +81,8 @@ function Plan.build(data, rig)
 
 		if target:IsA("Bone") and target:GetAttribute("EclipseR6Control") == nil then
 			candidate(target.Name, target, 3)
-		elseif target:IsA("JointInstance") and target.Part0 and target.Part1 then
+		elseif target:IsA("JointInstance") and target.Part0 and target.Part1
+			and motorByPart[target.Part1] == target then
 			candidate(target.Part1.Name, target, 2)
 		elseif target:IsA("BasePart") and not motorByPart[target] then
 			candidate(target.Name, target, 2)
@@ -163,11 +167,15 @@ function Plan.build(data, rig)
 		return Binding.fit(pairs)
 	end
 
-	local function bind(source, target)
+	local function attach(source, target)
 		local entry = entries[source.id]
 		entry.targets = entry.targets or {}
 		table.insert(entry.targets, target)
 		claimed[source.id] = true
+	end
+
+	local function bind(source, target)
+		attach(source, target)
 		table.insert(
 			pairs,
 			{ source = Binding.matrix(source.rest_matrix), target = restWorld(target), data = source, object = target }
@@ -181,7 +189,19 @@ function Plan.build(data, rig)
 		end
 
 		local selected = selectSource(name, sources)
-		if #group.targets == 1 or group.priority == 3 then
+		local repeated = false
+		if group.priority ~= 3 then
+			for candidateName, candidates in sourceByName do
+				local suffix = string.sub(candidateName, #name + 1)
+				if string.sub(candidateName, 1, #name) == name
+					and string.match(suffix, "^%.%d+$") then
+					for _, candidate in candidates do
+						if candidate.armature == selected.armature then repeated = true end
+					end
+				end
+			end
+		end
+		if (#group.targets == 1 and not repeated) or group.priority == 3 then
 			for _, target in group.targets do
 				bind(selected, target)
 			end
@@ -195,7 +215,7 @@ function Plan.build(data, rig)
 		geometryFrames = true
 		fit, scale, errorDistance = fitPairs()
 	end
-	local tolerance = math.max(0.001, scale * 0.001, errorDistance * 4)
+	local tolerance = math.max(0.01, scale * 0.001, errorDistance * 4)
 	table.sort(deferred, function(a, b)
 		return a.name < b.name
 	end)
@@ -222,7 +242,15 @@ function Plan.build(data, rig)
 
 		for _, target in item.group.targets do
 			local nearest, distance, second = nil, math.huge, math.huge
+			if #item.group.targets == 1 then
+				local position = fit * (Binding.matrix(item.selected.rest_matrix).Position * scale)
+				local delta = (position - fitWorld(item.selected, target).Position).Magnitude
+				if delta <= tolerance then
+					nearest, distance = item.selected, delta
+				end
+			end
 			for _, source in candidates do
+				if nearest == item.selected and #item.group.targets == 1 and distance <= tolerance then break end
 				if not claimed[source.id] or #candidates == 1 then
 					local position = fit * (Binding.matrix(source.rest_matrix).Position * scale)
 					local delta = (position - fitWorld(source, target).Position).Magnitude
@@ -244,11 +272,32 @@ function Plan.build(data, rig)
 		end
 	end
 
+	const follow, objects = Binding.followers(data)
 	local unmatched = {}
 	for name, group in byName do
-		if not sourceByName[name] then
+		if sourceByName[name] then
+			continue
+		end
+
+		if not objects[name] then
 			for _, target in group.targets do
 				table.insert(unmatched, target)
+			end
+
+			continue
+		end
+
+		const boneId = follow(name)
+		const source = boneId and entries[boneId] and entries[boneId].data
+		if not source then
+			continue
+		end
+
+		for _, target in group.targets do
+			const carrier = target:IsA("JointInstance") and target.Part0
+			if not (carrier and follow(carrier.Name) == boneId) then
+				restWorld(target)
+				attach(source, target)
 			end
 		end
 	end

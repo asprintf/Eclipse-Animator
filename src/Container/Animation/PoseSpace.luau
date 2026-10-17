@@ -63,6 +63,7 @@ end
 
 function PoseSpace.markCanonical(sequence: KeyframeSequence, rig: Instance?)
 	sequence:SetAttribute(SPACE_ATTRIBUTE, CANONICAL_SPACE)
+	sequence:SetAttribute("EclipseAuthoredRigId", rig and require("rig").original(rig):GetAttribute("EclipseTrackId"))
 	sequence:SetAttribute("EclipseAuthoredScale", PoseSpace.getRigScale(rig))
 	if rig and rig:IsA("Model") then
 		sequence:SetAttribute("EclipseAuthoredPivot", rig:GetPivot())
@@ -86,6 +87,16 @@ function PoseSpace.getImportPivot(rig, sequence)
 	end
 
 	local origin = sequence:GetAttribute("EclipseAuthoredPivot")
+	local properties = sequence:FindFirstChild("EclipseProperties")
+	if typeof(origin) == "CFrame" and properties then
+		local saved = require("Document").unpack(require("ChunkStore").read(properties))
+		for _, track in saved.tracks or {} do
+			if track.id == "CFrame" and track.enabled ~= false and next(track.keys or {}) ~= nil then
+				const placement = Properties.placement(rig, track)
+				return placement and placement.target * placement.source:ToObjectSpace(origin) or origin
+			end
+		end
+	end
 	local savedRoot = sequence:GetAttribute("EclipseAuthoredRoot")
 	local currentRoot = typeof(savedRoot) == "CFrame" and placementRoot(rig)
 	if typeof(origin) == "CFrame" and currentRoot then
@@ -191,6 +202,53 @@ function PoseSpace.retargetKey(key, ratio, origin, target)
 			key.HSRotation = (target * origin:Inverse()).Rotation * key.HSRotation
 		end
 	end
+end
+
+function PoseSpace.rebaseKey(key, source, target, timeline, ratio)
+	if key.Parented == false or not key.C0 or ratio == 1 and source:FuzzyEq(target, 1e-6) then
+		return
+	end
+
+	const delta = target * source:Inverse()
+	const before = timeline:DecomposeC0(key.C0)
+	for _, field in { "C0", "ChannelPoseC0", "IKBaseC0" } do
+		if typeof(key[field]) == "CFrame" then
+			key[field] = target * PoseSpace.scaleTranslation(source:ToObjectSpace(key[field]), ratio)
+		end
+	end
+
+	const after = timeline:DecomposeC0(key.C0)
+	const seen = {}
+	for _, collection in { key.Channels or {}, key.GraphCurves or {} } do
+		for id, point in collection do
+			if before[id] and after[id] and type(point) == "table" and not seen[point] then
+				seen[point] = true
+				const factor = id:sub(1, 4) == "loc_" and ratio or 1
+				const shift = after[id] - before[id] * factor
+				if type(point.Value) == "number" then
+					point.Value = point.Value * factor + shift
+				end
+
+				for _, side in { "In", "Out" } do
+					if point[side] then
+						point[side][2] = point[side][2] * factor + shift
+					end
+				end
+
+				if factor ~= 1 or math.abs(shift) > 1e-6 then
+					point.BlenderHandles = nil
+				end
+			end
+		end
+	end
+
+	for _, field in { "PathTangentIn", "PathTangentOut" } do
+		if typeof(key[field]) == "Vector3" then
+			key[field] = delta:VectorToWorldSpace(key[field]) * ratio
+		end
+	end
+
+	key.Position, key.Rotation = key.C0.Position, key.C0.Rotation
 end
 
 return PoseSpace

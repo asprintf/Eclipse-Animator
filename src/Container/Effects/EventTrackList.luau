@@ -76,6 +76,18 @@ local function endpoint(parent, name)
 	return hit
 end
 
+local function finite(value)
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
+local function lastFrame(timeline, start, duration)
+	return math.max(timeline:GetMaxFrame(), start + duration)
+end
+
+local function startLimit(timeline, start, duration)
+	return math.max(start, lastFrame(timeline, start, duration) - duration, 0)
+end
+
 function Tracks.unbind(rig, id)
 	local k = key(rig, id)
 	local row = rows[k]
@@ -83,6 +95,7 @@ function Tracks.unbind(rig, id)
 		return
 	end
 
+	rows[k] = nil
 	if drag and drag.row == row then
 		drag.finish(true)
 	end
@@ -102,6 +115,10 @@ function Tracks.unbind(rig, id)
 	rows[k] = nil
 end
 
+function Tracks.isDragging()
+	return drag ~= nil
+end
+
 function Tracks.clear()
 	if drag then
 		drag.finish(true)
@@ -118,13 +135,21 @@ end
 function Tracks.move(timeline, rig, id, offset, frame)
 	local track = Events.get(rig)
 	local event = track.Events[id]
-	if not event or not event.Subtitle then
+	if not event or not event.Subtitle or not finite(frame) then
 		return false
 	end
 
 	local before = Events.snapshot(track)
 	if offset == nil then
-		event.Frame = Events.nextFrame(track, math.max(0, math.round(frame)), id)
+		event.Frame = Events.nextFrame(
+			track,
+			math.clamp(
+				math.round(frame),
+				0,
+				startLimit(timeline, event.Frame, event.Subtitle.Duration)
+			),
+			id
+		)
 	else
 		local nextOffset =
 			math.clamp(math.round(frame) - event.Frame, 1, event.Subtitle.Duration - 1)
@@ -155,7 +180,7 @@ end
 function Tracks.trim(timeline, rig, id, edge, frame, original)
 	local track = Events.get(rig)
 	local event = track.Events[id]
-	if not event or not event.Subtitle then
+	if not event or not event.Subtitle or not finite(frame) then
 		return false
 	end
 
@@ -164,10 +189,11 @@ function Tracks.trim(timeline, rig, id, edge, frame, original)
 	local cue = Data.copy(source.Subtitle)
 	if edge == "end" then
 		local last = cue.Keys[#cue.Keys]
+		const minimum = math.max(1, last and last.Frame + 1 or 1)
 		cue.Duration = math.clamp(
 			math.round(frame) - source.Frame,
-			math.max(1, last and last.Frame + 1 or 1),
-			1000000
+			minimum,
+			math.max(minimum, math.min(1000000, lastFrame(timeline, source.Frame, cue.Duration) - source.Frame))
 		)
 	else
 		local finish = source.Frame + cue.Duration
@@ -308,7 +334,15 @@ local function begin(row, offset, input, edge)
 				session.currentOffset = f
 				selection.offset = f
 			else
-				event.Frame = Events.nextFrame(track, math.max(0, original + delta), row.id)
+				event.Frame = Events.nextFrame(
+					track,
+					math.clamp(
+						original + delta,
+						0,
+						startLimit(timeline, source.Frame, source.Subtitle.Duration)
+					),
+					row.id
+				)
 			end
 
 			changed = true
@@ -452,7 +486,14 @@ end
 
 function Tracks.refresh(timeline)
 	for _, row in rows do
+		if not row.container.Parent or not row.clip.Parent or not row.start:FindFirstChild("Key") or not row["end"]:FindFirstChild("Key") then
+			continue
+		end
 		local event = Events.get(row.rig).Events[row.id]
+		if event and (not finite(event.Frame) or event.Subtitle and not finite(event.Subtitle.Duration)) then
+			event = nil
+		end
+
 		row.clip.Visible = event ~= nil and event.Subtitle ~= nil
 		row.start.Visible = row.clip.Visible
 		row["end"].Visible = row.clip.Visible
@@ -598,6 +639,24 @@ function Tracks.contains(point)
 	return false
 end
 
+function Tracks.captureCopy()
+	const event = selection and selection.rig.Parent and Events.get(selection.rig).Events[selection.id]
+	if not event or not event.Subtitle then
+		return nil
+	end
+
+	return {
+		rig = selection.rig,
+		id = selection.id,
+		offset = selection.offset,
+		cue = Data.copy(event.Subtitle),
+	}
+end
+
+function Tracks.setClipboard(value)
+	clipboard = value
+end
+
 function Tracks.install(Timeline)
 	function Timeline:HasSelectedSubtitle()
 		return selection ~= nil
@@ -634,32 +693,6 @@ function Tracks.install(Timeline)
 		end
 	end
 
-	local copy = Timeline.CopySelectedKeyframes
-
-	function Timeline:CopySelectedKeyframes(...)
-		if not selection then
-			local result, minimum = copy(self, ...)
-			if result then
-				clipboard = nil
-			end
-
-			return result, minimum
-		end
-
-		local event = Events.get(selection.rig).Events[selection.id]
-		if not event or not event.Subtitle then
-			return false
-		end
-
-		clipboard = {
-			rig = selection.rig,
-			id = selection.id,
-			offset = selection.offset,
-			cue = Data.copy(event.Subtitle),
-		}
-		return true
-	end
-
 	local paste = Timeline.PasteKeyframes
 
 	function Timeline:PasteKeyframes(...)
@@ -670,6 +703,7 @@ function Tracks.install(Timeline)
 		local target = selection or clipboard
 		local track = Events.all()[target.rig]
 		if not track then
+			require("Notification").show("PASTE SUBTITLE", "The copied subtitle's rig is no longer in this project.", 2, "KeyframeAction")
 			return false
 		end
 
@@ -677,11 +711,13 @@ function Tracks.install(Timeline)
 		if clipboard.offset then
 			local event = track.Events[target.id]
 			if not event or not event.Subtitle then
+				require("Notification").show("PASTE SUBTITLE", "The subtitle this key was copied from no longer exists.", 2, "KeyframeAction")
 				return false
 			end
 
 			local relative = frame - event.Frame
 			if relative < 0 or relative >= event.Subtitle.Duration then
+				require("Notification").show("PASTE SUBTITLE", "Move the playhead inside the subtitle to paste its key.", 2, "KeyframeAction")
 				return false
 			end
 

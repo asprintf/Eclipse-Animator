@@ -520,12 +520,12 @@ local function applyAttrToInstance(inst, attrName, key, values)
 		end
 	end
 
-	local stateTransparency = (attrName == "ThemeBg" or attrName == "ThemeTxt")
+	local stateTransparency = (attrName == "ThemeBg" or attrName == "ThemeTxt" or attrName == "ThemeImg")
 		and inst:GetAttribute(attrName .. "Transparency")
 	if typeof(stateTransparency) == "number" then
 		require("WindowFX").setRestingProperty(
 			inst,
-			attrName == "ThemeTxt" and "TextTransparency" or "BackgroundTransparency",
+			attrName == "ThemeTxt" and "TextTransparency" or attrName == "ThemeImg" and "ImageTransparency" or "BackgroundTransparency",
 			1 - (1 - stateTransparency) * (1 - (v and v.t or 0))
 		)
 	end
@@ -542,7 +542,8 @@ local function backgroundLayout(value)
 
 	value = type(value) == "table" and value or {}
 	return {
-		scale = finite(value.scale, 1, 0.25, 4),
+		scale = finite(value.scale, 1, 0.25, 2),
+		fit = value.fit == "Fit" and "Fit" or value.fit == "Stretch" and "Stretch" or "Crop",
 		x = finite(value.x, 0, -1, 1),
 		y = finite(value.y, 0, -1, 1),
 	}
@@ -604,13 +605,16 @@ local function applyBackgroundImage(inst, values)
 
 		local layout = backgroundLayout(v.layout)
 		img.AnchorPoint = Vector2.new(0.5, 0.5)
-		img.Position = UDim2.fromScale(0.5 + layout.x, 0.5 + layout.y)
+		img.ScaleType = Enum.ScaleType[layout.fit]
+		local margin = math.abs(1 - layout.scale) * 0.5
+		img.Position = UDim2.fromScale(0.5 + layout.x * margin, 0.5 + layout.y * margin)
 		img.Size = UDim2.fromScale(layout.scale, layout.scale)
+		GifBackground.bind(img, frames)
 		if not frames then
+			img.ImageRectOffset = Vector2.zero
+			img.ImageRectSize = Vector2.zero
 			img.Image = v.image
 		end
-
-		GifBackground.bind(img, frames)
 		GifBackground.setTransparency(img, v.t or 0)
 	elseif folder then
 		if img then
@@ -994,16 +998,49 @@ end
 function Theme.setBackgroundTransparency(value)
 	assert(type(value) == "number" and value == value, "Invalid background transparency")
 	local previous = Theme.getOverride("Img")
-	if not previous then
-		return false
-	end
-
-	local image = table.clone(previous)
+	local image = previous and table.clone(previous)
+		or { image = "", stops = { Color3.new(1, 1, 1) } }
 	image.t = math.clamp(value, 0, 1)
 	writeKey("Img", image)
 	Theme.apply({ Img = true })
 	persist()
 	return true
+end
+
+local restingCache
+
+function Theme.restingTransparency(key)
+	if not restingCache then
+		const tallies = {}
+		for _, root in allRoots() do
+			for _, inst in root:GetDescendants() do
+				const tagged = inst:IsA("GuiObject") and inst:GetAttribute("ThemeBg")
+				if tagged then
+					const original = getOriginal(inst, "BackgroundTransparency")
+					const value = math.round(
+						(typeof(original) == "number" and original or inst.BackgroundTransparency) * 100
+					) / 100
+					const counts = tallies[tagged] or {}
+					tallies[tagged] = counts
+					counts[value] = (counts[value] or 0) + 1
+				end
+			end
+		end
+
+		restingCache = {}
+		for tagged, counts in tallies do
+			local best, most = nil, 0
+			for value, count in counts do
+				if count > most or count == most and value < best then
+					best, most = value, count
+				end
+			end
+
+			restingCache[tagged] = best
+		end
+	end
+
+	return restingCache[key]
 end
 
 function Theme.getBackgroundLayout()
@@ -1414,6 +1451,7 @@ function Theme.addRoot(gui)
 	end
 
 	table.insert(extraRoots, gui)
+	restingCache = nil
 	local connection = gui.DescendantAdded:Connect(added)
 	gui.Destroying:Once(function()
 		connection:Disconnect()
@@ -1512,9 +1550,29 @@ function Theme.init(refs)
 
 	screenGui.DescendantAdded:Connect(added)
 
-	local saved = getSetting and getSetting(ThemeConfig.settingKey)
+	local read, saved = pcall(function()
+		return getSetting and getSetting(ThemeConfig.settingKey)
+	end)
+	if not read then
+		warn("[Eclipse theme] The saved theme could not be read: " .. tostring(saved))
+		saved = nil
+	end
+
 	local pending
 	local pendingRevision = presetRevision
+
+	local function restore(value)
+		const ok, issue = pcall(Theme.load, value, nil, nil, true)
+		if ok then
+			return
+		end
+
+		warn("[Eclipse theme] The saved theme could not be applied and was kept unchanged. Default colors are shown.\n" .. tostring(issue))
+		pending = nil
+		overrides = {}
+		pcall(Theme.apply)
+	end
+
 	if typeof(saved) == "string" and saved ~= "" then
 		local ok, data = pcall(function()
 			return HttpService:JSONDecode(saved)
@@ -1526,10 +1584,10 @@ function Theme.init(refs)
 			palette.Img = nil
 			palette.Imgt = nil
 			palette.ImgMode = nil
-			Theme.load(palette, nil, nil, true)
+			restore(palette)
 			pendingRevision = presetRevision
 		else
-			Theme.load(saved, nil, nil, true)
+			restore(saved)
 		end
 	else
 		Theme.apply()

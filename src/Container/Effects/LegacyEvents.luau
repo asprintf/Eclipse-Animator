@@ -10,8 +10,8 @@ local function finite(value)
 	return typeof(value) == "number" and value == value and math.abs(value) < math.huge
 end
 
-local function information(source)
-	if typeof(source) ~= "Instance" or not source:IsA("Folder") or source.Name ~= "MarkerTrack" then
+local function document(source, name)
+	if typeof(source) ~= "Instance" or not source:IsA("Folder") or source.Name ~= name then
 		return
 	end
 
@@ -37,15 +37,25 @@ local function information(source)
 		return
 	end
 
-	if not data.Items[tonumber(item.Name)] then
+	const entry = data.Items[tonumber(item.Name)]
+	if not entry then
 		return
 	end
 
-	return data.Information
+	return data, entry
+end
+
+local function information(source)
+	const data = document(source, "MarkerTrack")
+	return data and data.Information
+end
+
+function Legacy.isEmitTrack(source)
+	return document(source, "Emit") ~= nil
 end
 
 function Legacy.isTrack(source)
-	return information(source) ~= nil
+	return information(source) ~= nil or Legacy.isEmitTrack(source)
 end
 
 local function text(folder, name, fallback)

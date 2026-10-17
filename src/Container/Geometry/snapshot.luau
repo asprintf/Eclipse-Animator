@@ -116,6 +116,7 @@ function Snapshot.new(rigs, raw, surfaces)
 			if
 				not require("Objects").is(rig)
 				and motor.PropertyId ~= "ApplyMesh"
+				and not motor.Definition.trigger
 				and motor.PropertyId ~= "CFrame"
 				and motor.PropertyId ~= "Scale"
 				and not rig:IsA("Model")

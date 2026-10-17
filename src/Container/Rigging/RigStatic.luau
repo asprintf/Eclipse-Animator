@@ -23,6 +23,7 @@ local R6Controls = require("R6Controls")
 local Preferences = require("Preferences")
 local TrackOrganization = require("Organization")
 local TrackHierarchy = require("Hierarchy")
+local WorkBudget = require("WorkBudget")
 
 local GUI_CLASSES = {
 	ScreenGui = true,
@@ -179,6 +180,12 @@ function Rig:DestroyHierarchyItems(buildToken)
 		self.refs.Timeline:ClearSummaryTracks()
 	end
 
+	for _, entry in owned do
+		local row = entry.item
+		if row.itemKind == "subtitles" and row.grandpa then
+			require("EventTrackList").unbind(row.grandpa.linkedRigInstance, row.subtitleId)
+		end
+	end
 	TrackHierarchy.destroy(self)
 	self._originItem = nil
 	self:StopSelectionSync()
@@ -322,8 +329,31 @@ function Rig:GetLockTag()
 	return "EclipseLocked"
 end
 
+const ROOT_PRIORITY = "EclipseOriginalRootPriority"
+
+local function holdRootPriority(part)
+	if part.Anchored or part:GetAttribute(ROOT_PRIORITY) ~= nil or part.RootPriority >= 127 then
+		return
+	end
+
+	part:SetAttribute(ROOT_PRIORITY, part.RootPriority)
+	part.RootPriority = 127
+end
+
+local function releaseRootPriority(part)
+	const original = part:GetAttribute(ROOT_PRIORITY)
+	if typeof(original) == "number" then
+		part.RootPriority = original
+	end
+
+	if original ~= nil then
+		part:SetAttribute(ROOT_PRIORITY, nil)
+	end
+end
+
 function Rig:LockRigLimbs(rig, state)
 	local lockTag = self:GetLockTag()
+	const root = state and rig:IsA("Model") and MasterControl.root(rig)
 
 	for _, inst: Object in ipairs(RigTraversal.rigDescendants(rig)) do
 		if not inst:IsA("BasePart") then
@@ -345,9 +375,13 @@ function Rig:LockRigLimbs(rig, state)
 
 			inst:RemoveTag("EclipseLockOriginalLock")
 			inst.Locked = true
+			if inst == root then
+				holdRootPriority(inst)
+			end
 		elseif inst:HasTag(lockTag) then
 			inst.Locked = inst:GetAttribute("EclipseOriginalLocked") == true
 			inst:SetAttribute("EclipseOriginalLocked", nil)
+			releaseRootPriority(inst)
 			inst:RemoveTag("EclipseLockOriginalLock")
 			inst:RemoveTag(lockTag)
 		end
@@ -360,6 +394,7 @@ function Rig:CleanUpOldLockedRigs()
 	for _, v in ipairs(CollectionService:GetTagged(key)) do
 		v.Locked = v:GetAttribute("EclipseOriginalLocked") == true
 		v:SetAttribute("EclipseOriginalLocked", nil)
+		releaseRootPriority(v)
 		v:RemoveTag("EclipseLockOriginalLock")
 		v:RemoveTag(key)
 	end
@@ -428,21 +463,40 @@ function Rig:GetMotorForPart(currentRig, part)
 		return cached
 	end
 
+	local cache, found = self._partToMotorCache, nil
 	for _, m in ipairs(RigTraversal.rigDescendants(currentRig)) do
-		if m:IsA("Motor6D") and m.Part1 == part and not passive[m] then
-			self._partToMotorCache[part] = m
-			return m
+		if m:IsA("Motor6D") and not passive[m] then
+			local target = m.Part1
+			if target == part and not found then
+				found = m
+			elseif target and cache[target] == nil then
+				cache[target] = m
+			end
 		end
+	end
+
+	if found then
+		cache[part] = found
+		return found
 	end
 
 	for _, extraRig in ipairs(self:GetExtraRigs()) do
 		if extraRig ~= currentRig and extraRig.Parent then
 			passive = RigTraversal.passiveMotors(extraRig)
 			for _, m in ipairs(RigTraversal.rigDescendants(extraRig)) do
-				if m:IsA("Motor6D") and m.Part1 == part and not passive[m] then
-					self._partToMotorCache[part] = m
-					return m
+				if m:IsA("Motor6D") and not passive[m] then
+					local target = m.Part1
+					if target == part and not found then
+						found = m
+					elseif target and cache[target] == nil then
+						cache[target] = m
+					end
 				end
+			end
+
+			if found then
+				cache[part] = found
+				return found
 			end
 		end
 	end
@@ -570,6 +624,40 @@ function Rig:GetPartFromBone(currentRig, bone)
 	return found
 end
 
+local function boneSource(bone)
+	return bone:FindFirstChild("EclipseSourcePart") or bone:FindFirstChild("EclipseArmatureSource")
+end
+
+local function indexedBone(index, part, anchor)
+	const byValue = index.values[part]
+	if anchor then
+		return byValue
+	end
+
+	const byName = index.names[part.Name]
+	if byValue and byName then
+		return if index.order[byValue] < index.order[byName] then byValue else byName
+	end
+
+	return byValue or byName
+end
+
+local function boneMatches(bone, folder, part, anchor)
+	if bone.Parent ~= folder then
+		return false
+	end
+
+	const source = boneSource(bone)
+	if source then
+		return source:IsA("ObjectValue") and source.Value == part
+	end
+
+	return not anchor
+		and bone:IsA("BasePart")
+		and not bone:GetAttribute("EclipseLimbControl")
+		and bone:GetAttribute("SourcePartName") == part.Name
+end
+
 function Rig:GetBoneFromPart(currentRig, part)
 	if require("Origin").is(part) then
 		return part
@@ -577,6 +665,23 @@ function Rig:GetBoneFromPart(currentRig, part)
 
 	local bonesFolder = self:GetBonesFolder(currentRig)
 	if not bonesFolder or not part then
+		return nil
+	end
+
+	if typeof(part) == "Instance" and not R6Controls.isControl(part) then
+		const anchor = ArmatureRuntime.isAnchor(part)
+		const bone = indexedBone(self:_BoneIndex(bonesFolder), part, anchor)
+		if bone then
+			if boneMatches(bone, bonesFolder, part, anchor) then
+				return bone
+			end
+
+			self:_BoneLookup(bonesFolder).index = nil
+		end
+	end
+
+	local misses = self:_BoneMisses(bonesFolder)
+	if typeof(part) == "Instance" and misses[part] == part.Name then
 		return nil
 	end
 
@@ -606,7 +711,76 @@ function Rig:GetBoneFromPart(currentRig, part)
 		end
 	end
 
+	if
+		typeof(part) == "Instance"
+		and not ArmatureRuntime.isAnchor(part)
+		and not R6Controls.isControl(part)
+	then
+		misses[part] = part.Name
+	end
+
 	return nil
+end
+
+function Rig:_BoneLookup(folder)
+	self._boneMissCache = self._boneMissCache or setmetatable({}, { __mode = "k" })
+	local entry = self._boneMissCache[folder]
+	if not entry then
+		entry = {}
+		local function reset(object)
+			entry.misses = nil
+			if object:IsA("BasePart") or object:IsA("ObjectValue") then
+				entry.index = nil
+			end
+		end
+
+		folder.DescendantAdded:Connect(reset)
+		folder.DescendantRemoving:Connect(reset)
+		self._boneMissCache[folder] = entry
+	end
+
+	return entry
+end
+
+function Rig:_BoneIndex(folder)
+	const entry = self:_BoneLookup(folder)
+	local index = entry.index
+	if index then
+		return index
+	end
+
+	index = { values = {}, names = {}, order = {} }
+	for position, bone in folder:GetChildren() do
+		const source = boneSource(bone)
+		if source then
+			const value = source:IsA("ObjectValue") and source.Value
+			if value and index.values[value] == nil then
+				index.values[value] = bone
+				index.order[bone] = position
+			end
+		elseif bone:IsA("BasePart") and not bone:GetAttribute("EclipseLimbControl") then
+			const name = bone:GetAttribute("SourcePartName")
+			if name ~= nil and index.names[name] == nil then
+				index.names[name] = bone
+				index.order[bone] = position
+			end
+		end
+	end
+
+	entry.index = index
+	return index
+end
+
+function Rig:_BoneMisses(folder)
+	const entry = self:_BoneLookup(folder)
+	local count = #folder:GetChildren()
+	local misses = entry.misses
+	if not misses or entry.count ~= count then
+		misses = setmetatable({}, { __mode = "k" })
+		entry.misses, entry.count = misses, count
+	end
+
+	return misses
 end
 
 function Rig:GetMotorGraph(rig)
@@ -746,7 +920,12 @@ function Rig:CreateBonesForRig(rig)
 		table.insert(candidateParts, part)
 	end
 
+	local workState = require("State")
 	for _, part in ipairs(candidateParts) do
+		if workState.ProjectWorkStep then
+			workState.ProjectWorkStep()
+		end
+
 		if part:IsA("BasePart") then
 			if part == humanoidRoot or part:GetAttribute("EclipsePartRigRoot") then
 				continue
@@ -1243,6 +1422,7 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 				if bone.CFrame ~= world then
 					bone.CFrame = world
 				end
+				PartHandles.updateFront(bone, world, bone.Size, bone.CanQuery)
 			end
 		elseif bone:IsA("BasePart") then
 			local reference = bone:FindFirstChild("EclipseSourcePart")
@@ -1456,7 +1636,7 @@ function Rig:RefreshSelectionFilter()
 		end
 	end
 
-	local filtered = self.onlyShowSelected
+	local filtered = self.onlyShowSelected and next(selected) ~= nil
 
 	local function visit(listItem, parentOpen, hidden)
 		local source = listItem.linkedRigInstance
@@ -1616,9 +1796,10 @@ function Rig:StartSelectionSync(currentRig)
 				local matchingItem = self:_FindItemForBone(selectedBone)
 				local matchingKey = matchingItem and TrackHierarchy.key(matchingItem)
 				self._explicitSelectedKeys = matchingKey and { [matchingKey] = true } or {}
-				if matchingItem and not self._selectedItems[matchingItem] then
-					self._selectedItems = { [matchingItem] = true }
+				if matchingItem then
+					if not self._selectedItems[matchingItem] then self._selectedItems = { [matchingItem] = true } end
 					self._lastClickedItem = matchingItem
+					require("PoseSliders").focus(matchingItem:fetchMotor())
 				end
 			else
 				self._selectedItems = {}
@@ -1627,6 +1808,7 @@ function Rig:StartSelectionSync(currentRig)
 			end
 
 			self._refreshHierarchyVisuals()
+			self:SelectKeysForSelectedParts()
 			if selectedBone then
 				self:RevealBone(selectedBone)
 			end
@@ -1771,9 +1953,28 @@ function Rig:_PickPrimaryBone()
 	return nil
 end
 
+function Rig:SelectKeysForSelectedParts()
+	if not require("Preferences").get("SelectKeysWithRigParts") then return end
+	local timeline = self.refs.Timeline
+	if not timeline or timeline:IsExportLocked() then return end
+	local state = require("State")
+	local raw = timeline:GetState()
+	if state.LoadingProject or raw.Playing then return end
+	local keys, motors = {}, {}
+	for item in self._selectedItems do
+		local motor = item:fetchMotor()
+		if motor and not motors[motor] then
+			motors[motor] = true
+			for _, key in raw.Keyframes[motor] or {} do table.insert(keys, key) end
+		end
+	end
+	timeline:SetSelectedKeyframes(keys)
+end
+
 function Rig:_SyncAxisToPrimary()
 	require("SceneSync").deselect()
 	local item = self._lastClickedItem
+	if item and self._selectedItems[item] then require("PoseSliders").focus(item:fetchMotor()) end
 	local owner = item and (item.grandpa or item)
 	if owner and owner.itemKind ~= "origin" and typeof(owner.linkedRigInstance) == "Instance" then
 		self._lastEventRig = owner.linkedRigInstance
@@ -1810,7 +2011,33 @@ function Rig:_SyncAxisToPrimary()
 			selected = item
 		end
 
-		self.refs.PropertySelection(count == 1 and selected and selected:fetchMotor() or nil)
+		local group = {}
+		for item in self._selectedItems do
+			local motor = item:fetchMotor()
+			if not Properties.is(motor) or motor.PropertyId ~= "CFrame" then
+				table.clear(group)
+				break
+			end
+			table.insert(group, motor)
+		end
+		local properties = {}
+		for item in self._selectedItems do
+			local motor = item:fetchMotor()
+			if Properties.is(motor) and motor.PropertyId == "CFrame" then
+				table.insert(properties, motor)
+			end
+		end
+
+		local primary = self._lastClickedItem and self._lastClickedItem:fetchMotor()
+		if #properties > 0 and #bones > 0 and self.refs.Axis.SelectBonesWithProperties then
+			self.refs.PropertySelection(nil)
+			local lead = Properties.is(primary) and primary.PropertyId == "CFrame" and primary or nil
+			self.refs.Axis:SelectBonesWithProperties(bones, properties, lead)
+		elseif #group > 1 then
+			self.refs.PropertySelection(primary or group[1], group)
+		else
+			self.refs.PropertySelection(count == 1 and selected and selected:fetchMotor() or nil)
+		end
 		self._lastObservedSelectedBone = self.refs.Axis:GetSelectedBone()
 	end
 end
@@ -1850,7 +2077,12 @@ function Rig:SelectPropertyPart(part)
 
 			local item = self:PropertyItem(rig, "CFrame")
 			if item then
-				self:SetSingleItemSelection(item)
+				local input = require("UserInputService")
+				if input:IsKeyDown(Enum.KeyCode.LeftControl) or input:IsKeyDown(Enum.KeyCode.RightControl) then
+					self:ToggleItemSelection(item)
+				else
+					self:SetSingleItemSelection(item)
+				end
 				return true
 			end
 		end
@@ -1897,6 +2129,7 @@ function Rig:SetSingleItemSelection(item)
 	self._lastClickedItem = item
 	self._selectedChannels = {}
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -1954,6 +2187,7 @@ function Rig:ToggleItemSelection(item)
 	end
 
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -2021,6 +2255,7 @@ function Rig:SelectRangeTo(item)
 	self._selectedItems = newSet
 	self._lastClickedItem = item
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -2065,6 +2300,7 @@ function Rig:SelectAllChildren()
 	end
 
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -2093,6 +2329,12 @@ function Rig:SelectMaster(masterItem, additive, useRange)
 	walk(masterItem)
 
 	if #ordered == 0 then
+		if masterItem.linkedRigInstance and not masterItem.linkedRigInstance.Parent then
+			self._selectedItems = { [masterItem] = true }
+			self._lastClickedItem = masterItem
+			self:RefreshHierarchySelectionVisuals()
+		end
+
 		return
 	end
 
@@ -2126,6 +2368,7 @@ function Rig:SelectMaster(masterItem, additive, useRange)
 			self._selectedItems = newSet
 			self._lastClickedItem = ordered[#ordered]
 			self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 			self:RefreshHierarchySelectionVisuals()
 			return
 		end
@@ -2170,6 +2413,7 @@ function Rig:SelectMaster(masterItem, additive, useRange)
 	end
 
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -2178,6 +2422,7 @@ function Rig:ClearItemSelection()
 	self._explicitSelectedKeys = {}
 	self._lastClickedItem = nil
 	self:_SyncAxisToPrimary()
+	self:SelectKeysForSelectedParts()
 	self:RefreshHierarchySelectionVisuals()
 end
 
@@ -2235,12 +2480,13 @@ function Rig:BuildRigHierarchy(rig)
 	end
 
 	local request = { rig = rig }
+	local passes = 0
 	repeat
 		self._hierarchyBuildPending = nil
 		local token = {}
 		self._hierarchyBuildToken = token
 		local ok, message = xpcall(function()
-			self:_BuildRigHierarchy(request.rig, token)
+			WorkBudget.run(self._BuildRigHierarchy, self, request.rig, token)
 			if token.cancelled then
 				error(token, 0)
 			end
@@ -2261,6 +2507,32 @@ function Rig:BuildRigHierarchy(rig)
 		end
 
 		request = self._hierarchyBuildPending
+		if request then
+			passes += 1
+			if passes >= 8 then
+				self._hierarchyBuildPending = nil
+				const later = request.rig
+				task.defer(function()
+					self:BuildRigHierarchy(later)
+				end)
+				return true
+			end
+
+			if coroutine.isyieldable() then
+				const waiting = {}
+				self._hierarchyBuildToken = waiting
+				task.wait()
+				if self._hierarchyBuildToken == waiting then
+					self._hierarchyBuildToken = nil
+				end
+
+				if waiting.cancelled then
+					return false
+				end
+
+				request = self._hierarchyBuildPending or request
+			end
+		end
 	until not request
 	return true
 end
@@ -2566,9 +2838,15 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 		local propertyFolder
 		if not CameraRig.isRig(targetRig) and #Properties.list(targetRig) > 0 then
 			local storage = Properties.folder(targetRig, true)
-			propertyFolder = addLeafItem(storage, masterItem, 1, "properties", "Properties")
-			propertyFolder.centerDiv.Title.Text = "PROPERTIES"
-			propertyFolder.openedState = true
+			for _, motor in Properties.list(targetRig) do
+				if not motor.Definition.hidden and not motor.Definition.facial then
+					propertyFolder = addLeafItem(storage, masterItem, 1, "properties", "Properties")
+					propertyFolder.centerDiv.Title.Text = "PROPERTIES"
+					propertyFolder.openedState = true
+					break
+				end
+			end
+			local faceFolder
 			for _, motor in Properties.list(targetRig) do
 				if motor.Definition.hidden then
 					continue
@@ -2578,10 +2856,53 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 				raw.DefaultPose[motor] = Properties.encode(motor.DefaultValue)
 				raw.MotorByPart[motor.Part1] = motor
 				raw.ParentingDefaults[motor] = true
-				local property =
-					addLeafItem(motor.Part1, propertyFolder, 2, "property", motor.PropertyId)
+				local parent = propertyFolder
+				if motor.Definition.facial then
+					if not faceFolder then
+						faceFolder = addLeafItem(Properties.faceControls(targetRig), masterItem, 1, "properties", "Dynamic Head")
+						faceFolder.centerDiv.Title.Text = "DYNAMIC HEAD"
+						faceFolder.openedState = false
+						faceFolder.childContainer.Visible = false
+						local right = faceFolder.appearDetails.RightDiv
+						local icons = require("LibraryIcons")
+						local controls = require("ParentingUI").modeButton(right, "FaceControls")
+						controls.Text, controls.LayoutOrder = "", 10
+						icons.dynamic(controls, "sliders")
+						local eye = require("ParentingUI").modeButton(right, "FaceVisibility")
+						eye.Text, eye.LayoutOrder = "", 20
+						local eyeIcon = icons.dynamic(eye, "eye", 16)
+						for _, button in { controls, eye } do
+                            local aspect = button:FindFirstChildOfClass("UIAspectRatioConstraint")
+                            if aspect then aspect:Destroy() end
+                            button.Size = UDim2.new(0, 17, 1, 0)
+                        end
+                        local enabled = right:FindFirstChild("Disable")
+						enabled.Visible, enabled.LayoutOrder = true, 30
+						local titleIcon = faceFolder.centerDiv:FindFirstChild("ImgContainer")
+						titleIcon = titleIcon and titleIcon:FindFirstChildWhichIsA("ImageButton")
+						if titleIcon then titleIcon.Image = "" icons.dynamic(titleIcon, "controls") end
+						local function paint()
+							local handles = require("FaceHandles")
+							enabled:SetAttribute("ThemeImg", handles.enabled(targetRig) and "TrackOn" or "TrackOff")
+							eyeIcon.Visible = true
+							eyeIcon:SetAttribute("ThemeImgTransparency", handles.visible(targetRig) and 0 or 0.65)
+							require("Theme").applyTree(right)
+						end
+						controls:SetAttribute("Tooltip", "Open dynamic head sliders")
+						eye:SetAttribute("Tooltip", "Show or hide dynamic head handles")
+						table.insert(faceFolder.connections, controls.Activated:Connect(function() require("PropertySettings").openFaceControls(targetRig) end))
+						table.insert(faceFolder.connections, eye.Activated:Connect(function() local handles = require("FaceHandles") handles.setVisible(targetRig, not handles.visible(targetRig)) paint() end))
+						table.insert(faceFolder.connections, enabled.Activated:Connect(function() local handles = require("FaceHandles") handles.setEnabled(targetRig, not handles.enabled(targetRig)) paint() end))
+						local unsubscribe = require("History").subscribe(paint)
+						table.insert(faceFolder.connections, { Disconnect = unsubscribe })
+						paint()
+					end
+					parent = faceFolder
+				end
+				local label = motor.Definition.label or motor.PropertyId
+				local property = addLeafItem(motor.Part1, parent, 2, "property", label)
 				property.linkedMotor = motor
-				property.centerDiv.Title.Text = string.upper(motor.PropertyId)
+				property.centerDiv.Title.Text = string.upper(label)
 				property.disabled = motor:GetAttribute("EclipseDisabled") == true
 				property:_repaintDisable()
 			end

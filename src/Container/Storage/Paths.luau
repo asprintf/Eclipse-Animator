@@ -51,6 +51,10 @@ function Paths.resolve(root, path)
 			end
 		end
 
+		if not found and step[2] == "Bone" then
+			found = require("R6Controls").findNamed(object, step[1], step[3])
+		end
+
 		if not found then
 			return nil
 		end

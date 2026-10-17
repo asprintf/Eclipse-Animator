@@ -87,6 +87,7 @@ function Codec.capture(refs)
 			name = rig.Name,
 			kind = entry.camera and "camera" or "rig",
 			origin = Codec.pack(rig:GetPivot()),
+			camera = entry.camera and Codec.pack(Camera.viewFrame(rig)) or nil,
 			tracks = {},
 		}
 		for _, motor in motors do

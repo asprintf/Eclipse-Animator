@@ -4,7 +4,7 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local Shortcuts = require("Shortcuts")
-local UserInputService = game:GetService("UserInputService")
+local UserInputService = require("UserInputService")
 local Theme = require("Theme")
 local WindowFX = require("WindowFX")
 
@@ -79,12 +79,7 @@ function Confirm.close(immediate, accepted)
 	end
 end
 
-function Confirm.open(root, template, title, message, acceptLabel, accepted)
-	Confirm.close(true)
-	if not root or not root.Parent then
-		return
-	end
-
+local function build(root, template, title, message, acceptLabel, accepted)
 	local fontSource = template and template:FindFirstChild("Title", true)
 	local font = fontSource and fontSource.FontFace
 		or Font.new("rbxasset://fonts/families/RobotoMono.json")
@@ -99,8 +94,31 @@ function Confirm.open(root, template, title, message, acceptLabel, accepted)
 		BorderSizePixel = 0,
 		ZIndex = 300,
 	})
+	const fit = make("Frame", overlay, "Fit", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(354, 204),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 301,
+	})
+	const fitScale = make("UIScale", fit, "FitScale", {})
+	local function refit()
+		const area, current = overlay.AbsoluteSize, math.max(fitScale.Scale, 0.001)
+		const natural = fit.AbsoluteSize / current
+		if area.X <= 0 or area.Y <= 0 or natural.X <= 0 or natural.Y <= 0 then
+			return
+		end
+
+		fitScale.Scale = math.clamp(
+			math.min((area.X - 16) / natural.X, (area.Y - 16) / natural.Y),
+			0.35,
+			1
+		)
+	end
+
 	local window = tag(
-		make("Frame", overlay, "Window", {
+		make("Frame", fit, "Window", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromOffset(354, 204),
@@ -199,6 +217,8 @@ function Confirm.open(root, template, title, message, acceptLabel, accepted)
 	session =
 		{ root = root, overlay = overlay, window = window, accept = accepted, connections = {} }
 	root:SetAttribute("EclipseConfirmationOpen", true)
+	table.insert(session.connections, overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit))
+	refit()
 	cancel.Activated:Connect(function()
 		Confirm.close()
 	end)
@@ -219,6 +239,34 @@ function Confirm.open(root, template, title, message, acceptLabel, accepted)
 	Theme.addRoot(window)
 	WindowFX.pop(window)
 	return window
+end
+
+function Confirm.open(root, template, title, message, acceptLabel, accepted)
+	Confirm.close(true)
+	if not root or not root.Parent then
+		return
+	end
+
+	const ok, result = pcall(build, root, template, title, message, acceptLabel, accepted)
+	if ok then
+		return result
+	end
+
+	const current = session
+	session = nil
+	if current then
+		for _, connection in current.connections do
+			connection:Disconnect()
+		end
+	end
+
+	root:SetAttribute("EclipseConfirmationOpen", nil)
+	const leftover = root:FindFirstChild("EclipseConfirmation")
+	if leftover then
+		leftover:Destroy()
+	end
+
+	warn("Eclipse confirmation could not open: " .. tostring(result))
 end
 
 return Confirm

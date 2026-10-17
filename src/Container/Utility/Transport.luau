@@ -197,6 +197,8 @@ local function available()
 		and motor.Part1 ~= nil
 		and motor.Part1.Parent ~= nil
 		and motor.Part0 ~= nil
+		and (not session.attachmentPart or session.attachmentPart.Parent ~= nil
+			and require("Target").attachmentObject(session.rig) == session.attachmentPart)
 		and refs.Active()
 		and refs.ScreenGui.Enabled
 		and refs.AnimatorFrame.Visible
@@ -226,7 +228,7 @@ local function destroyVisual()
 end
 
 local function editPart()
-	return session.poleAnchor or session.motor.Part1
+	return session.poleAnchor or session.attachmentPart or session.motor.Part1
 end
 
 local function buildVisual()
@@ -263,7 +265,7 @@ local function buildVisual()
 
 	session.joint = {
 		point = session.poleEditing and session.original or session.motor.C1.Position,
-		name = "Joint",
+		name = session.attachmentPart and "Center" or "Joint",
 		adornment = adorn("SphereHandleAdornment", folder, part, JOINT_COLOR, 7),
 	}
 	session.link = adorn("LineHandleAdornment", folder, part, PIVOT_COLOR, 7)
@@ -418,7 +420,10 @@ end
 
 local function describe()
 	if session.poleEditing then
-		return string.format("Pole offset · %.2f", (session.current - session.original).Magnitude)
+		return string.format(
+			session.controlKind == "pole" and "Pole offset · %.2f" or "Grab offset · %.2f",
+			(session.current - session.original).Magnitude
+		)
 	end
 
 	local offset = session.current - session.joint.point
@@ -1351,8 +1356,8 @@ local function buildPanel()
 		end
 	)
 	local frame = window.frame
-	frame.AnchorPoint = Vector2.new(0.5, 0)
-	frame.Position = UDim2.new(0.5, 0, 0, 64)
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = UDim2.new(0.5, 0, 0, 64 + panelHeight() * 0.5)
 	local y = 36
 	if not session.poleOnly then
 		Tool.button(
@@ -1363,10 +1368,11 @@ local function buildPanel()
 			UDim2.fromOffset(64, 28),
 			resetToJoint
 		)
-		Tool.button(frame, "ToggleSets", "SETS", UDim2.fromOffset(82, y), UDim2.fromOffset(78, 28), function()
-			Editor.toggleSets()
+		if not session.attachmentPart then
+			Tool.button(frame, "ToggleSets", "SETS", UDim2.fromOffset(82, y), UDim2.fromOffset(78, 28), function()
+				Editor.toggleSets()
+			end)
 		end
-)
 	end
 
 	if session.poleChain then
@@ -1451,10 +1457,11 @@ end
 local function finishPole(saved, cancel)
 	local control = saved.poleControl
 	local before = saved.poleDisplayOffset
-	local after = control:GetAttribute("EclipsePolePivotOffset")
+	const attribute = saved.poleAttribute
+	local after = control:GetAttribute(attribute)
 
 	local function apply(value)
-		control:SetAttribute("EclipsePolePivotOffset", value)
+		control:SetAttribute(attribute, value)
 		require("cache").invalidate()
 		refs.State.Timeline:ApplyPoseAtTime(saved.rig, refs.State.Timeline:GetState().CurrentTime)
 		if refs.State.Axis then
@@ -1476,7 +1483,7 @@ local function finishPole(saved, cancel)
 		apply(before)
 	end, function()
 		apply(after)
-	end, "IK Pole Pivot " .. saved.motor.Part1.Name, saved.frame)
+	end, (saved.controlKind == "pole" and "IK Pole Pivot " or "IK Grab Point ") .. saved.motor.Part1.Name, saved.frame)
 	return true
 end
 
@@ -1553,6 +1560,9 @@ function Editor.finish(cancel)
 	local motor = saved.motor
 	if not selfChanged then
 		Notification.show("PIVOTS UPDATED", "The loaded set is on " .. rig.Name .. " now.")
+	elseif saved.attachmentPart then
+		Notification.show("CAMERA ATTACHMENT", after[motor] and "The camera uses the new point on the attached part."
+			or "The camera uses the center of the attached part again.")
 	elseif after[motor] then
 		Notification.show(
 			"PIVOT SET",
@@ -1573,8 +1583,8 @@ local function refuseIK()
 	return false
 end
 
-function Editor.editPole()
-	if not session or not session.poleChain or session.poleEditing then
+function Editor.editPole(kind)
+	if not session or not session.poleChain then
 		return false
 	end
 
@@ -1596,16 +1606,24 @@ function Editor.editPole()
 		return false
 	end
 
-	local control = LimbIK.controlMotor(chain, "pole")
+	if kind ~= "pole" and not (kind and LimbIK.canGrab(chain, kind)) then
+		kind = "pole"
+	end
+
+	if saved.poleEditing and saved.controlKind == kind then
+		return false
+	end
+
+	local control = LimbIK.controlMotor(chain, kind)
 	if
 		chain.owner:GetAttribute("EclipseDisabled")
 		or control and control:GetAttribute("EclipseDisabled")
 	then
-		message("Enable this limb and its pole track first.")
+		message(kind == "pole" and "Enable this limb and its pole track first." or "Enable this limb and its IK control track first.")
 		return false
 	end
 
-	if chain.kind == "R6" and Preferences.get("R6IKLegPole") == false then
+	if kind == "pole" and chain.kind == "R6" and Preferences.get("R6IKLegPole") == false then
 		message("Enable R6 IK Leg Pole in Preferences to show the pole control.")
 		return false
 	end
@@ -1616,7 +1634,7 @@ function Editor.editPole()
 	end
 
 	local Mods = require("Mods")
-	for _, id in { "loc_x", "loc_y", "loc_z" } do
+	for _, id in kind == "pole" and { "loc_x", "loc_y", "loc_z" } or {} do
 		local entry = Mods.get(control, id)
 		if entry and (entry.Off or entry.Muted) then
 			message("Enable the pole position channels before editing its offset.")
@@ -1624,26 +1642,40 @@ function Editor.editPole()
 		end
 	end
 
-	local pole = LimbIK.state(chain).pole
+	if saved.poleEditing then
+		Editor.setPolePosition(saved.poleFrame:PointToWorldSpace(saved.current))
+		finishPole(saved, false)
+		saved.drag, saved.pending, saved.previewed, saved.snapped = nil, nil, nil, nil
+	end
+
+	local pole = kind == "pole" and LimbIK.state(chain).pole or nil
 	local previousOffset = control:GetAttribute("EclipsePoleDisplayOffset")
-	if typeof(previousOffset) == "Vector3" then
+	if pole and typeof(previousOffset) == "Vector3" then
 		pole *= CFrame.new(previousOffset)
 	end
 	saved.poleEditing = true
+	saved.controlKind = kind
+	saved.ikChain = chain
+	saved.poleAttribute = kind == "pole" and "EclipsePolePivotOffset" or "EclipseGrabOffset"
 	saved.poleControl = control
-	saved.poleDisplayOffset = control:GetAttribute("EclipsePolePivotOffset")
+	saved.poleDisplayOffset = control:GetAttribute(saved.poleAttribute)
 	saved.poleOrigin = pole
 	saved.poleBaseC0 = control.C0
-	saved.poleRotation = pole.Rotation
+	saved.poleRotation = pole and pole.Rotation
 	saved.poleFrame = require("Parenting").worldOf(saved.motor, chain.entry.map)
 	saved.time = time
 	saved.frame = refs.State.Timeline:TimeToFrame(time)
-	saved.original = saved.poleFrame:PointToObjectSpace(LimbIK.controlFrame(chain, "pole").Position)
+	saved.original = saved.poleFrame:PointToObjectSpace(LimbIK.controlFrame(chain, kind).Position)
 	saved.current = saved.original
 	saved.motors, saved.undo, saved.redo = {}, {}, {}
 	saved.delta = Vector3.zero
 	refs.State.Axis:SetPlaybackHidden(true)
+	destroyVisual()
 	buildVisual()
+	if kind ~= "pole" then
+		Notification.show("EDIT IK HANDLE", "Move where you grab this IK control. The pose stays the same.")
+	end
+
 	return true
 end
 
@@ -1680,9 +1712,15 @@ function Editor.setPolePosition(world)
 		return true
 	end
 
-	local offset = session.poleOrigin:PointToObjectSpace(world)
+	local offset = if session.poleOrigin
+		then session.poleOrigin:PointToObjectSpace(world)
+		else require("LimbIK").grabOffsetFor(session.ikChain, session.controlKind, world)
+	if not offset then
+		return false
+	end
+
 	session.poleControl:SetAttribute(
-		"EclipsePolePivotOffset",
+		session.poleAttribute,
 		if offset.Magnitude < 1e-5 then nil else offset
 	)
 	require("cache").invalidate()
@@ -1706,13 +1744,21 @@ function Editor.start()
 	end
 
 	local motor = state.Axis and state.Axis:GetPrimaryMotor()
-	local selected = state.Axis and state.Axis:GetSelectedBone()
+	local selectedItem = state.Rig and state.Rig._lastClickedItem
+	if selectedItem and state.Rig._selectedItems[selectedItem] and selectedItem.itemKind == "cameraattach" then
+		motor = selectedItem:fetchMotor()
+	end
+	local attachment = require("Target").isAttachment(motor)
+	local selected = not attachment and state.Axis and state.Axis:GetSelectedBone()
 	local reference = selected and selected:FindFirstChild("EclipseLimbOwner")
+	local controlKind = reference and selected:GetAttribute("EclipseLimbControl")
 	if reference then
 		motor = require("R6Controls").resolveOwner(reference.Value)
 	elseif type(motor) == "table" and motor.IsEclipseR6Control then
+		controlKind = motor:GetAttribute("EclipseR6Control")
 		motor = motor.Owner
 	elseif type(motor) == "table" and motor.IsEclipseIKHandle and selected and state.Rig then
+		controlKind = motor.ControlKind
 		local source = selected.Parent and selected.Parent:FindFirstChild("EclipseSourceRig")
 		local selectedRig = source and source.Value or state.currentRig
 		local part = state.Rig:GetPartFromBone(selectedRig, selected)
@@ -1734,7 +1780,7 @@ function Editor.start()
 		openedAt = os.clock()
 		session = { motor = chain.owner, rig = rig, poleChain = poleChain, poleOnly = true }
 		session.panel = buildPanel()
-		Editor.editPole()
+		Editor.editPole(controlKind)
 		return true
 	end
 
@@ -1749,7 +1795,13 @@ function Editor.start()
 		return false
 	end
 
-	if CameraRig.owner(motor) then
+	local attachmentPart = attachment and require("Target").attachmentObject(rig) or nil
+	if attachment and (not attachmentPart or not attachmentPart:IsA("BasePart")) then
+		Notification.show("EDIT PIVOT", "Choose a part in AttachToPart at this frame first.")
+		return false
+	end
+
+	if CameraRig.owner(motor) and not attachment then
 		Notification.show("EDIT PIVOT", "Cameras keep their own pivot.")
 		return false
 	end
@@ -1761,7 +1813,7 @@ function Editor.start()
 	refs.Finalize()
 	openedAt = os.clock()
 	local original = PivotSpace.get(motor)
-	local motors = motorList(rig)
+	local motors = attachment and { motor } or motorList(rig)
 	if not table.find(motors, motor) then
 		table.insert(motors, motor)
 	end
@@ -1773,6 +1825,7 @@ function Editor.start()
 
 	session = {
 		motor = motor,
+		attachmentPart = attachmentPart,
 		poleChain = poleChain,
 		rig = rig,
 		motors = motors,
@@ -1852,7 +1905,7 @@ local function beginDrag(mouse)
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { session.motor.Part1 }
+	params.FilterDescendantsInstances = { editPart() }
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
 	if hit then
 		local world = hit.Position

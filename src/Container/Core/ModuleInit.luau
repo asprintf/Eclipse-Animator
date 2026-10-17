@@ -61,7 +61,14 @@ local ModuleInit = {}
 local Shortcuts = require("Shortcuts")
 local SavedDefaults = require("SavedDefaults")
 local KeybindsEditor = require("KeybindsEditor")
+const guard = require("StartupGuard").run
 local booted = false
+
+local function initModule(name, refs)
+	return guard(name, function()
+		require(name).init(refs)
+	end)
+end
 
 local function refreshIKPreferences(key)
 	if key == "R6IKLegPole" then
@@ -287,13 +294,15 @@ local function addCamera()
 end
 
 local function boot(plugin)
-	require("NativeJoints").recover(workspace)
+	guard("Joint recovery", function()
+		require("NativeJoints").recover(workspace)
+	end)
 	if booted then
 		return
 	end
 
 	booted = true
-	CameraRig.organizeAll()
+	guard("Camera organization", CameraRig.organizeAll)
 	Organization.subscribe(function(reason)
 		if reason ~= "load" and reason ~= "reset" then
 			State.currentProjectSaved = false
@@ -381,11 +390,11 @@ local function boot(plugin)
 	State.Rig = RigStatic.Initialize({
 		FolderIcon = Assets.Folder,
 		OpenItemSettings = PropertySettings.open,
-		PropertySelection = function(motor)
+		PropertySelection = function(motor, group)
 			if State.ScaleGizmo then
-				State.ScaleGizmo.select(motor)
+				State.ScaleGizmo.select(motor, group)
 			else
-				PropertyGizmo.select(motor)
+				PropertyGizmo.select(motor, group)
 			end
 		end,
 		AddPropertyKey = PropertySettings.addFirstFreeKey,
@@ -452,7 +461,7 @@ local function boot(plugin)
 	end)
 	State.Axis = AxisStatic
 
-	OnionSkinStatic:Initialize({
+	guard("Onion skin", OnionSkinStatic.Initialize, OnionSkinStatic, {
 		State = State,
 		UI = UI,
 		History = History,
@@ -460,21 +469,21 @@ local function boot(plugin)
 	})
 	State.OnionSkin = OnionSkinStatic
 
-	KeyframeMenu.init({
+	initModule("KeyframeMenu", {
 		DropdownsFolder = UI.Dropdowns,
 	})
 	State.KeyframeMenu = KeyframeMenu
 
-	Customize.init({
+	initModule("Customize", {
 		ScreenGui = UI.EclipseGUI,
 		GetSetting = Data.getSetting,
 		SetSetting = Data.setSetting,
 	})
 
-	ArmatureImport.init({
+	initModule("ArmatureImport", {
 		ScreenGui = UI.EclipseGUI,
 	})
-	ArmaturePropertiesEditor.init({
+	initModule("ArmaturePropertiesEditor", {
 		ScreenGui = UI.EclipseGUI,
 		HoverDialog = State.UIHelpers.hoverDialog,
 		RigItemTemplate = UI.RigItemTemplate,
@@ -497,7 +506,7 @@ local function boot(plugin)
 			return State.Timeline:TimeToFrame(s.CurrentTime)
 		end,
 	})
-	PhysicsWindow.init({
+	initModule("PhysicsWindow", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
@@ -508,19 +517,19 @@ local function boot(plugin)
 		AddRig = Project.addRigToTimeline,
 		RefreshStructure = Project.refreshTimelineAfterStructureChange,
 	})
-	require("SmartBone").init({
+	initModule("SmartBone", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	require("customRest").init({
+	initModule("customRest", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	AnimationCleanup.init({
+	initModule("AnimationCleanup", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
@@ -529,7 +538,7 @@ local function boot(plugin)
 		HoverDialog = State.UIHelpers.hoverDialog,
 		Finalize = Project.finalizeCurrentManipulation,
 	})
-	BlenderImport.init({
+	initModule("BlenderImport", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
@@ -538,14 +547,14 @@ local function boot(plugin)
 		TrackContainer = UI.TrackContainer,
 		Finalize = Project.finalizeCurrentManipulation,
 	})
-	require("InputRouter").init({
+	initModule("InputRouter", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	CameraPreview.init({
+	initModule("CameraPreview", {
 		PlaybackOwnsRefresh = true,
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
@@ -553,25 +562,26 @@ local function boot(plugin)
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	CameraControls.init({
+	initModule("GreenScreen", {Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive})
+	initModule("CameraControls", {
 		ScreenGui = UI.EclipseGUI,
 		State = State,
 		Active = UI.isAnimatorActive,
 		TrackContainer = UI.TrackContainer,
 	})
-	ImagePreviewer.init({
+	initModule("ImagePreviewer", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
 		State = State,
 	})
-	VideoWindow.init({
+	initModule("VideoWindow", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
 		State = State,
 	})
-	require("AboutEclipse").init({
+	initModule("AboutEclipse", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		GetSetting = Data.getSetting,
@@ -593,41 +603,44 @@ local function boot(plugin)
 		Batch = Project.batchStructure,
 		RefreshStructure = Project.refreshTimelineAfterStructureChange,
 	}
-	require("ModuleExporter").init(
+	initModule("ModuleExporter",
 		setmetatable(
 			{ Archive = Export.buildProjectArchive, Name = Project.getProjectExportName },
 			{ __index = creativeRefs }
 		)
 	)
-	require("MotionPaths").init(creativeRefs)
-	require("AnimationLayers").init(creativeRefs)
-	require("Organization").initCollections(creativeRefs)
-	require("Subtitles").init(creativeRefs)
-	require("MarkerHandles").init(creativeRefs)
-	PartRigging.init(creativeRefs)
-	ArmatureRemoval.init(
+	initModule("MotionPaths", creativeRefs)
+	initModule("AnimationLayers", creativeRefs)
+	initModule("PoseSliders", creativeRefs)
+	initModule("FaceHandles", creativeRefs)
+	initModule("ExtensionAPI", creativeRefs)
+	guard("Bone collections", Organization.initCollections, creativeRefs)
+	initModule("Subtitles", creativeRefs)
+	initModule("MarkerHandles", creativeRefs)
+	initModule("PartRigging", creativeRefs)
+	initModule("ArmatureRemoval",
 		setmetatable({ RigItemTemplate = UI.RigItemTemplate }, { __index = creativeRefs })
 	)
-	PropertySettings.init(setmetatable({
+	initModule("PropertySettings", setmetatable({
 		Remove = function(rig)
 			State.Rig.refs.RequestRemoveRig(rig)
 		end,
 	}, { __index = creativeRefs }))
-	PropertyGizmo.init(
+	initModule("PropertyGizmo",
 		setmetatable(
 			{ Template = UI.EclipseGUI.Axis:FindFirstChild("Scale") },
 			{ __index = creativeRefs }
 		)
 	)
-	require("Transport").init(creativeRefs)
-	require("PropertyEditing").init(creativeRefs)
-	require("Faces").init(creativeRefs)
-	GreasePencil.init(creativeRefs)
-	require("Effects").init(creativeRefs)
-	require("ObjectEditing").init(creativeRefs)
-	require("InterpolationPanel").init(creativeRefs)
-	LiveSession.init(setmetatable({ Save = Export.saveLiveProject }, { __index = creativeRefs }))
-	Library.init({
+	initModule("Transport", creativeRefs)
+	initModule("PropertyEditing", creativeRefs)
+	initModule("Faces", creativeRefs)
+	initModule("GreasePencil", creativeRefs)
+	initModule("Effects", creativeRefs)
+	initModule("ObjectEditing", creativeRefs)
+	initModule("InterpolationPanel", creativeRefs)
+	initModule("LiveSession", setmetatable({ Save = Export.saveLiveProject }, { __index = creativeRefs }))
+	initModule("ArmatureWorkflow", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
@@ -642,21 +655,21 @@ local function boot(plugin)
 			State.Rig:BuildRigHierarchy(State.currentRig)
 		end,
 	})
-	FileTools.init({ State = State, UI = UI, Plugin = plugin, Project = Project, Export = Export })
-	ExportResults.init({
+	initModule("FileTools", { State = State, UI = UI, Plugin = plugin, Project = Project, Export = Export })
+	initModule("ExportResults", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
 		AnimatorFrame = UI.AnimatorFrame,
 		State = State,
 		Mouse = State.mouse,
 	})
-	GraphEditor.init({
+	initModule("GraphEditor", {
 		Plugin = plugin,
 		Parent = UI.RootFrame,
 		HoverDialog = State.UIHelpers.hoverDialog,
 		OnOpen = Project.finalizeCurrentManipulation,
 	})
-	Shortcuts.init({
+	initModule("Shortcuts", {
 		GetSetting = Data.getInteractiveSetting,
 		SetSetting = Data.queueInteractiveSetting,
 		CanRetry = Data.canRetryInteractiveSettings,
@@ -685,8 +698,8 @@ local function boot(plugin)
 		end
 	end)
 	UI.EclipseGUI.Destroying:Once(stopQE)
-	SavedDefaults.init({ GetSetting = Data.getSetting, SetSetting = Data.setSetting })
-	KeybindsEditor.init({ ScreenGui = UI.EclipseGUI })
+	initModule("SavedDefaults", { GetSetting = Data.getSetting, SetSetting = Data.setSetting })
+	initModule("KeybindsEditor", { ScreenGui = UI.EclipseGUI })
 	UI.EclipseGUI.Destroying:Once(KeybindsEditor.close)
 	UI.EclipseGUI:GetPropertyChangedSignal("Enabled"):Connect(function()
 		if not UI.EclipseGUI.Enabled then
@@ -700,7 +713,7 @@ local function boot(plugin)
 			KeyframeMenu.close()
 		end
 	end)
-	PreferencesEditor.init({
+	initModule("PreferencesEditor", {
 		ScreenGui = UI.EclipseGUI,
 		HoverDialog = State.UIHelpers.hoverDialog,
 		RigItemTemplate = UI.RigItemTemplate,
@@ -761,7 +774,7 @@ local function boot(plugin)
 
 	local animatorBar = UI.AnimatorFrame:FindFirstChild("Bar")
 	local animatorMenuButtons = animatorBar and animatorBar:FindFirstChild("MenuButtons")
-	MenuBar.init({
+	initModule("MenuBar", {
 		DocumentKind = Export.documentKind,
 		MenuButtons = animatorMenuButtons,
 		ExtraMenuButtons = { UI.MenuButtons },
@@ -774,6 +787,7 @@ local function boot(plugin)
 			end,
 			Grid = CameraPreview.mainGridEnabled,
 			FullCamera = CameraPreview.isFull,
+			GreenScreen = require("GreenScreen").isEnabled,
 		},
 		Actions = {
 			ToggleOnionSkin = function()
@@ -815,6 +829,7 @@ local function boot(plugin)
 			ExportAnimation = Export.exportCurrentAnimation,
 			ExportResults = ExportResults.open,
 			ImportToRig = FileTools.openImport,
+			R15ToR6 = require("Import").openR15Converter,
 			FitTimeline = function()
 				State.Timeline:FitTimeline()
 			end,
@@ -870,9 +885,11 @@ local function boot(plugin)
 			Grid = CameraPreview.toggleMainGrid,
 			GridSettings = CameraPreview.toggleGridSettings,
 			FullCamera = CameraPreview.toggleFull,
+			GreenScreen = require("GreenScreen").toggle,
 			EclipseVideo = VideoWindow.toggle,
 			ImagePreviewer = ImagePreviewer.toggle,
 			AnimationLayers = require("AnimationLayers").toggle,
+			PoseSliders = require("PoseSliders").toggle,
 			BoneCollection = require("Organization").toggleCollections,
 			DynamicParenter = function()
 				require("Targets").toggleParenter()
@@ -911,7 +928,7 @@ local function boot(plugin)
 		},
 	})
 
-	Theme.init({
+	initModule("Theme", {
 		UpdateSetting = Data.updateSetting,
 		ScreenGui = UI.EclipseGUI,
 		GetSetting = Data.getSetting,
@@ -922,10 +939,14 @@ local function boot(plugin)
 		end,
 	})
 
-	require("Recovery").initAutosave(setmetatable({
+	guard("Recovery", require("Recovery").initAutosave, setmetatable({
 		HomeMenu = UI.MenuButtons,
 		Archive = Export.buildRecoveryArchive,
 		Name = Project.getProjectExportName,
+		Active = function()
+			return UI.isAnimatorActive()
+				or UI.PluginActiveBool.Value == true and UI.EclipseGUI.Parent ~= nil and State.Timeline ~= nil
+		end,
 	}, { __index = creativeRefs }))
 
 	task.defer(function()

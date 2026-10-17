@@ -34,6 +34,7 @@ local function write(motor, value, saved, offset)
 end
 
 local refs, target, visual, drag, connection
+local targets
 local connections = {}
 local handles = {}
 local visualConnections = {}
@@ -107,7 +108,22 @@ local function destroyVisual()
 	table.clear(handles)
 end
 
-local bounds = Resize.bounds
+local function facial(motor)
+	return motor and motor.Definition and motor.Definition.facial == true
+end
+
+local function bounds(rig, motor)
+	if facial(motor) then
+		local face = Tracks.faceControls(rig)
+		local head = face and face:FindFirstAncestorWhichIsA("BasePart")
+		if head then return head.CFrame, head.Size end
+	end
+	return Resize.bounds(rig)
+end
+
+function Gizmo.faceValue(initial, delta, numeric)
+	return math.clamp(tonumber(numeric) or initial + delta / 160, 0, 1)
+end
 
 local function available()
 	return refs
@@ -115,7 +131,7 @@ local function available()
 		and target.Parent
 		and target.Rig.Parent
 		and (target.IsEclipseScaleAdapter or Tracks.enabled(target.Rig, target.PropertyId))
-		and (target.PropertyId == "CFrame" or Preferences.get("ScaleGizmo") ~= false)
+		and (facial(target) or target.PropertyId == "CFrame" or Preferences.get("ScaleGizmo") ~= false)
 		and not Edit.blocked()
 		and (not refs.State.PresentationHidden or refs.State.CameraPoseMode and not refs.State.CameraBonesHidden)
 		and refs.Active()
@@ -152,7 +168,7 @@ function Gizmo.finish(cancel)
 
 	clearHover()
 	local motor = saved.motor
-	if not motor.Parent then
+	if not motor.Parent and not saved.group then
 		return true
 	end
 
@@ -168,6 +184,58 @@ function Gizmo.finish(cancel)
 		return true
 	end
 
+	if saved.group then
+		local before, after = {}, {}
+		local recording = timeline:IsRecording()
+		local changed = false
+		for _, entry in saved.group do
+			if entry.motor.Parent and entry.motor.Rig.Parent and read(entry.motor) ~= entry.value then changed = true break end
+		end
+		if not cancel and not changed then
+			refs.State.Axis:RefreshAxis()
+			return true
+		end
+		for _, entry in saved.group do
+			local member = entry.motor
+			if not member.Parent or not member.Rig.Parent then continue end
+			local value = read(member)
+			changed = changed or value ~= entry.value
+			if cancel then
+				Tracks.setValue(member, entry.value)
+			elseif recording then
+				before[member] = timeline:_snapshotMotorBucket(member)
+				timeline:RecordKeyframeForMotorAtCurrentTime(member.Part1, member, Tracks.encode(value), { Frame = saved.frame, PropertyValue = value }, refs.State.UIHelpers.SanitizeName)
+				after[member] = timeline:_snapshotMotorBucket(member)
+			else
+				before[member] = { value = entry.value, default = entry.default }
+				after[member] = { value = value, default = value }
+			end
+		end
+		local function apply(values)
+			for member, data in values do
+				if not member.Parent or not member.Rig.Parent then continue end
+				if recording then
+					timeline:_restoreMotorBucket(member, data)
+				else
+					member.Part1:SetAttribute("Default", require("Document").pack(data.default))
+					raw.DefaultPose[member] = Tracks.encode(data.default)
+					Tracks.setValue(member, data.value)
+				end
+			end
+			if recording then
+				for member in values do
+					if member.Parent and member.Rig.Parent then timeline:ApplyPoseAtTime(member.Rig, raw.CurrentTime, { OnlyRig = true }) end
+				end
+			end
+			refs.State.currentProjectSaved = false
+		end
+		if not cancel and changed then
+			apply(after)
+			History.record(function() apply(before) end, function() apply(after) end, "Transform selected parts")
+		end
+		refs.State.Axis:RefreshAxis()
+		return true
+	end
 	if cancel then
 		Tracks.setValue(motor, saved.value)
 		if motor.PropertyId == "CFrame" then
@@ -254,7 +322,7 @@ function Gizmo.reset()
 		value = read(motor),
 		frame = refs.State.Timeline:TimeToFrame(refs.State.Timeline:GetState().CurrentTime),
 		placement = motor.IsEclipseScaleAdapter and motor.capture()
-			or Resize.captureProperty(motor, refs.State.Timeline:GetState()),
+			or not facial(motor) and Resize.captureProperty(motor, refs.State.Timeline:GetState()),
 	}
 	write(motor, value)
 	drag = saved
@@ -262,10 +330,23 @@ function Gizmo.reset()
 	return true
 end
 
-function Gizmo.select(motor)
+function Gizmo.select(motor, group)
+	Gizmo.finish(true)
+	targets = nil
+	if group and #group > 1 then
+		targets = {}
+		for _, member in group do
+			local nested = false
+			for _, parent in group do
+				if parent ~= member and (parent.Rig:IsA("Model") or parent.Rig:IsA("BasePart")) and member.Rig:IsDescendantOf(parent.Rig) then nested = true break end
+			end
+			if not nested then table.insert(targets, member) end
+		end
+		if not table.find(targets, motor) then motor = targets[1] end
+	end
 	if target == motor then
 		if target and target.PropertyId == "CFrame" then
-			refs.State.Axis:SetPropertyTarget(target)
+			refs.State.Axis:SetPropertyTarget(target, targets)
 		end
 
 		return
@@ -291,6 +372,7 @@ function Gizmo.select(motor)
 				"DataModelMesh"
 			) and motor.Rig:FindFirstAncestorWhichIsA("BasePart")))
 			or (motor.PropertyId == "Size" and motor.Rig:IsA("BasePart"))
+			or facial(motor)
 		)
 	then
 		target = motor
@@ -298,7 +380,7 @@ function Gizmo.select(motor)
 
 	if refs and refs.State.Axis then
 		refs.State.Axis:SetPropertyTarget(
-			target and target.PropertyId == "CFrame" and target or nil
+			target and target.PropertyId == "CFrame" and target or nil, targets
 		)
 	end
 end
@@ -310,7 +392,7 @@ function Gizmo.begin(mode, name)
 
 	refs.Finalize()
 	local motor = target
-	local cf, size = bounds(motor.Rig)
+	local cf, size = bounds(motor.Rig, motor)
 	if motor.PropertyId == "CFrame" then
 		cf = motor.Rig:IsA("Attachment") and motor.Rig.WorldCFrame
 			or Tracks.readValue(motor.Rig, "CFrame")
@@ -360,9 +442,15 @@ function Gizmo.begin(mode, name)
 		handle = name,
 		frame = refs.State.Timeline:TimeToFrame(refs.State.Timeline:GetState().CurrentTime),
 	}
+	if motor.PropertyId == "CFrame" and targets and #targets > 1 then
+		drag.group = {}
+		for _, member in targets do
+			table.insert(drag.group, { motor = member, value = read(member), default = member.DefaultValue })
+		end
+	end
 	if motor.IsEclipseScaleAdapter then
 		drag.placement = motor.capture()
-	elseif motor.PropertyId ~= "CFrame" then
+	elseif motor.PropertyId ~= "CFrame" and not facial(motor) then
 		drag.placement = Resize.captureProperty(motor, refs.State.Timeline:GetState())
 	end
 
@@ -384,6 +472,7 @@ function Gizmo.begin(mode, name)
 	elseif mode == "pointer" or mode == "handles" then
 		clearHover()
 		Cursor.start(cf.Position, true)
+		if facial(motor) then Cursor.setValue(drag.value) end
 	end
 
 	return true
@@ -406,7 +495,7 @@ function Gizmo.start(mode)
 		return Gizmo.begin(mode == "move" and "move" or "rotate")
 	end
 
-	if mode == "move" then
+	if mode == "move" and not facial(target) then
 		return false
 	end
 
@@ -430,6 +519,9 @@ function Gizmo.change(point)
 		end
 
 		return
+	elseif facial(drag.motor) then
+		local delta = point - drag.mouse
+		value = Gizmo.faceValue(drag.value, drag.mode == "handles" and delta:Dot(drag.unit) or delta.X - delta.Y, drag.numeric)
 	elseif drag.mode == "pointer" then
 		local factor = tonumber(drag.numeric)
 			or math.max(
@@ -465,6 +557,7 @@ function Gizmo.change(point)
 	end
 
 	write(drag.motor, value, drag, offset or Vector3.zero)
+	if facial(drag.motor) then Cursor.setValue(value) end
 	Resize.syncBones(refs.State, drag.motor.Rig)
 end
 
@@ -599,7 +692,7 @@ local function step()
 			marker.Parent = visual
 		end
 
-		local _, size = bounds(target.Rig)
+		local _, size = bounds(target.Rig, target)
 		visual.CFrame = target.Rig:IsA("Attachment") and target.Rig.WorldCFrame
 			or Tracks.readValue(target.Rig, "CFrame")
 		visual.Parent = camera
@@ -672,7 +765,7 @@ local function step()
 		Gizmo.change(Input:GetMouseLocation())
 	end
 
-	local cf, size = bounds(target.Rig)
+	local cf, size = bounds(target.Rig, target)
 	if not drag and not Input.inWidget() and not Input:GetFocusedTextBox() then
 		setHover(hit(camera, Input:GetMouseLocation()), camera, cf.Position)
 	else

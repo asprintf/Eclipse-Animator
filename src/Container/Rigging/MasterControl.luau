@@ -6,6 +6,7 @@ local cache = setmetatable({}, { __mode = "k" })
 local roots = setmetatable({}, { __mode = "k" })
 local Tree = require("RigTraversal")
 local FLAG, REST, INPUT = "EclipseMasterControl", "EclipseMasterRest", "EclipseMasterInput"
+const STAMP = "EclipseAnimatorDefaultC0"
 
 function Master.root(rig)
 	if not rig or not rig:IsA("Model") then
@@ -119,7 +120,14 @@ function Master.get(rig, includeDisabled)
 		enabled = Master.enabled(rig),
 	}
 
+	if root:GetAttribute(STAMP) ~= nil then
+		root:SetAttribute(STAMP, nil)
+	end
+
 	local function base()
+		if entry.poseBase then
+			return entry.poseBase
+		end
 		if root.CFrame ~= entry.last then
 			entry.base = (root.CFrame * entry.last:Inverse() * entry.base):Orthonormalize()
 			entry.last = root.CFrame
@@ -165,13 +173,17 @@ function Master.get(rig, includeDisabled)
 				return function(_, attr)
 					if attr == "TrackParent" then
 						return true
+					elseif attr == STAMP then
+						return entry.stamp
 					end
 
 					return root:GetAttribute(attr)
 				end
 			elseif key == "SetAttribute" then
 				return function(_, attr, value)
-					if attr ~= "TrackParent" then
+					if attr == STAMP then
+						entry.stamp = value
+					elseif attr ~= "TrackParent" then
 						root:SetAttribute(attr, value)
 					end
 				end
@@ -224,6 +236,39 @@ function Master.get(rig, includeDisabled)
 		cache[rig] = nil
 	end)
 	return entry.motor
+end
+
+function Master.withPose(rigs, callback)
+	local captured = {}
+	for _, rig in rigs do
+		local motor = Master.get(rig)
+		local entry = motor and cache[rig]
+		if entry and not entry.poseBase then
+			local origin = motor.Part0.CFrame
+			entry.poseBase = origin
+			table.insert(captured, entry)
+		end
+	end
+	local result = table.pack(pcall(callback))
+	local failure
+	for _, entry in captured do
+		local origin = entry.poseBase
+		entry.poseBase = nil
+		local ok, err = pcall(function()
+			if not entry.rig.Parent or not entry.root:IsDescendantOf(entry.rig) then return end
+			local desired = (origin * (Master.enabled(entry.rig)
+				and entry.input * entry.rest:Inverse() or CFrame.identity)):Orthonormalize()
+			if not entry.root.CFrame:FuzzyEq(desired, 1e-6) then
+				local delta = desired * entry.root.CFrame:Inverse()
+				entry.rig:PivotTo((delta * entry.rig:GetPivot()):Orthonormalize())
+			end
+			entry.base, entry.last = origin, entry.root.CFrame
+		end)
+		if not ok then failure = failure or err end
+	end
+	if not result[1] then error(result[2], 0) end
+	if failure then error(failure, 0) end
+	return table.unpack(result, 2, result.n)
 end
 
 function Master.capture(rig)

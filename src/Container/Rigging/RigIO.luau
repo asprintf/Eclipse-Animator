@@ -9,6 +9,10 @@ local Document = require("Document")
 local Data = require("ChunkStore")
 local Http = game:GetService("HttpService")
 local NAME = "EclipseAnimationLayers"
+const retained = setmetatable({}, { __mode = "k" })
+const unreadable = setmetatable({}, { __mode = "k" })
+const unreadableNodes = setmetatable({}, { __mode = "k" })
+const UNREADABLE = NAME .. "Unreadable"
 
 local function metadata(data, rows, owners)
 	local out = { version = 2, active = data.active, layers = {} }
@@ -101,7 +105,36 @@ local function decodedKey(text, motor, frame, fps, budget)
 end
 
 local function availableTracks(rig, raw)
-	local motors = require("motors").motors(rig, raw, true)
+	const Paths = require("Paths")
+	const motors, collided = {}, {}
+	for motor in require("motors").collect(rig, raw, true) do
+		const id = Paths.motor(motor, rig)
+		if not id then
+			const own = typeof(motor) == "Instance" and Paths.of(motor, rig)
+			if own then
+				motors["motor:" .. own] = motor
+			end
+		elseif collided[id] then
+			table.insert(collided[id], motor)
+		elseif motors[id] then
+			collided[id] = { motors[id], motor }
+			motors[id] = nil
+		else
+			motors[id] = motor
+		end
+	end
+
+	for id, list in collided do
+		for _, motor in list do
+			const own = typeof(motor) == "Instance" and Paths.of(motor, rig)
+			if own and not motors["motor:" .. own] then
+				motors["motor:" .. own] = motor
+			elseif not motors[id] then
+				motors[id] = motor
+			end
+		end
+	end
+
 	if rig == require("State").currentRig then
 		for motor in raw.DefaultPose do
 			if motor.Part1 and motor.Part1:GetAttribute("EclipseNavigationOrigin") then
@@ -111,6 +144,77 @@ local function availableTracks(rig, raw)
 	end
 
 	return motors
+end
+
+local function aliasResolver(rig, available)
+	const Preview = require("rig")
+	local byPart, byMotor
+	local function original(object)
+		return Preview.original(object) or object
+	end
+
+	return function(id)
+		if type(id) ~= "string" then
+			return nil
+		end
+
+		const joint = id:sub(1, 6) == "motor:"
+		const path = joint and id:sub(7) or id
+		if path:sub(1, 1) ~= "[" then
+			return nil
+		end
+
+		const ok, object = pcall(require("Paths").resolve, rig, path)
+		if not ok or typeof(object) ~= "Instance" then
+			return nil
+		end
+
+		if not byPart then
+			byPart, byMotor = {}, {}
+			for _, motor in available do
+				if typeof(motor) == "table" and (motor.IsEclipseProperty or motor.IsEclipseMasterControl) then
+					continue
+				end
+
+				if typeof(motor) == "Instance" then
+					byMotor[original(motor)] = motor
+				end
+
+				const part = motor.Part1
+				if typeof(part) == "Instance" then
+					const key = original(part)
+					byPart[key] = (byPart[key] == nil or byPart[key] == motor) and motor or false
+				end
+			end
+		end
+
+		if joint then
+			return byMotor[original(object)]
+		end
+
+		return byPart[original(object)] or nil
+	end
+end
+
+local function loadTrack(row, track, motor, fps, budget)
+	const ok, bucket = pcall(function()
+		const bucket = {}
+		for _, entry in track.keys do
+			bucket[entry.frame] = decodedKey(entry.key, motor, entry.frame, fps, budget)
+			if budget then
+				budget()
+			end
+		end
+
+		return bucket
+	end)
+	if not ok then
+		warn("[Eclipse] A saved layer track could not be read and is kept unchanged: " .. tostring(bucket))
+		return false
+	end
+
+	row.keys[motor] = bucket
+	return true
 end
 
 function Storage.capture(rig, raw)
@@ -146,6 +250,21 @@ function Storage.capture(rig, raw)
 			end
 		end
 
+		const kept = retained[rig] and retained[rig][layer.id]
+		if kept then
+			const present = {}
+			for _, track in row.tracks do
+				present[track.id] = true
+			end
+
+			for _, track in kept do
+				if not present[track.id] then
+					present[track.id] = true
+					table.insert(row.tracks, track)
+				end
+			end
+		end
+
 		table.sort(row.tracks, function(a, b)
 			return a.id < b.id
 		end)
@@ -154,15 +273,60 @@ function Storage.capture(rig, raw)
 	return result
 end
 
+function Storage.retainedCount(rig)
+	local count = 0
+	for owner, layers in retained do
+		if not rig or owner == rig then
+			for _, tracks in layers do
+				count += #tracks
+			end
+		end
+	end
+
+	for owner in unreadableNodes do
+		if not rig or owner == rig then
+			count += 1
+		end
+	end
+
+	return count
+end
+
+function Storage.clearRetained(rig)
+	if rig then
+		retained[rig] = nil
+		unreadableNodes[rig] = nil
+	else
+		table.clear(retained)
+		table.clear(unreadableNodes)
+	end
+end
+
 function Storage.write(sequence, rig, raw, archive)
 	local value = archive or Storage.capture(rig, raw)
-	if not value then
+	const kept = unreadableNodes[rig]
+	if not value and not kept then
 		return
 	end
 
-	local old = sequence:FindFirstChild(NAME)
-	if old then
-		old:Destroy()
+	for _, name in { NAME, UNREADABLE } do
+		const old = sequence:FindFirstChild(name)
+		if old and (name == NAME or kept) then
+			old:Destroy()
+		end
+	end
+
+	if kept and (not value or #value.layers <= 1) then
+		const copy = kept:Clone()
+		copy.Name = NAME
+		copy.Parent = sequence
+		return
+	end
+
+	if kept then
+		const copy = kept:Clone()
+		copy.Name = UNREADABLE
+		copy.Parent = sequence
 	end
 
 	Data.write(sequence, NAME, Document.pack(value))
@@ -323,7 +487,9 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 	end
 
 	local available = availableTracks(rig, raw)
+	const alias = aliasResolver(rig, available)
 	local rows = {}
+	const missing = {}
 	local ignored = sequence and legacyDuplicates(rig, sequence, value, available, budget) or {}
 	for _, source in value.layers do
 		local row = {}
@@ -335,6 +501,14 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 
 		row.keys = {}
 		row.properties = {}
+		const pending = {}
+		local function keep(track)
+			if type(track.keys) == "table" and #track.keys > 0 then
+				missing[row] = missing[row] or {}
+				table.insert(missing[row], track)
+			end
+		end
+
 		for _, track in source.tracks or {} do
 			if ignored[track] then
 				continue
@@ -344,17 +518,19 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 				continue
 			end
 
-			local motor =
-				assert(available[track.id], "Layer control is missing: " .. tostring(track.id))
-			local bucket = {}
-			for _, entry in track.keys do
-				bucket[entry.frame] = decodedKey(entry.key, motor, entry.frame, raw.FPS, budget)
-				if budget then
-					budget()
-				end
+			const motor = available[track.id]
+			if not motor then
+				table.insert(pending, track)
+			elseif not loadTrack(row, track, motor, raw.FPS, budget) then
+				keep(track)
 			end
+		end
 
-			row.keys[motor] = bucket
+		for _, track in pending do
+			const motor = alias(track.id)
+			if not motor or row.keys[motor] or not loadTrack(row, track, motor, raw.FPS, budget) then
+				keep(track)
+			end
 		end
 
 		row.properties[rig] = Layers.clone(source.properties or { version = 1, tracks = {} })
@@ -400,6 +576,34 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 		end
 	end
 
+	if next(missing) then
+		const layers = retained[rig] or {}
+		retained[rig] = layers
+		const names = {}
+		for row, tracks in missing do
+			const kept = layers[row.id] or {}
+			layers[row.id] = kept
+			const known = {}
+			for _, track in kept do
+				known[track.id] = true
+			end
+
+			for _, track in tracks do
+				if known[track.id] then
+					continue
+				end
+
+				known[track.id] = true
+				table.insert(kept, track)
+				table.insert(names, tostring(track.id))
+			end
+		end
+
+		warn(
+			"[Eclipse] " .. rig.Name .. ": kept saved layer keys for missing controls (" .. table.concat(names, ", ") .. "). They stay in the project and reload when the controls are restored."
+		)
+	end
+
 	data.layers = ordered
 	if not keepActive then
 		data.activeByRig[rig] = target
@@ -416,9 +620,19 @@ function Storage.prepareRead(sequence, budget)
 		return nil
 	end
 
-	local value = Document.unpackArchive(Data.read(node), budget)
-	validate(value)
-	return value
+	const ok, value = pcall(function()
+		const value = Document.unpackArchive(Data.read(node), budget)
+		validate(value)
+		return value
+	end)
+	if ok then
+		unreadable[sequence] = nil
+		return value
+	end
+
+	unreadable[sequence] = node
+	warn("[Eclipse] The animation layers of " .. sequence.Name .. " could not be read. They are kept unchanged in the save: " .. tostring(value))
+	return nil
 end
 
 function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
@@ -427,16 +641,44 @@ function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 		return false
 	end
 
-	local value = prepared or Storage.prepareRead(sequence, budget)
+	local value = prepared or not unreadable[sequence] and Storage.prepareRead(sequence, budget) or nil
+	if not value then
+		const raw = unreadable[sequence]
+		if raw then
+			unreadableNodes[rig] = raw:Clone()
+		end
+
+		return false
+	end
+
+	unreadableNodes[rig] = nil
 	local active = Storage.restoreRig(rig, timeline:GetState(), value, nil, budget, sequence)
 	local raw = timeline:GetState()
 	raw._LayerLoadActive = raw._LayerLoadActive or {}
 	raw._LayerLoadActive[rig] = active
+	const Properties = require("Properties")
+	const placement = Properties.shift(sequence)
+	if placement then
+		for _, layer in raw.AnimationLayers.layers do
+			if layer.mode ~= "Override" then
+				continue
+			end
+
+			for motor, bucket in layer.keys do
+				if Properties.is(motor) and motor.Rig == rig and motor.PropertyId == "CFrame" then
+					for _, key in bucket do
+						Properties.shiftKey(key, placement, timeline)
+					end
+				end
+			end
+		end
+	end
+
 	local ratio = require("PoseSpace").savedRatio(rig, sequence)
 	if ratio ~= 1 or typeof(sequence:GetAttribute("EclipseAuthoredPivot")) == "CFrame" then
-		local available = require("motors").motors(rig, timeline:GetState(), true)
+		local available = require("motors").collect(rig, timeline:GetState(), true)
 		for _, layer in timeline:GetState().AnimationLayers.layers do
-			for _, motor in available do
+			for motor in available do
 				if
 					typeof(motor) == "table"
 					and (motor.IsEclipseProperty or motor.IsEclipseArmatureControl)

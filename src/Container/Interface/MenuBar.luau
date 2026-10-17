@@ -89,6 +89,8 @@ local function close()
 end
 
 local function show(menu, btn, switching)
+	local converter = menu:FindFirstChild("R15ToR6", true)
+	if converter then converter.Visible = #require("Import").r15Rigs(require("State")) > 0 end
 	if documentKind then
 		local kind = documentKind()
 		for id, text in

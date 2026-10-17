@@ -55,7 +55,7 @@ return function(Timeline)
 
 	function Timeline:GetPoseTime(time)
 		local skip = TimelineState.SkipFrames or 0
-		if skip <= 0 then
+		if skip <= 0 and not TimelineState.Playing then
 			return time
 		end
 
@@ -572,8 +572,7 @@ return function(Timeline)
 		local frame = math.floor(time * TimelineState.FPS + 1e-6)
 		local frameChanged = frame ~= TimelineState.LastPlaybackFrame
 		if
-			time ~= previousTime
-			or frameChanged
+			frameChanged
 			or not TimelineState.Playing
 			or EventPlayback.didFire
 		then
@@ -615,6 +614,9 @@ return function(Timeline)
 		local time = math.clamp(frame, 0, self:GetMaxFrame()) / TimelineState.FPS
 		local previous = TimelineState.CurrentTime
 		playing = playing == true and (looping == true or frame < finish)
+		if TimelineState.Playing and not playing and not commandChanged and time >= previous then
+			EventPlayback.advance(self, previous, time - previous, finish / TimelineState.FPS, false, (startFrame or 0) / TimelineState.FPS)
+		end
 		if commandChanged or TimelineState.Playing and not playing then
 			EventPlayback.stop()
 			if playing then
@@ -644,8 +646,7 @@ return function(Timeline)
 		TimelineState.Playing = playing == true
 		local poseFrame = math.floor(time * TimelineState.FPS + 1e-6)
 		if
-			time ~= previous
-			or poseFrame ~= TimelineState.LastPlaybackFrame
+			poseFrame ~= TimelineState.LastPlaybackFrame
 			or commandChanged
 			or EventPlayback.didFire
 		then

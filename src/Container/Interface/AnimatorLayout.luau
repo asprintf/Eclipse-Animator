@@ -194,4 +194,75 @@ function AnimatorLayout.attach(UI)
 	apply()
 end
 
+function AnimatorLayout.keepVisible(UI)
+	const State = require("State")
+	const WindowFX = require("WindowFX")
+	local elapsed, strikes = 0, 0
+
+	local function blank()
+		const gui = UI.EclipseGUI
+		return gui.Parent ~= nil
+			and gui.Enabled
+			and not State.LoadingProject
+			and not State.PresentationHidden
+			and not (UI.AlertFrame and UI.AlertFrame.Visible)
+			and not UI.PrimaryFrame.Visible
+			and not UI.AnimatorFrame.Visible
+	end
+
+	local function restore()
+		const frame = UI.PluginActiveBool.Value == true and UI.AnimatorFrame or UI.PrimaryFrame
+		WindowFX.clear(UI.PrimaryFrame)
+		WindowFX.clear(UI.AnimatorFrame)
+		frame.Visible = true
+		pcall(
+			require("Notification").show,
+			"EDITOR RESTORED",
+			"An interrupted update hid the Eclipse window. It has been restored and your animation is still open.",
+			6
+		)
+	end
+
+	local function check()
+		const gui = UI.EclipseGUI
+		if
+			gui:GetAttribute("EclipseConfirmationOpen") == true
+			and not gui:FindFirstChild("EclipseConfirmation", true)
+		then
+			gui:SetAttribute("EclipseConfirmationOpen", nil)
+		end
+
+		if State.AnimatorDock and State.AnimatorDock.recover then
+			State.AnimatorDock.recover()
+		end
+
+		if not blank() then
+			strikes = 0
+			return
+		end
+
+		strikes += 1
+		if strikes >= 2 then
+			strikes = 0
+			restore()
+		end
+	end
+
+	const connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed < 0.5 then
+			return
+		end
+
+		elapsed = 0
+		const ok, issue = pcall(check)
+		if not ok then
+			warn("[Eclipse] Window recovery: " .. tostring(issue))
+		end
+	end)
+	UI.EclipseGUI.Destroying:Once(function()
+		connection:Disconnect()
+	end)
+end
+
 return AnimatorLayout

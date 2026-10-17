@@ -39,30 +39,6 @@ return function(require)
 		}
 	end
 
-	local function emits(rows)
-		local out = {}
-		for _, row in rows or {} do
-			local mode, path = "Exact", row
-			if type(row) == "table" then
-				mode, path = row.Mode or "Exact", row.Path
-			end
-			if type(path) == "string" then
-				local steps = {}
-				for segment in path:gmatch("[^/]+") do
-					local class, name, index = segment:match("^([^.]+)%.(.*)#(%d+)$")
-					if not class then
-						class, name = segment:match("^([^.]+)%.(.*)$")
-					end
-					assert(class, `bad emit path {path}`)
-					table.insert(steps, { Class = class, Name = name, Index = tonumber(index) or 1 })
-				end
-				path = steps
-			end
-			table.insert(out, { Mode = mode, Path = path })
-		end
-		return out
-	end
-
 	local function event(row, index, rigs, factories)
 		local id = `Event{index}`
 		local data = table.clone(row.Data or {})
@@ -73,7 +49,6 @@ return function(require)
 		data.Duration = row.Duration or 0
 		data.Speed = row.Speed or 1
 		data.Parameter = row.Parameter or ""
-		data.Emits = emits(row.Emit)
 		data.Sounds = row.Sounds or {}
 		data.Markers = row.Markers or {}
 		data.Enabled = true

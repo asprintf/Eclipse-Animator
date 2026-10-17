@@ -19,11 +19,12 @@ local OUTLINE = Color3.fromRGB(25, 25, 29)
 local DASH_PITCH = 9
 local DASH_LENGTH = 5
 
-local gui, cursor, guide, normalIcon, trackballIcon, circle
+local gui, cursor, guide, normalIcon, trackballIcon, circle, readout
 local circleRadius
 local pivot, previousMouseVisible
 local pluginMouse, previousPluginIcon
 local active = false
+local isCurrent
 local focused = true
 local trackball = false
 local dashes = {}
@@ -36,6 +37,7 @@ local function frame(name, parent)
 	value.Name = name
 	value.BackgroundTransparency = 1
 	value.BorderSizePixel = 0
+	value.AnchorPoint = Vector2.new(0.5, 0.5)
 	value.Size = UDim2.fromOffset(0, 0)
 	value.Active = false
 	value.Parent = parent
@@ -134,6 +136,21 @@ local function ensureGui()
 	outline.Transparency = 0.2
 	outline.Parent = circle
 	cursor = frame("RotateCursor", gui)
+	readout = Instance.new("TextLabel")
+	readout.Name = "Value"
+	readout.AnchorPoint = Vector2.new(0.5, 0.5)
+	readout.Position = UDim2.fromOffset(64, 18)
+	readout.Size = UDim2.fromOffset(88, 22)
+	readout.BackgroundTransparency = 1
+	readout.Font = Enum.Font.RobotoMono
+	readout.TextSize = 15
+	readout.TextColor3 = WHITE
+	readout.TextStrokeColor3 = OUTLINE
+	readout.TextStrokeTransparency = 0.15
+	readout.TextXAlignment = Enum.TextXAlignment.Left
+	readout.ZIndex = 6
+	readout.Visible = false
+	readout.Parent = cursor
 	normalIcon = frame("Rotate", cursor)
 	trackballIcon = frame("Trackball", cursor)
 	arrows(normalIcon, false)
@@ -149,17 +166,17 @@ local function setGuideLength(length)
 	local count = math.max(0, math.ceil(length / DASH_PITCH))
 	for index = #dashes + 1, count do
 		local dash = frame("Dash", guide)
-		dash.Position = UDim2.fromOffset((index - 1) * DASH_PITCH, -2)
-		dash.Size = UDim2.fromOffset(DASH_LENGTH + 2, 4)
-		dash.BackgroundColor3 = OUTLINE
-		dash.BackgroundTransparency = 0.15
-		dash.ZIndex = 1
-		local fill = frame("Fill", dash)
-		fill.Position = UDim2.fromOffset(1, 1)
-		fill.Size = UDim2.new(1, -2, 1, -2)
-		fill.BackgroundColor3 = WHITE
-		fill.BackgroundTransparency = 0.08
-		fill.ZIndex = 2
+		dash.Position = UDim2.fromOffset((index - 1) * DASH_PITCH + DASH_LENGTH * 0.5, 0)
+		dash.Size = UDim2.fromOffset(DASH_LENGTH, 2)
+		dash.BackgroundColor3 = WHITE
+		dash.BackgroundTransparency = 0.08
+		dash.ZIndex = 2
+		local outline = Instance.new("UIStroke")
+		outline.Name = "Outline"
+		outline.Color = OUTLINE
+		outline.Thickness = 1
+		outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		outline.Parent = dash
 		dashes[index] = dash
 	end
 
@@ -172,12 +189,14 @@ local function setGuideLength(length)
 	end
 
 	if visibleDashCount > 0 then
-		dashes[visibleDashCount].Size = UDim2.fromOffset(DASH_LENGTH + 2, 4)
+		dashes[visibleDashCount].Size = UDim2.fromOffset(DASH_LENGTH, 2)
+		dashes[visibleDashCount].Position = UDim2.fromOffset((visibleDashCount - 1) * DASH_PITCH + DASH_LENGTH * 0.5, 0)
 	end
 
 	if count > 0 then
-		dashes[count].Size =
-			UDim2.fromOffset(math.min(DASH_LENGTH, length - (count - 1) * DASH_PITCH) + 2, 4)
+		local width = math.min(DASH_LENGTH, length - (count - 1) * DASH_PITCH)
+		dashes[count].Size = UDim2.fromOffset(width, 2)
+		dashes[count].Position = UDim2.fromOffset((count - 1) * DASH_PITCH + width * 0.5, 0)
 	end
 
 	visibleDashCount = count
@@ -185,6 +204,10 @@ end
 
 local function render()
 	if not active or not gui or not gui.Parent then
+		return
+	end
+	if isCurrent and not isCurrent() then
+		RotationCursor.stop()
 		return
 	end
 
@@ -267,7 +290,14 @@ function RotationCursor.setTrackball(enabled)
 	lastMouse = nil
 end
 
-function RotationCursor.start(worldPivot, useTrackball, radius)
+function RotationCursor.setValue(value)
+	if readout then
+		readout.Visible = typeof(value) == "number"
+		readout.Text = typeof(value) == "number" and string.format("%.3f", value) or ""
+	end
+end
+
+function RotationCursor.start(worldPivot, useTrackball, radius, current)
 	RotationCursor.stop()
 	ensureGui()
 	pivot = worldPivot
@@ -276,6 +306,7 @@ function RotationCursor.start(worldPivot, useTrackball, radius)
 	gui:SetAttribute(RESTORE_ATTRIBUTE, previousMouseVisible)
 	gui:SetAttribute(RESTORE_PLUGIN_ATTRIBUTE, previousPluginIcon)
 	active = true
+	isCurrent = current
 	focused = true
 	lastMouse, lastProjection, lastLength = nil, nil, nil
 	RotationCursor.setTrackball(useTrackball)
@@ -288,6 +319,8 @@ end
 function RotationCursor.stop()
 	RunService:UnbindFromRenderStep(RENDER_NAME)
 	active = false
+	isCurrent = nil
+	RotationCursor.setValue(nil)
 	restoreMouse()
 	previousMouseVisible = nil
 	previousPluginIcon = nil
@@ -315,7 +348,7 @@ function RotationCursor.destroy()
 		gui:Destroy()
 	end
 
-	gui, cursor, guide, normalIcon, trackballIcon, circle = nil, nil, nil, nil, nil, nil
+	gui, cursor, guide, normalIcon, trackballIcon, circle, readout = nil, nil, nil, nil, nil, nil, nil
 	table.clear(dashes)
 	visibleDashCount = 0
 	pluginMouse = nil

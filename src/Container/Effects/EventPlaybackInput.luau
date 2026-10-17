@@ -142,6 +142,11 @@ return function(Timeline)
 	end
 
 	function Timeline:ImportLegacyEvents(source, rig)
+		if LegacyEvents.isEmitTrack(source) then
+			Events.vfxDisabled()
+			return false
+		end
+
 		local entries = LegacyEvents.read(source, self:GetState().FPS)
 		if not entries or not rig or not rig.Parent then
 			return false
@@ -211,16 +216,17 @@ return function(Timeline)
 		local width = self:GetVisibleTimelineWidth()
 		local pixelScale = scale.AbsoluteSize.X / math.max(1, width + 40)
 		local origin = scale.AbsolutePosition.X + 20 * pixelScale
-		return math.max(
-			0,
-			math.floor(
-				(point.X - origin) / math.max(width * pixelScale, 1) * self:GetMaxFrame() + 0.5
-			)
-		)
+		const maxFrame = math.max(0, self:GetMaxFrame())
+		const frame = math.floor((point.X - origin) / math.max(width * pixelScale, 1) * maxFrame + 0.5)
+		if frame ~= frame then
+			return 0
+		end
+
+		return math.clamp(frame, 0, maxFrame)
 	end
 
 	function Timeline:IsPointOverEventUI(point, allowEmptyLane)
-		if require("Faces").contains(point) then
+		if require("Faces").contains(point, allowEmptyLane) then
 			return true
 		end
 
@@ -438,6 +444,13 @@ return function(Timeline)
 			snapshots[entry.track] = snapshots[entry.track] or Events.snapshot(entry.track)
 		end
 
+		local minimum, maximum = math.huge, -math.huge
+		for _, entry in entries do
+			minimum = math.min(minimum, entry.frame)
+			maximum = math.max(maximum, entry.frame)
+		end
+
+		const limit = math.max(self:GetMaxFrame(), maximum)
 		local drag = { point = point, entries = entries, snapshots = snapshots, changed = false }
 		self._eventDrag = drag
 		local moveConnection, endConnection
@@ -470,15 +483,10 @@ return function(Timeline)
 			local width = self:GetVisibleTimelineWidth()
 			local pixelScale = scale.AbsoluteSize.X / math.max(1, width + 40)
 			local offset = math.floor(
-				(currentPoint.X - point.X) / math.max(width * pixelScale, 1) * self:GetMaxFrame()
+				(currentPoint.X - point.X) / math.max(width * pixelScale, 1) * limit
 					+ 0.5
 			)
-			local minimum = math.huge
-			for _, entry in entries do
-				minimum = math.min(minimum, entry.frame)
-			end
-
-			offset = math.max(-minimum, offset)
+			offset = math.max(-minimum, math.min(offset, limit - maximum))
 			for current in snapshots do
 				Events.move(current, entries, offset)
 			end
@@ -648,6 +656,19 @@ return function(Timeline)
 		self:UpdateDeleteButtonState()
 	end
 
+	local copiedExtras = false
+
+	local function storeEvents(entries, base)
+		table.clear(clipboard)
+		for _, entry in entries do
+			table.insert(clipboard, {
+				rig = entry.track.Rig,
+				data = Events.snapshot({ Events = { [entry.event.Id] = entry.event } }).Events[entry.event.Id],
+				offset = entry.event.Frame - base,
+			})
+		end
+	end
+
 	local function copyEvents(timeline, entries, motorBase)
 		table.clear(clipboard)
 		local base = motorBase
@@ -663,32 +684,8 @@ return function(Timeline)
 			copied.offsetFrame += motorBase - base
 		end
 
-		for _, entry in entries do
-			table.insert(clipboard, {
-				rig = entry.track.Rig,
-				data = Events.snapshot({ Events = { [entry.event.Id] = entry.event } }).Events[entry.event.Id],
-				offset = entry.event.Frame - base,
-			})
-		end
-
-		return #clipboard > 0
-	end
-
-	local copyKeys = Timeline.CopySelectedKeyframes
-
-	function Timeline:CopySelectedKeyframes()
-		local result, minimum = copyKeys(self)
-		local entries = self:GetSelectedEvents()
-		if not result and #entries == 0 then
-			return false
-		end
-
-		if not result then
-			tl._KeyframeClipboard = {}
-		end
-
-		local copied = copyEvents(self, entries, minimum or math.huge)
-		return result or copied
+		storeEvents(entries, base)
+		return #clipboard > 0, base
 	end
 
 	local copyAll = Timeline.CopyAllKeyframes
@@ -721,10 +718,33 @@ return function(Timeline)
 	end
 
 	local pasteKeys = Timeline.PasteKeyframes
+	local pasteFlipped = Timeline.PasteKeyframesFlipped
 
-	function Timeline:PasteKeyframes(...)
+	local function paste(self, flipped, reverse, selectedTarget)
 		Editor.close(self)
-		local result = pasteKeys(self, ...)
+		local span = 0
+		for _, entry in tl._KeyframeClipboard or {} do
+			span = math.max(span, entry.offsetFrame)
+		end
+		for _, entry in clipboard do
+			span = math.max(span, entry.offset + (entry.data.Duration or 0))
+		end
+		local result
+		if #(tl._KeyframeClipboard or {}) == 0 then
+			result = false
+			if #clipboard == 0 and not copiedExtras then
+				require("Notification").show(
+					"PASTE KEYS",
+					"Nothing is copied yet. Select keys and press " .. require("Shortcuts").format("Copy") .. " first.",
+					3,
+					"KeyframeAction"
+				)
+			end
+		elseif flipped then
+			result = pasteFlipped(self, selectedTarget)
+		else
+			result = pasteKeys(self, reverse, selectedTarget, #clipboard > 0 and span or nil)
+		end
 		local snapshots, pasted = {}, {}
 		local anchor = self:TimeToFrame(tl.CurrentTime)
 		for _, entry in clipboard do
@@ -740,7 +760,7 @@ return function(Timeline)
 			event.Subtitle = require("SubtitleData").copy(entry.data.Subtitle)
 			event.Markers = Events.markers(entry.data)
 			event.Id, event.Frame =
-				HttpService:GenerateGUID(false), Events.nextFrame(track, anchor + entry.offset)
+				HttpService:GenerateGUID(false), Events.nextFrame(track, anchor + (reverse and span - entry.offset - (event.Duration or 0) or entry.offset))
 			track.Events[event.Id] = event
 			pasted[event] = track
 		end
@@ -762,6 +782,18 @@ return function(Timeline)
 		end
 
 		return result
+	end
+
+	function Timeline:PasteKeyframes(reverse, selectedTarget)
+		return History.batch(reverse and "Paste reversed" or "Paste keys", function()
+			return paste(self, false, reverse, selectedTarget)
+		end)
+	end
+
+	function Timeline:PasteKeyframesFlipped(selectedTarget)
+		return History.batch("Paste flipped", function()
+			return paste(self, true, false, selectedTarget)
+		end)
 	end
 
 	local beginBox = Timeline.BeginKeyframeBoxSelection
@@ -855,8 +887,40 @@ return function(Timeline)
 
 	local lastFrame = Timeline.GetLastKeyframeFrame
 
-	function Timeline:GetLastKeyframeFrame()
-		local key, event = lastFrame(self), Events.lastFrame(false)
+	local function playableEventSpan()
+		const Organization = require("Organization")
+		local last
+		for _, track in Events.all() do
+			const trackEnabled = Events.isEnabled(track)
+			const rigEnabled = trackEnabled or Organization.isEnabled(track.Rig)
+			for _, event in track.Events do
+				if event.Enabled == false or not rigEnabled then
+					continue
+				end
+
+				local span = event.Subtitle and event.Subtitle.Duration or 0
+				if trackEnabled then
+					span = math.max(span, event.Duration or 0)
+				elseif not event.Subtitle then
+					continue
+				end
+
+				last = math.max(last or 0, event.Frame + span)
+			end
+		end
+
+		return last
+	end
+
+	function Timeline:GetLastKeyframeFrame(playback)
+		const playable = playback == true
+		local key, event = lastFrame(self), Events.lastFrame(playable, playable)
+		if playable then
+			const span = playableEventSpan()
+			if span then
+				event = math.max(event or 0, span)
+			end
+		end
 		if tl.GreaseDrawings and #tl.GreaseDrawings.layers > 0 then
 			key = math.max(key or 0, Drawings.lastFrame(tl.GreaseDrawings))
 		end
@@ -918,36 +982,7 @@ return function(Timeline)
 	end
 
 	local function groupHistory(action)
-		local original, entries = History.record, {}
-		History.record = function(undo, redo, description, context)
-			table.insert(
-				entries,
-				{ undo = undo, redo = redo, description = description, context = context }
-			)
-		end
-
-		local ok, result = xpcall(action, debug.traceback)
-		History.record = original
-		if #entries == 1 then
-			local entry = entries[1]
-			original(entry.undo, entry.redo, entry.description, entry.context)
-		elseif #entries > 1 then
-			original(function()
-				for i = #entries, 1, -1 do
-					entries[i].undo()
-				end
-			end, function()
-				for _, entry in entries do
-					entry.redo()
-				end
-			end, entries[1].description, entries[1].context)
-		end
-
-		if not ok then
-			error(result)
-		end
-
-		return result
+		return History.batch(nil, action)
 	end
 
 	for _, name in
@@ -976,4 +1011,50 @@ return function(Timeline)
 
 	require("Faces").install(Timeline)
 	require("EventTrackList").install(Timeline)
+
+	function Timeline:CopySelectedKeyframes()
+		const Faces, Tracks = require("Faces"), require("EventTrackList")
+		const keys, keyBase = self:CaptureSelectedKeyframes()
+		const events = self:GetSelectedEvents()
+		const faces = Faces.captureCopy()
+		local base = keys and keyBase or math.huge
+		for _, entry in events do
+			base = math.min(base, entry.event.Frame)
+		end
+
+		for _, entry in faces do
+			base = math.min(base, entry.frame)
+		end
+
+		if base == math.huge then
+			const subtitle = Tracks.captureCopy()
+			if not subtitle then
+				require("Notification").show(
+					"COPY",
+					"Nothing is selected to copy. Your previous copy is still on the clipboard.",
+					2,
+					"KeyframeAction"
+				)
+				return false
+			end
+
+			tl._KeyframeClipboard = nil
+			table.clear(clipboard)
+			Faces.setClipboard(nil)
+			Tracks.setClipboard(subtitle)
+			copiedExtras = true
+			return true
+		end
+
+		for _, entry in keys or {} do
+			entry.offsetFrame += keyBase - base
+		end
+
+		Tracks.setClipboard(nil)
+		tl._KeyframeClipboard = keys or {}
+		storeEvents(events, base)
+		Faces.setClipboard(faces, base)
+		copiedExtras = next(faces) ~= nil
+		return true, base
+	end
 end

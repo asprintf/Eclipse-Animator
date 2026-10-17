@@ -3,6 +3,18 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 local R6Controls = {}
+const CONTROL_NAMES = {
+	root = "IK",
+	spine = "Spine",
+	upper = "UpperTorso",
+	target = "IKTarget",
+	pole = "IKPole",
+	roll = "FootRoll",
+}
+const BASE_NAMES = {}
+for _, base in CONTROL_NAMES do
+	BASE_NAMES[base] = true
+end
 
 function R6Controls.resolveOwner(value)
 	if typeof(value) == "Instance" and value:IsA("Bone") then
@@ -321,6 +333,10 @@ function R6Controls.isLegPole(owner, kind)
 		and owner
 		and owner.Part1
 		and (owner.Part1.Name == "Left Leg" or owner.Part1.Name == "Right Leg")
+		and not (
+			owner:GetAttribute("EclipseAutoIK") == true
+			and not (owner.Part0 and owner.Part0.Name == "Torso")
+		)
 end
 
 function R6Controls.visible(control)
@@ -375,22 +391,76 @@ function R6Controls.find(owner, kind)
 	end
 end
 
+function R6Controls.controlName(owner, kind)
+	return owner.Part1.Name .. "_" .. (CONTROL_NAMES[kind] or kind)
+end
+
+function R6Controls.baseName(parentName, name)
+	if type(name) ~= "string" then
+		return nil
+	end
+
+	if BASE_NAMES[name] then
+		return name
+	end
+
+	const prefix = tostring(parentName) .. "_"
+	if #name > #prefix and name:sub(1, #prefix) == prefix and BASE_NAMES[name:sub(#prefix + 1)] then
+		return name:sub(#prefix + 1)
+	end
+
+	return nil
+end
+
+function R6Controls.findNamed(parent, name, index)
+	if typeof(parent) ~= "Instance" then
+		return nil
+	end
+
+	const base = R6Controls.baseName(parent.Name, name)
+	if not base then
+		return nil
+	end
+
+	const wanted = type(index) == "number" and index >= 1 and index or 1
+	local count = 0
+	for _, child in parent:GetChildren() do
+		if not child:IsA("Bone") then
+			continue
+		end
+
+		const kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
+		if (kind and (CONTROL_NAMES[kind] or kind) or R6Controls.baseName(parent.Name, child.Name)) == base then
+			count += 1
+			if count == wanted then
+				return child
+			end
+		end
+	end
+
+	return nil
+end
+
+local function applyName(owner, bone, kind)
+	const name = R6Controls.controlName(owner, kind)
+	if bone.Name ~= name then
+		const taken = owner.Part1:FindFirstChild(name)
+		if not taken or taken == bone then
+			bone.Name = name
+		end
+	end
+end
+
 function R6Controls.ensure(owner, kind, relative)
 	local bone = R6Controls.find(owner, kind)
 	if bone then
+		applyName(owner, bone, kind)
 		require("rig").shareR6Control(owner, bone)
 		return bone
 	end
 
 	bone = Instance.new("Bone")
-	bone.Name = ({
-		root = "IK",
-		spine = "Spine",
-		upper = "UpperTorso",
-		target = "IKTarget",
-		pole = "IKPole",
-		roll = "FootRoll",
-	})[kind] or kind
+	bone.Name = R6Controls.controlName(owner, kind)
 	bone.CFrame = relative
 	bone:SetAttribute("EclipseR6Control", kind)
 	if R6Controls.isR15(owner) then

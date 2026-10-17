@@ -2074,6 +2074,16 @@ function Model.setRotationMode(self, motors, mode)
 
 			previousQ = q
 			key.GraphCurves = key.GraphCurves or {}
+			key.EulerRotationOrder = mode ~= "Quaternion" and mode or nil
+			if not key.GraphOnly then
+				for id, value in { loc_x = cf.X, loc_y = cf.Y, loc_z = cf.Z } do
+					if not key.GraphCurves[id] and (not KeyframePolicy.channelsEnabled() or not (key.Channels and key.Channels[id])) then
+						local point = Curves.newPoint(key, id)
+						point.Id, point.Value = nextId(), value
+						key.GraphCurves[id] = point
+					end
+				end
+			end
 			for id in key.GraphCurves do
 				if id:sub(1, 4) == "rot_" or id:sub(1, 5) == "qrot_" then
 					key.GraphCurves[id] = nil

@@ -8,6 +8,7 @@ local LimbIK = require("LimbIK")
 local Controls = require("R6Controls")
 local Properties = require("Properties")
 local Modes = {}
+local copyTargets = setmetatable({}, { __mode = "k" })
 Modes.Fields = {
 	"Parented",
 	"WorldCFrame",
@@ -190,6 +191,18 @@ end
 local Paths = require("Paths")
 local Curves = require("GraphCurves")
 local PoseSpace = require("PoseSpace")
+const MasterControl = require("MasterControl")
+
+local function homePivot(rig)
+	const pivot = rig:GetPivot()
+	const master = MasterControl.get(rig)
+	if not master then
+		return pivot
+	end
+
+	const base = master.Part0.CFrame
+	return base * master.C1 * master.C0:Inverse() * base:Inverse() * pivot
+end
 
 local function kind(motor)
 	if Properties.is(motor) then
@@ -243,14 +256,16 @@ local function describe(motor, rig, raw)
 		parentName = motor.Part0 and motor.Part0.Name,
 		control = k == "control" and part:GetAttribute("EclipseR6Control") or nil,
 		ownerName = k == "control" and motor.Owner.Part1.Name or nil,
+		space = k == "control" and part:GetAttribute("EclipseIKControlSpace") or nil,
 		rest = raw.DefaultPose[motor] or (typeof(motor) == "table" and motor.DefaultC0) or motor.C0,
-		origin = rig:GetPivot(),
+		origin = homePivot(rig),
 		scale = PoseSpace.getRigScale(rig),
 	}
 end
 
 function Modes.captureTransfer(clip)
 	local raw = State.Timeline:GetState()
+	copyTargets[clip] = require("SelectedRig").resolve(State, false) or false
 	for _, entry in clip do
 		local rig = sourceRig(entry.motor) or (typeof(entry.motor) == "table" and entry.motor.Rig)
 		if rig then
@@ -274,7 +289,7 @@ local function matches(a, b, exact)
 	end
 
 	if a.kind == "control" then
-		return a.control == b.control and a.ownerName == b.ownerName
+		return a.control == b.control and a.ownerName == b.ownerName and a.space == b.space
 	end
 
 	if exact then
@@ -286,12 +301,13 @@ end
 
 local function movedEntry(entry, motor, target, raw)
 	local from, to = entry.transfer, describe(motor, target, raw)
-	if not closeRotation(from.rest, to.rest) then
+	const control = from.kind == "control"
+	if not control and not closeRotation(from.rest, to.rest) then
 		return nil
 	end
 
 	local ratio = to.scale / from.scale
-	local offset = to.rest.Position - from.rest.Position * ratio
+	local offset = if control then Vector3.zero else to.rest.Position - from.rest.Position * ratio
 
 	local function localPose(value)
 		return typeof(value) == "CFrame"
@@ -432,6 +448,15 @@ function Modes.forPaste(clip, selectedTarget)
 		end
 	end
 
+	if target and copyTargets[clip] == target then
+		target = nil
+	end
+
+	const CameraRig = require("CameraRig")
+	if target and source and CameraRig.isRig(target) ~= CameraRig.isRig(source) then
+		target = nil
+	end
+
 	if mixed or not target or source == target then
 		local result = {}
 		for _, entry in clip do
@@ -441,7 +466,11 @@ function Modes.forPaste(clip, selectedTarget)
 			end
 		end
 
-		return result
+		const dropped = #clip - #result
+		return result,
+			dropped > 0
+					and (#result > 0 and tostring(dropped) .. " copied keys belong to rigs or parts that are no longer in this project. Pasting the rest." or "The copied keys belong to a rig that is no longer in this project, so nothing was pasted.")
+				or nil
 	end
 
 	local candidates, seen = {}, {}
@@ -508,7 +537,7 @@ function Modes.forPaste(clip, selectedTarget)
 		local copy = motor and movedEntry(entry, motor, target, raw)
 		if copy then
 			table.insert(result, copy)
-		else
+		elseif not entry.modeDependency then
 			skipped[entry.motor] = true
 		end
 	end

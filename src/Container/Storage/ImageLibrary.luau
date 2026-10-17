@@ -35,7 +35,7 @@ local function ensureLoaded()
 		end
 
 		local id = Sequence.asset(entry.id)
-		if id and not seen[id] then
+		if id and not id:match("^rbxtemp://") and not seen[id] then
 			seen[id] = true
 			table.insert(entries, {
 				id = id,
@@ -84,7 +84,11 @@ function Library.add(id, metadata)
 		table.remove(entries)
 	end
 
-	local ok, err = pcall(Data.setSetting, KEY, Http:JSONEncode(entries))
+	local persistent = {}
+	for _, entry in entries do
+		if not entry.id:match("^rbxtemp://") then table.insert(persistent, entry) end
+	end
+	local ok, err = pcall(Data.setSetting, KEY, Http:JSONEncode(persistent))
 	if not ok then
 		warn("Eclipse recent images: " .. tostring(err))
 	end

@@ -4,7 +4,6 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local Players = game:GetService("Players")
-local Http = game:GetService("HttpService")
 local Selection = game:GetService("Selection")
 local Changes = game:GetService("ChangeHistoryService")
 local Tool = require("Tool")
@@ -26,61 +25,17 @@ local function clean(model)
 	end
 end
 
-function Catalog.fetchOutfits(userId, page, current)
-	local url = string.format(
-		"https://avatar.roproxy.com/v1/users/%d/outfits?page=%d&itemsPerPage=50",
-		userId,
-		page
-	)
-	local response
-	for attempt = 1, 3 do
-		if current and not current() then
-			error("Outfit request cancelled", 0)
-		end
+const MAX_ASSETS = 10
+const CLOTHING = { Shirt = "SHIRT", Pants = "PANTS", ShirtGraphic = "T-SHIRT" }
 
-		response = Http:RequestAsync({ Url = url, Method = "GET" })
-		if response.Success then
-			break
-		end
-
-		if response.StatusCode ~= 429 and response.StatusCode < 500 then
-			error("Couldn't load outfits", 0)
-		end
-
-		if attempt == 3 then
-			error(
-				response.StatusCode == 429 and "Outfits are rate limited. Try again shortly."
-					or "Outfits are unavailable. Try again shortly.",
-				0
-			)
-		end
-
-		task.wait(
-			math.clamp(
-				tonumber(response.Headers["Retry-After"] or response.Headers["retry-after"])
-					or attempt * 2,
-				1,
-				10
-			)
-		)
-	end
-
-	response = Http:JSONDecode(response.Body)
-	assert(type(response) == "table" and type(response.data) == "table", "Invalid outfit response")
-	local outfits = {}
-	for _, entry in response.data do
-		if
-			type(entry) == "table"
-			and type(entry.id) == "number"
-			and entry.id > 0
-			and entry.isEditable == true
-		then
-			table.insert(outfits, { id = entry.id, name = tostring(entry.name or "Outfit") })
-		end
-	end
-
-	return outfits,
-		#response.data == 50 and (not tonumber(response.total) or page * 50 < response.total)
+function Catalog.outfitId(value)
+	const text = tostring(value or ""):match("^%s*(.-)%s*$")
+	const id = tonumber(text:match("^%d+$"))
+		or tonumber(text:match("[Oo]utfits?/(%d+)"))
+		or tonumber(text:match("[?&][Oo]utfit[Ii]d=(%d+)"))
+		or tonumber(text:match("[?&]id=(%d+)"))
+	assert(id and id > 0 and id < 2 ^ 53, "Enter a valid outfit ID or link.")
+	return id
 end
 
 function Catalog.outfit(id, kind)
@@ -96,10 +51,54 @@ function Catalog.outfit(id, kind)
 	return model
 end
 
+function Catalog.kind(item)
+	if item:IsA("Accoutrement") then
+		return "ACCESSORY"
+	elseif CLOTHING[item.ClassName] then
+		return CLOTHING[item.ClassName]
+	elseif item.ClassName == "Decal" then
+		return item:FindFirstChildOfClass("WrapTextureTransfer") and "MAKEUP" or "CLASSIC FACE"
+	end
+
+	return nil
+end
+
+function Catalog.asset()
+	error("Loading accessories by ID is temporarily disabled.", 0)
+end
+
+function Catalog.displaced(rig, item)
+	const kind = Catalog.kind(item)
+	const found = {}
+	if kind == "CLASSIC FACE" or kind == "MAKEUP" then
+		const head = rig:FindFirstChild("Head")
+		if head then
+			for _, d in head:GetChildren() do
+				if
+					d ~= item
+					and d.ClassName == "Decal"
+					and Catalog.kind(d) == kind
+					and (if kind == "MAKEUP" then d.Name == item.Name else d.Face == Enum.NormalId.Front)
+				then
+					table.insert(found, d)
+				end
+			end
+		end
+	elseif CLOTHING[item.ClassName] then
+		for _, c in rig:GetChildren() do
+			if c ~= item and c.ClassName == item.ClassName then
+				table.insert(found, c)
+			end
+		end
+	end
+
+	return found
+end
+
 function Catalog.attach(rig, asset)
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
 	assert(humanoid, "Select one rig")
-	if asset:IsA("Accessory") then
+	if asset:IsA("Accoutrement") then
 		local handle = asset:FindFirstChild("Handle")
 		assert(handle and handle:IsA("BasePart"), "This accessory has no handle")
 		for _, part in asset:GetDescendants() do
@@ -139,11 +138,17 @@ function Catalog.attach(rig, asset)
 			handle.CFrame = body.CFrame * weld.C1 * weld.C0:Inverse()
 			weld.Parent = handle
 		end
+	elseif CLOTHING[asset.ClassName] then
+		asset.Name = asset.ClassName
+		asset.Parent = rig
 	else
-		local head = rig:FindFirstChild("Head")
+		const head = rig:FindFirstChild("Head")
 		assert(head and head:IsA("BasePart"), "This rig has no head")
-		asset.Name = "face"
-		asset.Face = Enum.NormalId.Front
+		if Catalog.kind(asset) == "CLASSIC FACE" then
+			asset.Name = "face"
+			asset.Face = Enum.NormalId.Front
+		end
+
 		asset.Parent = head
 	end
 end
@@ -152,7 +157,7 @@ function Catalog.init(options)
 	local gui, frame, state = options.Gui, options.Frame, options.State
 	local connections = {}
 	local destroyed, busy, generation = false, false, 0
-	local asset, preview, target, popup
+	local assets, preview, target, popup
 	local tab = Tool.make("Frame", frame, "AccessoriesTab", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(18, 78),
@@ -181,13 +186,13 @@ function Catalog.init(options)
 	Tool.label(
 		tab,
 		"Header",
-		"ACCESSORY / FACE",
+		"ACCESSORY / FACE / CLOTHING / MAKEUP",
 		UDim2.fromOffset(144, 0),
 		UDim2.fromOffset(320, 18)
 	)
 	local input =
 		Tool.field(tab, "AssetId", "", UDim2.fromOffset(144, 26), UDim2.fromOffset(230, 28))
-	input.PlaceholderText = "Asset ID / URL"
+	input.PlaceholderText = "Asset IDs / links, comma separated"
 	local loadButton, loadLabel =
 		Tool.button(tab, "Load", "LOAD", UDim2.fromOffset(382, 26), UDim2.fromOffset(82, 28))
 	local name =
@@ -217,7 +222,17 @@ function Catalog.init(options)
 	local function paint()
 		loadLabel.Text = busy and "LOADING..." or "LOAD"
 		Layout.enabled(loadButton, not busy)
-		Layout.enabled(insert, not busy and target ~= nil and asset ~= nil and preview ~= nil)
+		Layout.enabled(insert, not busy and target ~= nil and assets ~= nil and preview ~= nil)
+	end
+
+	local function release()
+		if assets then
+			for _, item in assets do
+				item:Destroy()
+			end
+
+			assets = nil
+		end
 	end
 
 	local function show()
@@ -234,16 +249,15 @@ function Catalog.init(options)
 				RigPose.assemble(model)
 				model:PivotTo(CFrame.identity)
 				model.Parent = world
-				if asset then
-					if asset:IsA("Decal") then
-						for _, d in model.Head:GetChildren() do
-							if d:IsA("Decal") and d.Face == Enum.NormalId.Front then
-								d:Destroy()
-							end
+				if assets then
+					for _, item in assets do
+						const copy = item:Clone()
+						for _, old in Catalog.displaced(model, copy) do
+							old:Destroy()
 						end
-					end
 
-					Catalog.attach(model, asset:Clone())
+						Catalog.attach(model, copy)
+					end
 				end
 
 				for _, part in model:GetDescendants() do
@@ -272,28 +286,67 @@ function Catalog.init(options)
 	local controller = {}
 
 	function controller.load()
-		if not active() then
+		if not active() or busy then
 			return
 		end
-		status.Text = "Accessory and face loading is temporarily down."
-		require("Notification").show("TEMPORARILY DOWN", status.Text, 5)
+		generation += 1
+		local request, value = generation, input.Text
+		busy = true
+		release()
+		name.Text, kind.Text, status.Text = "", "", "Loading from Roblox..."
+		show()
+		task.spawn(function()
+			const ok, loaded, failures = pcall(Catalog.asset, value, function()
+				return not destroyed and request == generation and active()
+			end)
+			if destroyed or request ~= generation or not active() then
+				if ok and loaded then
+					for _, item in loaded do
+						item:Destroy()
+					end
+				end
+
+				return
+			end
+
+			busy = false
+			if ok then
+				assets = loaded
+				const names = {}
+				for _, item in loaded do
+					table.insert(names, item.Name)
+				end
+
+				name.Text = table.concat(names, ", ")
+				kind.Text = #loaded == 1 and Catalog.kind(loaded[1]) or #loaded .. " ITEMS"
+				status.Text = #failures > 0
+						and string.format("Loaded %d of %d. %s", #loaded, #loaded + #failures, failures[1])
+					or "Loaded. Select a rig to preview and insert."
+				if #failures > 0 then
+					warn("Eclipse accessories: " .. table.concat(failures, " | "))
+				end
+
+				show()
+			else
+				status.Text = tostring(loaded):gsub("^.-:%d+: ", ""):match("[^\n]+")
+				paint()
+			end
+		end)
 	end
 
 	function controller.insert()
-		if not active() or busy or not asset or not preview or resolve() ~= target then
+		if not active() or busy or not assets or not preview or resolve() ~= target then
 			return
 		end
 
-		local rig = target
-		local item = asset:Clone()
-		local previous = {}
-		if item:IsA("Decal") then
-			for _, d in rig.Head:GetChildren() do
-				if d:IsA("Decal") and d.Face == Enum.NormalId.Front then
-					table.insert(previous, d)
-				end
-			end
+		const rig = target
+		const items, names = {}, {}
+		for i, source in assets do
+			items[i] = source:Clone()
+			names[i] = source.Name
 		end
+
+		const title = table.concat(names, ", ")
 
 		local inFile = false
 		for _, r in state.getAllRigs() do
@@ -307,34 +360,52 @@ function Catalog.init(options)
 		if not inFile then
 			recording = Changes:TryBeginRecording("EclipseAccessory", "Insert accessory")
 			if not recording then
-				item:Destroy()
+				for _, item in items do
+					item:Destroy()
+				end
+
 				return
 			end
 		end
 
+		local displaced = {}
 		local function undo()
-			item.Parent = nil
-			for _, d in previous do
-				d.Parent = rig.Head
+			for i = #items, 1, -1 do
+				items[i].Parent = nil
+				for _, entry in displaced[i] or {} do
+					entry[1].Parent = entry[2]
+				end
 			end
 
+			displaced = {}
 			state.currentProjectSaved = false
 		end
 
 		local function redo()
-			for _, d in previous do
-				d.Parent = nil
+			displaced = {}
+			for i, item in items do
+				const moved = {}
+				displaced[i] = moved
+				for _, d in Catalog.displaced(rig, item) do
+					table.insert(moved, { d, d.Parent })
+					d.Parent = nil
+				end
+
+				Catalog.attach(rig, item)
 			end
 
-			Catalog.attach(rig, item)
 			state.currentProjectSaved = false
 		end
 
-		local ok, err = pcall(redo)
+		const ok, err = pcall(redo)
 		if not ok then
 			undo()
-			item:Destroy()
-			status.Text = "This item doesn't fit the selected rig."
+			for _, item in items do
+				item:Destroy()
+			end
+
+			status.Text = (#items > 1 and "These items don't fit the selected rig: " or "This item doesn't fit the selected rig: ")
+				.. (tostring(err):gsub("^.-:%d+: ", ""):match("[^\n]+") or "unknown error")
 			warn(tostring(err))
 		end
 
@@ -344,11 +415,11 @@ function Catalog.init(options)
 				ok and Enum.FinishRecordingOperation.Commit or Enum.FinishRecordingOperation.Cancel
 			)
 		elseif ok then
-			History.record(undo, redo, "Insert " .. item.Name)
+			History.record(undo, redo, "Insert " .. title)
 		end
 
 		if ok then
-			status.Text = "Inserted " .. item.Name
+			status.Text = "Inserted " .. title
 			show()
 		end
 	end
@@ -358,215 +429,60 @@ function Catalog.init(options)
 			popup:close(true)
 		end
 
-		local window =
-			Tool.new({ ScreenGui = gui }, "EclipseOutfits", "OUTFITS", Vector2.new(422, 488), false)
+		const window =
+			Tool.new({ ScreenGui = gui }, "EclipseOutfits", "OUTFITS", Vector2.new(422, 288), false)
 		popup = window
-		local body = window.frame
-		local user =
-			Tool.field(body, "User", "", UDim2.fromOffset(16, 40), UDim2.fromOffset(282, 28))
-		user.PlaceholderText = "Username / User ID"
-		user.Text = frame.RigsTab.AvatarPanel.UserInput.Text
-		if user.Text == "" then
-			local id = game:GetService("StudioService"):GetUserId()
-			if id > 0 then
-				user.Text = tostring(id)
-			end
-		end
-
-		local fetch, fetchText =
-			Tool.button(body, "Load", "LOAD", UDim2.fromOffset(306, 40), UDim2.fromOffset(100, 28))
-		local scroll = Tool.make("ScrollingFrame", body, "Outfits", {
-			Position = UDim2.fromOffset(16, 80),
-			Size = UDim2.fromOffset(390, 286),
+		const body = window.frame
+		const field =
+			Tool.field(body, "OutfitId", "", UDim2.fromOffset(16, 40), UDim2.fromOffset(390, 28))
+		field.PlaceholderText = "Outfit ID / link"
+		const thumbnail = Tool.make("ImageLabel", body, "Thumbnail", {
 			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollBarThickness = 4,
+			Position = UDim2.fromOffset(16, 78),
+			Size = UDim2.fromOffset(120, 120),
+			Image = "",
 		})
-		Tool.make("UIGridLayout", scroll, "Grid", {
-			CellSize = UDim2.fromOffset(120, 138),
-			CellPadding = UDim2.fromOffset(10, 10),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		})
-		local more = Tool.button(
+		const notice = Tool.label(
 			body,
-			"More",
-			"LOAD MORE",
-			UDim2.fromOffset(16, 374),
-			UDim2.fromOffset(120, 26)
+			"Notice",
+			"Outfits load by Outfit ID. Paste the ID or link of a saved outfit, pick R6 or R15, then insert. Browsing a user's outfit list isn't available in the plugin.",
+			UDim2.fromOffset(146, 78),
+			UDim2.fromOffset(260, 80)
 		)
-		more.Visible = false
-		local message =
-			Tool.label(body, "Status", "", UDim2.fromOffset(146, 374), UDim2.fromOffset(260, 26))
-		local r6 =
-			Tool.button(body, "R6", "R6", UDim2.fromOffset(16, 408), UDim2.fromOffset(62, 28))
-		local r15 =
-			Tool.button(body, "R15", "R15", UDim2.fromOffset(86, 408), UDim2.fromOffset(62, 28))
-		local chosen =
-			Tool.label(body, "Selected", "", UDim2.fromOffset(158, 408), UDim2.fromOffset(248, 28))
-		chosen.TextTruncate = Enum.TextTruncate.AtEnd
-		local add, addText = Tool.button(
+		notice.TextYAlignment = Enum.TextYAlignment.Top
+		const message =
+			Tool.label(body, "Status", "", UDim2.fromOffset(146, 162), UDim2.fromOffset(260, 36))
+		message.TextYAlignment = Enum.TextYAlignment.Top
+		const r6 =
+			Tool.button(body, "R6", "R6", UDim2.fromOffset(16, 208), UDim2.fromOffset(62, 28))
+		const r15 =
+			Tool.button(body, "R15", "R15", UDim2.fromOffset(86, 208), UDim2.fromOffset(62, 28))
+		const add, addText = Tool.button(
 			body,
 			"Insert",
 			"INSERT OUTFIT",
-			UDim2.fromOffset(16, 448),
+			UDim2.fromOffset(16, 248),
 			UDim2.fromOffset(390, 28)
 		)
-		local mode, selected, page, uid, token, loading, adding =
-			"R15", nil, 0, nil, 0, false, false
-		local seen, buttons = {}, {}
+		local mode, outfitId, adding = "R15", nil, false
 
 		local function refresh()
 			options.SetButtonSelected(r6, mode == "R6")
 			options.SetButtonSelected(r15, mode == "R15")
-			Layout.enabled(add, selected ~= nil and not loading and not adding)
-			Layout.enabled(fetch, not loading and not adding)
-			Layout.enabled(more, not loading and not adding)
+			Layout.enabled(add, outfitId ~= nil and not adding)
 			Layout.enabled(r6, not adding)
 			Layout.enabled(r15, not adding)
-			fetchText.Text = loading and "LOADING..." or "LOAD"
 			addText.Text = adding and "LOADING..." or "INSERT OUTFIT"
 		end
 
-		local function fetchOutfitsPage(nextPage)
-			if loading or adding then
-				return
-			end
-
-			token += 1
-			local request = token
-			loading = true
-			message.Text = ""
+		field:GetPropertyChangedSignal("Text"):Connect(function()
+			const ok, id = pcall(Catalog.outfitId, field.Text)
+			outfitId = ok and id or nil
+			thumbnail.Image = outfitId
+					and "rbxthumb://type=Outfit&id=" .. string.format("%.0f", outfitId) .. "&w=150&h=150"
+				or ""
+			message.Text = if outfitId or not field.Text:match("%S") then "" else "Enter a valid outfit ID or link."
 			refresh()
-			task.spawn(function()
-				local ok, err = pcall(function()
-					local id = uid
-					if not nextPage then
-						local text = user.Text:match("^%s*(.-)%s*$"):gsub("^@", "")
-						assert(text ~= "", "Enter a username or user ID")
-						id = tonumber(text) or Players:GetUserIdFromNameAsync(text)
-						assert(id > 0 and id % 1 == 0, "Invalid user ID")
-					end
-
-					local nextIndex = nextPage and page + 1 or 1
-					local entries, hasMore = (options.FetchOutfits or Catalog.fetchOutfits)(
-						id,
-						nextIndex,
-
-						function()
-							return not window.closed and token == request
-						end
-					)
-					if window.closed or token ~= request then
-						return
-					end
-
-					if not nextPage then
-						for _, button in buttons do
-							button:Destroy()
-						end
-
-						buttons = {}
-						seen = {}
-						selected = nil
-						chosen.Text = ""
-						scroll.CanvasPosition = Vector2.zero
-					end
-
-					uid, page = id, nextIndex
-					for _, entry in entries do
-						if not seen[entry.id] then
-							seen[entry.id] = true
-							local button, label = Tool.button(
-								scroll,
-								"Outfit_" .. string.format("%.0f", entry.id),
-								entry.name,
-								UDim2.new(),
-								UDim2.fromOffset(120, 138)
-							)
-							button.LayoutOrder = #buttons + 1
-							label.Position = UDim2.fromOffset(4, 110)
-							label.Size = UDim2.fromOffset(112, 24)
-							label.TextSize = 11
-							label.TextTruncate = Enum.TextTruncate.AtEnd
-							Tool.make("ImageLabel", button, "Thumbnail", {
-								BackgroundTransparency = 1,
-								Position = UDim2.fromOffset(7, 4),
-								Size = UDim2.fromOffset(106, 106),
-								Image = "rbxthumb://type=Outfit&id="
-									.. string.format("%.0f", entry.id)
-									.. "&w=150&h=150",
-							})
-							button.Activated:Connect(function()
-								if adding then
-									return
-								end
-
-								selected = entry
-								chosen.Text = entry.name
-								for _, b in buttons do
-									options.SetButtonSelected(b, b == button)
-								end
-
-								refresh()
-							end)
-							table.insert(buttons, button)
-						end
-					end
-
-					more.Visible = hasMore
-					if #buttons == 0 then
-						message.Text = hasMore and "No saved outfits on this page."
-							or "No saved outfits found."
-					end
-
-					Theme.applyTree(body)
-				end)
-				if not window.closed and token == request then
-					loading = false
-					if not ok then
-						message.Text = tostring(err):find("rate limited", 1, true)
-								and "Rate limited. Try again shortly."
-							or "Couldn't load outfits. Try again."
-						warn(tostring(err))
-					end
-
-					refresh()
-				end
-			end)
-		end
-
-		fetch.Activated:Connect(function()
-			fetchOutfitsPage(false)
-		end)
-		user:GetPropertyChangedSignal("Text"):Connect(function()
-			if adding then
-				return
-			end
-
-			token += 1
-			loading = false
-			uid = nil
-			page = 0
-			selected = nil
-			chosen.Text = ""
-			more.Visible = false
-			for _, button in buttons do
-				button:Destroy()
-			end
-
-			buttons = {}
-			seen = {}
-			refresh()
-		end)
-		user.FocusLost:Connect(function(enter)
-			if enter then
-				fetchOutfitsPage(false)
-			end
-		end)
-		more.Activated:Connect(function()
-			fetchOutfitsPage(true)
 		end)
 		r6.Activated:Connect(function()
 			if not adding then
@@ -581,15 +497,16 @@ function Catalog.init(options)
 			end
 		end)
 		add.Activated:Connect(function()
-			if adding or loading or not selected then
+			if adding or not outfitId then
 				return
 			end
 
 			adding = true
+			message.Text = ""
 			refresh()
-			local entry, kind = selected, Enum.HumanoidRigType[mode]
+			const id, kind = outfitId, Enum.HumanoidRigType[mode]
 			task.spawn(function()
-				local ok, model = pcall(options.BuildOutfit or Catalog.outfit, entry.id, kind)
+				const ok, model = pcall(options.BuildOutfit or Catalog.outfit, id, kind)
 				if window.closed or destroyed then
 					if ok then
 						model:Destroy()
@@ -600,21 +517,21 @@ function Catalog.init(options)
 
 				adding = false
 				if ok then
-					model.Name = entry.name
+					model.Name = "Outfit " .. string.format("%.0f", id)
 					options.PlaceModel(model, "Eclipse Insert Outfit")
 					window:close()
 				else
-					message.Text = "Couldn't insert this outfit. Try again."
-					warn(tostring(model))
+					const text = tostring(model)
+					message.Text = if text:find("429", 1, true) or text:lower():find("rate limit", 1, true) or text:lower():find("too many requests", 1, true)
+						then "Roblox is rate limiting outfit requests. Try again shortly."
+						else "Couldn't load this outfit. Check the ID; the outfit must exist and be public."
+					warn(text)
 					refresh()
 				end
 			end)
 		end)
 		refresh()
 		Theme.applyTree(body)
-		if user.Text ~= "" then
-			fetchOutfitsPage(false)
-		end
 	end
 
 	function controller.destroy()
@@ -632,10 +549,7 @@ function Catalog.init(options)
 			popup:close(true)
 		end
 
-		if asset then
-			asset:Destroy()
-		end
-
+		release()
 		world:ClearAllChildren()
 	end
 
@@ -648,11 +562,7 @@ function Catalog.init(options)
 	connect(input:GetPropertyChangedSignal("Text"), function()
 		generation += 1
 		busy = false
-		if asset then
-			asset:Destroy()
-			asset = nil
-		end
-
+		release()
 		name.Text = ""
 		kind.Text = ""
 		status.Text = ""
@@ -662,9 +572,10 @@ function Catalog.init(options)
 	connect(frame.RigsTab.AvatarPanel.Outfits.Activated, controller.outfits)
 	connect(Selection.SelectionChanged, function()
 		if active() then
-			generation += 1
-			busy = false
-			status.Text = ""
+			if not busy then
+				status.Text = ""
+			end
+
 			show()
 		end
 	end)
@@ -681,9 +592,10 @@ function Catalog.init(options)
 
 		elapsed = 0
 		if resolve() ~= target then
-			generation += 1
-			busy = false
-			status.Text = ""
+			if not busy then
+				status.Text = ""
+			end
+
 			show()
 		end
 	end)

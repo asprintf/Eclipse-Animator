@@ -3,6 +3,7 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 local Motion = require("Motion")
 local Theme = require("Theme")
+local KeyColors = require("KeyColors")
 local KeyGroups = require("KeyGroups")
 local Properties = require("Properties")
 local BlenderEdit = require("BlenderEdit")
@@ -286,48 +287,20 @@ return function(Timeline)
 		end
 
 		local decomposed = decomposeC0(keyData.C0)
+		const whole = keyData.WholePoseScale or {}
 		keyData.Channels = {}
 		for _, id in ipairs(CHANNEL_IDS) do
 			if not KeyframePolicy.channelAvailable(keyData.Motor, id) then
 				continue
 			end
 
-			keyData.Channels[id] = { Value = decomposed[id] }
+			keyData.Channels[id] = {
+				Value = if typeof(whole[id]) == "number" then whole[id] else decomposed[id],
+			}
 		end
 	end
 
 	function Timeline:RefreshAllTimelineKeyframePositions()
-		if not next(self._keyGroupBars or {}) then
-			for motor, bucket in pairs(TimelineState.Keyframes) do
-				local channelRows = TimelineState.ChannelTracks[motor]
-				for frameNumber, keyData in pairs(bucket) do
-					local x = self:FrameToVisibleX(frameNumber)
-					if keyData and keyData.Button then
-						keyData.Button.Position = UDim2.new(0, x, 0.5, 0)
-					end
-
-					if channelRows then
-						local name = CHANNEL_KF_PREFIX .. frameNumber
-						for _, row in pairs(channelRows) do
-							local container = self:GetTrackKeyframesContainer(row)
-							if container then
-								local kfBtn = container:FindFirstChild(name)
-								if kfBtn then
-									kfBtn.Position = UDim2.new(0, x, 0.5, 0)
-								end
-							end
-						end
-					end
-				end
-			end
-
-			if self.RefreshIKEndMarkerPositions then
-				self:RefreshIKEndMarkerPositions()
-			end
-
-			return
-		end
-
 		local positions = {}
 
 		local function position(button, frame)
@@ -359,7 +332,7 @@ return function(Timeline)
 				continue
 			end
 
-			position(button, entry.frame)
+			position(button, tonumber(string.match(button.Name, "^ChannelKF_(.+)$")) or entry.frame)
 		end
 
 		if self.RefreshIKEndMarkerPositions then
@@ -417,7 +390,7 @@ return function(Timeline)
 		return {
 			Image = resolveKeyframeShape(key, key.Motor),
 			ImageColor3 = KeyframePolicy.isDisabled(key, lane) and Color3.fromRGB(100, 106, 108)
-				or KEYFRAME_HANDLE_DEFAULT[resolveHandleType(key)],
+				or KeyColors.get(key, lane) or KEYFRAME_HANDLE_DEFAULT[resolveHandleType(key)],
 		}
 	end
 
@@ -486,9 +459,9 @@ return function(Timeline)
 			else
 				local handleType = resolveHandleType(keyData)
 				if isHovered then
-					imageObj.ImageColor3 = hoverOverride or KEYFRAME_HANDLE_HOVER[handleType]
+					imageObj.ImageColor3 = hoverOverride or KeyColors.get(keyData, nil, true) or KEYFRAME_HANDLE_HOVER[handleType]
 				else
-					imageObj.ImageColor3 = colorOverride or KEYFRAME_HANDLE_DEFAULT[handleType]
+					imageObj.ImageColor3 = colorOverride or KeyColors.get(keyData) or KEYFRAME_HANDLE_DEFAULT[handleType]
 				end
 			end
 		end
@@ -500,6 +473,46 @@ return function(Timeline)
 		else
 			keyBtn.Size = UDim2.new(0, 16, 0, 16)
 		end
+	end
+
+	const snapshotRuntimeFields = { Button = true }
+
+	local function copySnapshotField(value, budget, seen)
+		if type(value) ~= "table" then
+			return value
+		end
+
+		seen = seen or {}
+		if seen[value] then
+			return seen[value]
+		end
+
+		if budget then
+			budget()
+		end
+
+		const out = {}
+		seen[value] = out
+		for key, item in value do
+			out[key] = copySnapshotField(item, budget, seen)
+		end
+
+		return out
+	end
+
+	local function copyRemainingFields(source, target, budget)
+		for field, value in source do
+			if
+				target[field] == nil
+				and type(field) == "string"
+				and not snapshotRuntimeFields[field]
+				and string.byte(field, 1) ~= 95
+			then
+				target[field] = copySnapshotField(value, budget)
+			end
+		end
+
+		return target
 	end
 
 	function Timeline:_snapshotMotorBucket(motor, budget, onlyFrame)
@@ -593,6 +606,7 @@ return function(Timeline)
 					GraphOnly = kd.GraphOnly,
 					GraphCurves = GraphCurves.clone(kd.GraphCurves),
 				}
+				copyRemainingFields(kd, snap[frame], budget)
 			end
 		end
 
@@ -724,6 +738,7 @@ return function(Timeline)
 				end
 			end
 
+			copyRemainingFields(entry, newKd, budget)
 			replacement[frame] = newKd
 		end
 
@@ -765,6 +780,7 @@ return function(Timeline)
 		end
 
 		GraphCurves.invalidate(bucket)
+		require("cache").invalidate()
 		if not deferVisuals then
 			for frame, key in pairs(bucket) do
 				if key.Part and GraphCurves.hasVisibleKey(bucket, key) then
@@ -1025,29 +1041,18 @@ return function(Timeline)
 			end
 		end
 
-		if next(self._keyGroupBars or {}) then
-			for button, keyData in buttonKeys do
-				if not button.Parent then
-					buttonKeys[button] = nil
-					continue
-				end
-
-				if keyData.Button == button then
-					self:ApplyKeyframeVisualState(keyData)
-				end
-
-				if budget then
-					budget()
-				end
+		for button, keyData in buttonKeys do
+			if not button.Parent then
+				buttonKeys[button] = nil
+				continue
 			end
-		else
-			for _, bucket in pairs(TimelineState.Keyframes) do
-				for _, keyData in pairs(bucket) do
-					self:ApplyKeyframeVisualState(keyData)
-					if budget then
-						budget()
-					end
-				end
+
+			if keyData.Button == button then
+				self:ApplyKeyframeVisualState(keyData)
+			end
+
+			if budget then
+				budget()
 			end
 		end
 
@@ -1126,9 +1131,9 @@ return function(Timeline)
 			else
 				local handleType = resolveHandleType(keyData)
 				if isHovered then
-					imgObj.ImageColor3 = KEYFRAME_HANDLE_HOVER[handleType]
+					imgObj.ImageColor3 = KeyColors.get(keyData, channelId, true) or KEYFRAME_HANDLE_HOVER[handleType]
 				else
-					imgObj.ImageColor3 = KEYFRAME_HANDLE_DEFAULT[handleType]
+					imgObj.ImageColor3 = KeyColors.get(keyData, channelId) or KEYFRAME_HANDLE_DEFAULT[handleType]
 				end
 			end
 
@@ -2255,10 +2260,70 @@ return function(Timeline)
 		return copy
 	end
 
+	local function resolveLegacyPoses(bucket)
+		local dirty = false
+		for _, key in bucket do
+			if typeof(key) ~= "table" or not key.Motor or Properties.is(key.Motor) then
+				continue
+			end
+
+			const pose = typeof(key.C0) == "CFrame" and key.C0 or nil
+			if key.ChannelPoseC0 ~= nil then
+				const legacy = key.ChannelPoseC0
+				key.ChannelPoseC0 = nil
+				dirty = true
+				if pose and legacy ~= pose then
+					key.Channels = KeyframePolicy.poseChannels(key, pose)
+				end
+
+				for id, value in key.WholePoseScale or {} do
+					const channel = key.Channels and key.Channels[id]
+					if channel and typeof(value) == "number" then
+						channel.Value = value
+					end
+				end
+
+				if pose then
+					GraphCurves.recordPose(bucket, key, pose)
+				end
+			elseif key.WholePoseScale and key.Channels then
+				local moved
+				for id, value in key.WholePoseScale do
+					const channel = key.Channels[id]
+					if
+						channel
+						and typeof(channel.Value) == "number"
+						and typeof(value) == "number"
+						and math.abs(channel.Value - value) > 1e-6
+					then
+						dirty = true
+						if KeyframePolicy.channelsEnabled() then
+							key.WholePoseScale[id] = channel.Value
+						else
+							channel.Value = value
+							moved = moved or {}
+							table.insert(moved, id)
+						end
+					end
+				end
+
+				if moved and pose then
+					GraphCurves.recordPose(bucket, key, pose, moved)
+				end
+			end
+		end
+
+		if dirty then
+			GraphCurves.invalidate(bucket)
+		end
+
+		return dirty
+	end
+
 	function Timeline:EnsureTransformChannelStarts(onlyMotor, evaluationState)
 		local TimelineState = evaluationState or TimelineState
 		local Layers = require("Layers")
-		local channelsEnabled = KeyframePolicy.channelsEnabled()
+		const authoring = evaluationState == nil and KeyframePolicy.channelsEnabled()
 		local changed = 0
 		local poses = onlyMotor and { [onlyMotor] = TimelineState.DefaultPose[onlyMotor] }
 			or TimelineState.DefaultPose
@@ -2283,17 +2348,15 @@ return function(Timeline)
 				continue
 			end
 
-			if not channelsEnabled and not require("Target").isAttachment(motor) then
-				continue
-			end
-
+			const attachment = require("Target").isAttachment(motor)
 			local bucket = evaluationState and evaluationState.Keyframes[motor]
-				or self:GetMotorKeyframeBucket(motor)
+				or (attachment or authoring) and self:GetMotorKeyframeBucket(motor)
+				or TimelineState.Keyframes[motor]
 			if not bucket then
 				continue
 			end
 
-			if require("Target").isAttachment(motor) then
+			if attachment then
 				if not bucket[0] then
 					bucket[0] = {
 						Frame = 0,
@@ -2323,7 +2386,13 @@ return function(Timeline)
 				continue
 			end
 
-			if not channelsEnabled then
+			if (onlyMotor == nil or not authoring) and resolveLegacyPoses(bucket) then
+				TimelineState._motorUniform[motor] = nil
+				TimelineState._motorHasScale[motor] = nil
+				changed += 1
+			end
+
+			if not authoring then
 				continue
 			end
 
@@ -2332,8 +2401,34 @@ return function(Timeline)
 			end
 
 			local key = bucket[0]
+			local incomplete = not key or not key.Channels
+			for _, id in CHANNEL_IDS do
+				if incomplete then
+					break
+				end
+
+				incomplete = KeyframePolicy.channelAvailable(motor, id) and not key.Channels[id]
+			end
+
+			local start, scale = rest, nil
+			if incomplete and next(bucket) then
+				start = self:EvaluateMotorJointC0(motor, 0, bucket) or rest
+				scale = self:EvaluateMotorScale(motor, 0, bucket)
+			end
+
 			local dirty = false
 			if not key then
+				local earliest
+				for _, other in bucket do
+					if
+						not other.Disabled
+						and type(other.Time) == "number"
+						and (not earliest or other.Time < earliest.Time)
+					then
+						earliest = other
+					end
+				end
+
 				local first = bucket[1]
 				local lead = first and not first.Disabled and first.PhysicsLead
 				if lead and typeof(lead.C0) == "CFrame" then
@@ -2341,13 +2436,22 @@ return function(Timeline)
 					key.Button, key.KeyGroups, key.PhysicsLead, key.PhysicsTail = nil, nil, nil, nil
 				else
 					key = KeyframeDefaults.new(bucket, 0)
-					key.C0, key.Position, key.Rotation = rest, rest.Position, rest.Rotation
-					key.Parented = TimelineState.ParentingDefaults[motor] ~= false
-					if not key.Parented then
-						key.WorldCFrame = TimelineState.DefaultWorldPose[motor]
+					key.C0, key.Position, key.Rotation = start, start.Position, start.Rotation
+					if earliest then
+						key.Parented, key.WorldCFrame, key.MasterWorld =
+							earliest.Parented, earliest.WorldCFrame, earliest.MasterWorld
+					else
+						key.Parented = TimelineState.ParentingDefaults[motor] ~= false
+						if not key.Parented then
+							key.WorldCFrame = TimelineState.DefaultWorldPose[motor]
+						end
 					end
 
-					key.WholePoseScale = { scale_x = 1, scale_y = 1, scale_z = 1 }
+					key.WholePoseScale = {
+						scale_x = scale and scale.scale_x or 1,
+						scale_y = scale and scale.scale_y or 1,
+						scale_z = scale and scale.scale_z or 1,
+					}
 				end
 
 				key.Frame, key.Time, key.Motor, key.Part = 0, 0, motor, motor.Part1
@@ -2366,7 +2470,11 @@ return function(Timeline)
 			end
 
 			key.Channels = key.Channels or {}
-			local defaults = decomposeC0(rest)
+			local defaults = decomposeC0(start)
+			for id, value in scale or {} do
+				defaults[id] = value
+			end
+
 			local graphChannels = GraphCurves.compile(bucket).channels
 			for _, id in CHANNEL_IDS do
 				if not KeyframePolicy.channelAvailable(motor, id) then
@@ -2480,22 +2588,29 @@ return function(Timeline)
 		end
 
 		local frameNumber = options and options.Frame or self:TimeToFrame(TimelineState.CurrentTime)
+		const existing = TimelineState.Keyframes[motor]
+		if
+			frameNumber ~= 0
+			and not (existing and existing[0])
+			and KeyframePolicy.channelsEnabled()
+			and not TimelineState._ImportingKeyframes
+			and not TimelineState._LayerLoading
+			and not (options and (options.ImportRaw or options.LayerRaw or options.PreserveGraph))
+		then
+			self:EnsureTransformChannelStarts(motor)
+		end
+
 		local bucket = self:GetMotorKeyframeBucket(motor)
 		if not bucket then
 			return
 		end
 
 		local order = GraphCurves.rotationOrder(bucket)
-		local recordChannels = KeyframePolicy.channelsEnabled() or order ~= nil
 		local previousKey = bucket[frameNumber]
 		bucket[frameNumber] = previousKey or KeyframeDefaults.new(bucket, frameNumber, options)
 
 		local keyData = bucket[frameNumber]
-		if recordChannels or options and options.PreserveGraph then
-			keyData.ChannelPoseC0 = nil
-		elseif keyData.C0 and keyData.Channels then
-			keyData.ChannelPoseC0 = keyData.ChannelPoseC0 or keyData.C0
-		end
+		keyData.ChannelPoseC0 = nil
 
 		keyData.Time = frameNumber / TimelineState.FPS
 		keyData.C0 = c0
@@ -2598,16 +2713,14 @@ return function(Timeline)
 		end
 
 		require("Layers").recordScale(self, motor, decomposed, frameNumber, options)
-		if recordChannels or not keyData.Channels or options and options.PreserveGraph then
-			keyData.Channels = keyData.Channels or {}
-			for _, id in ipairs(CHANNEL_IDS) do
-				if not KeyframePolicy.channelAvailable(motor, id) then
-					continue
-				end
-
-				keyData.Channels[id] = keyData.Channels[id] or {}
-				keyData.Channels[id].Value = decomposed[id]
+		keyData.Channels = keyData.Channels or {}
+		for _, id in ipairs(CHANNEL_IDS) do
+			if not KeyframePolicy.channelAvailable(motor, id) then
+				continue
 			end
+
+			keyData.Channels[id] = keyData.Channels[id] or {}
+			keyData.Channels[id].Value = decomposed[id]
 		end
 
 		keyData.WholePoseScale = {
@@ -2631,10 +2744,7 @@ return function(Timeline)
 			keyData.MasterWorld = options.LayerMasterWorld
 		end
 
-		if
-			(KeyframePolicy.channelsEnabled() or order or not previousKey)
-			and not (options and options.PreserveGraph)
-		then
+		if not (options and options.PreserveGraph) then
 			GraphCurves.recordPose(bucket, keyData, c0)
 		end
 
@@ -2733,7 +2843,15 @@ return function(Timeline)
 		bucket[frameNumber] = bucket[frameNumber]
 			or KeyframeDefaults.new(bucket, frameNumber, options)
 		local keyData = bucket[frameNumber]
-		keyData.C0 = keyData.ChannelPoseC0 or keyData.C0 or c0
+		if
+			keyData.ChannelPoseC0 ~= nil
+			and typeof(keyData.C0) == "CFrame"
+			and keyData.ChannelPoseC0 ~= keyData.C0
+		then
+			keyData.Channels = KeyframePolicy.poseChannels(keyData, keyData.C0)
+		end
+
+		keyData.C0 = keyData.C0 or c0
 		keyData.ChannelPoseC0 = nil
 		keyData.Time = frameNumber / TimelineState.FPS
 		keyData.Motor = motor
@@ -2790,6 +2908,9 @@ return function(Timeline)
 			keyData.Channels[id].Value = decomposed[id]
 			if id == "scale_x" or id == "scale_y" or id == "scale_z" then
 				touchedScale = true
+				if keyData.WholePoseScale then
+					keyData.WholePoseScale[id] = decomposed[id]
+				end
 			end
 		end
 

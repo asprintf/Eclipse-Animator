@@ -117,51 +117,7 @@ local function r15ScaleRatio(data, rig, motors)
 end
 
 local function rebaseKey(key, source, target, timeline, ratio)
-	if key.Parented == false or not key.C0 or ratio == 1 and source:FuzzyEq(target, 1e-6) then
-		return
-	end
-
-	local delta = target * source:Inverse()
-	local before = timeline:DecomposeC0(key.C0)
-	for _, field in { "C0", "ChannelPoseC0", "IKBaseC0" } do
-		if typeof(key[field]) == "CFrame" then
-			key[field] = target
-				* require("PoseSpace").scaleTranslation(source:ToObjectSpace(key[field]), ratio)
-		end
-	end
-
-	local after = timeline:DecomposeC0(key.C0)
-	local seen = {}
-	for _, collection in { key.Channels or {}, key.GraphCurves or {} } do
-		for id, point in collection do
-			if before[id] and after[id] and type(point) == "table" and not seen[point] then
-				seen[point] = true
-				local factor = id:sub(1, 4) == "loc_" and ratio or 1
-				local shift = after[id] - before[id] * factor
-				if type(point.Value) == "number" then
-					point.Value = point.Value * factor + shift
-				end
-
-				for _, side in { "In", "Out" } do
-					if point[side] then
-						point[side][2] = point[side][2] * factor + shift
-					end
-				end
-
-				if factor ~= 1 or math.abs(shift) > 1e-6 then
-					point.BlenderHandles = nil
-				end
-			end
-		end
-	end
-
-	for _, field in { "PathTangentIn", "PathTangentOut" } do
-		if typeof(key[field]) == "Vector3" then
-			key[field] = delta:VectorToWorldSpace(key[field]) * ratio
-		end
-	end
-
-	key.Position, key.Rotation = key.C0.Position, key.C0.Rotation
+	return require("PoseSpace").rebaseKey(key, source, target, timeline, ratio)
 end
 
 local function copy(value)
@@ -464,7 +420,8 @@ local function resolveTracks(data, rig, motors)
 			"This save uses different bones. Insert its rig from the card menu, or select a matching rig."
 		)
 
-		local existing = owner.Part1:FindFirstChild(kinds[control.kind])
+		local existing =
+			owner.Part1:FindFirstChild(require("R6Controls").controlName(owner, control.kind))
 		assert(
 			not existing
 				or existing:IsA("Bone")
@@ -838,6 +795,286 @@ function Animation.apply(data, rig, timeline, sanitize, refreshStructure)
 	end
 
 	return true
+end
+
+const PUBLISH_CLASSES = {
+	KeyframeSequence = true,
+	Keyframe = true,
+	Pose = true,
+	NumberPose = true,
+	KeyframeMarker = true,
+}
+
+local function weightedPose(pose)
+	if pose.Weight > 0 then
+		return true
+	end
+
+	for _, child in pose:GetChildren() do
+		if child:IsA("PoseBase") and weightedPose(child) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function stripForPublish(object)
+	for key in object:GetAttributes() do
+		object:SetAttribute(key, nil)
+	end
+
+	for _, child in object:GetChildren() do
+		if not PUBLISH_CLASSES[child.ClassName] or child:IsA("PoseBase") and not weightedPose(child) then
+			child:Destroy()
+		else
+			stripForPublish(child)
+		end
+	end
+end
+
+const PUBLISH_MIN_KEY_GAP = 1 / 70 + 1e-4
+
+Animation.MIN_KEY_GAP = PUBLISH_MIN_KEY_GAP
+
+function Animation.nativeSampleSpacing(fps)
+	const framesPerGap = fps * PUBLISH_MIN_KEY_GAP
+	if framesPerGap <= 1 then
+		return math.max(1, math.floor(1 / framesPerGap)), 1
+	end
+
+	return 1, math.ceil(framesPerGap)
+end
+
+local function findPose(parent, name, className)
+	for _, child in parent:GetChildren() do
+		if child.Name == name and child.ClassName == className then
+			return child
+		end
+	end
+
+	return nil
+end
+
+local function mergePose(targetParent, pose)
+	const existing = findPose(targetParent, pose.Name, pose.ClassName)
+	if not existing then
+		pose:Clone().Parent = targetParent
+		return
+	end
+
+	if pose.Weight > 0 and existing.Weight <= 0 then
+		existing.Weight = pose.Weight
+		existing.EasingStyle = pose.EasingStyle
+		existing.EasingDirection = pose.EasingDirection
+		if pose:IsA("Pose") then
+			existing.CFrame = pose.CFrame
+		else
+			existing.Value = pose.Value
+		end
+	end
+
+	for _, child in pose:GetChildren() do
+		if child:IsA("PoseBase") then
+			mergePose(existing, child)
+		end
+	end
+end
+
+local function mergeKeyframe(target, source)
+	for _, child in source:GetChildren() do
+		if child:IsA("PoseBase") then
+			mergePose(target, child)
+		elseif child:IsA("KeyframeMarker") then
+			child.Parent = target
+		end
+	end
+
+	source:Destroy()
+end
+
+function Animation.enforceKeySpacing(sequence, minimumGap)
+	const gap = minimumGap or PUBLISH_MIN_KEY_GAP
+	const keyframes = {}
+	for _, child in sequence:GetChildren() do
+		if child:IsA("Keyframe") then
+			table.insert(keyframes, child)
+		end
+	end
+
+	if #keyframes < 2 then
+		return 0
+	end
+
+	table.sort(keyframes, function(a, b)
+		return a.Time < b.Time
+	end)
+	const final = keyframes[#keyframes]
+	const kept = {}
+	local merged = 0
+	for _, keyframe in keyframes do
+		const previous = kept[#kept]
+		if not previous or keyframe.Time - previous.Time >= gap then
+			table.insert(kept, keyframe)
+		elseif keyframe == final then
+			if #kept > 1 then
+				mergeKeyframe(keyframe, previous)
+				kept[#kept] = keyframe
+				merged += 1
+			else
+				table.insert(kept, keyframe)
+			end
+		else
+			mergeKeyframe(previous, keyframe)
+			merged += 1
+		end
+	end
+
+	return merged
+end
+
+function Animation.publishCopy(sequence)
+	const copy = sequence:Clone()
+	stripForPublish(copy)
+	Animation.enforceKeySpacing(copy)
+	return copy
+end
+
+local function pivotTrack(rig, timeline)
+	if
+		typeof(rig) ~= "Instance"
+		or not rig:IsA("Model")
+		or rig:FindFirstChildOfClass("Humanoid")
+		or not timeline
+	then
+		return nil
+	end
+
+	const Properties = require("Properties")
+	if Properties.inheritedTransform(rig) then
+		return nil
+	end
+
+	const raw = timeline:GetState()
+	local track
+	for _, motor in Properties.list(rig, false, true) do
+		if
+			motor.PropertyId == "CFrame"
+			and not motor:GetAttribute("EclipseDisabled")
+			and next(raw.Keyframes[motor] or {})
+		then
+			track = motor
+		end
+	end
+
+	return track, track and raw.Keyframes[track]
+end
+
+local function rootJoints(rig)
+	const driven, joints = {}, {}
+	for _, object in require("RigTraversal").rigDescendants(rig) do
+		if
+			object:IsA("Motor6D")
+			and object.Part0
+			and object.Part1
+			and object.Part0:IsDescendantOf(rig)
+			and object.Part1:IsDescendantOf(rig)
+		then
+			driven[object.Part1] = true
+			table.insert(joints, object)
+		end
+	end
+
+	const roots = {}
+	for _, joint in joints do
+		if not driven[joint.Part0] then
+			roots[joint.Part0] = true
+		end
+	end
+
+	return roots, driven
+end
+
+function Animation.objectMotion(rig, timeline, motorByPart1, motors)
+	const track, bucket = pivotTrack(rig, timeline)
+	if not track then
+		return nil
+	end
+
+	const Properties = require("Properties")
+	const Target = require("Target")
+	local function pivotAt(time)
+		const value = Target.hasChild(bucket)
+				and Target.childWorld(time, bucket, function(key)
+					return Properties.decode(track, key.C0, key.PropertyValue)
+				end)
+			or Properties.evaluate(track, bucket, time)
+		return typeof(value) == "CFrame" and value or nil
+	end
+
+	const start = pivotAt(timeline:GetPoseTime(0))
+	if not start then
+		return nil
+	end
+
+	const pivot = rig:GetPivot()
+	const roots, offsets = {}, {}
+	for _, motor in motors do
+		const parent = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Part0
+		if parent and motor.Part1 and not motorByPart1[parent] and parent:IsDescendantOf(rig) then
+			roots[motor] = parent
+			offsets[parent] = pivot:ToObjectSpace(parent.CFrame)
+		end
+	end
+
+	if not next(roots) then
+		return nil
+	end
+
+	local last = 0
+	for frame, key in bucket do
+		if key and frame > last then
+			last = frame
+		end
+	end
+
+	return {
+		roots = roots,
+		lastFrame = last,
+		delta = function(part, time)
+			const value = pivotAt(time)
+			const offset = offsets[part]
+			if not value or not offset then
+				return CFrame.identity
+			end
+
+			return offset:Inverse() * start:ToObjectSpace(value) * offset
+		end,
+	}
+end
+
+function Animation.exportNotice(rig, timeline)
+	if not pivotTrack(rig, timeline) then
+		return nil
+	end
+
+	const roots, driven = rootJoints(rig)
+	if not next(roots) then
+		return "Roblox animations can only move Motor6D joints, so this object's CFrame track will not move it in Roblox. Give it a root part joined to its parts with Motor6Ds to export the motion."
+	end
+
+	for _, object in require("RigTraversal").rigDescendants(rig) do
+		if not (object:IsA("WeldConstraint") or object:IsA("JointInstance") and not object:IsA("Motor6D")) then
+			continue
+		end
+
+		const a, b = object.Part0, object.Part1
+		if a and b and (roots[a] and not driven[b] and not roots[b] or roots[b] and not driven[a] and not roots[a]) then
+			return "CFrame track motion was baked into the root Motor6D joints. Parts welded straight to the root part stay still in Roblox; weld them to a jointed part instead."
+		end
+	end
+
+	return "CFrame track motion was baked into the root Motor6D joints, relative to the starting position."
 end
 
 return Animation

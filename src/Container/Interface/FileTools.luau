@@ -401,6 +401,10 @@ function Files.applySettings(name, endFrame, fps, priority, stretch, skipFrames,
 		error(err, 0)
 	end
 
+	if after.name ~= before.name then
+		refs.Export.requestRename(after.name)
+	end
+
 	History.record(function()
 		restore(before)
 	end, function()
@@ -579,7 +583,7 @@ function Files.openSettings()
 	return w
 end
 
-function Files.applyImport(rig, sequence, options)
+local function applyImport(rig, sequence, options)
 	assert(
 		rig and rig.Parent and table.find(refs.State.getAllRigs(), rig),
 		"Choose a rig already in this animation."
@@ -747,6 +751,14 @@ function Files.applyImport(rig, sequence, options)
 		restore(before)
 		error(err, 0)
 	end
+end
+
+function Files.applyImport(rig, sequence, options)
+    local native = Import.isR15(rig) and Import.nativeR15(sequence)
+    local result = table.pack(pcall(applyImport, rig, native or sequence, options))
+    if native then native:Destroy() end
+    if not result[1] then error(result[2], 0) end
+    return table.unpack(result, 2, result.n)
 end
 
 function Files.openImport()

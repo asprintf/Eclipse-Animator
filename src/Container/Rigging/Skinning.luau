@@ -238,7 +238,14 @@ local function prepareNormals(state, definition)
 		local normalIds = state.mesh:GetFaceNormals(faceId)
 		local a, b, c =
 			nativeVertices[vertexIds[1]], nativeVertices[vertexIds[2]], nativeVertices[vertexIds[3]]
-		local triangle = triangles[triangleKey(a.index, b.index, c.index)]
+		local sourceFace = state.sourceFaces and state.sourceFaces[faceId]
+        local triangle = triangles[triangleKey(a.index, b.index, c.index)]
+        if sourceFace then
+            triangle = {}
+            for corner, index in sourceFace.vertices do
+                triangle[index + 1] = cornerGroups[sourceFace.loops[corner]]
+            end
+        end
 		local polygon
 		if not triangle then
 			for _, candidate in a.polygons do
@@ -632,6 +639,29 @@ function Skinning.prepare(document, definition, part, options)
 		end
 
 		local fit, scale = Binding.fit(pairs)
+		local spread = 0
+		for _, pair in pairs do
+			spread = math.max(spread, (pair.source.Position - pairs[1].source.Position).Magnitude)
+		end
+		if spread < 1e-6 then
+			local low, high
+			local matrix = M.read(definition.matrix)
+			for _, face in definition.faces do
+				for _, index in face.vertices do
+					local v = definition.vertices[index + 1].position
+					local p = fit.Rotation * point(matrix, v[1], v[2], v[3])
+					low = low and low:Min(p) or p
+					high = high and high:Max(p) or p
+				end
+			end
+			local sourceSize = low and high - low
+			local targetSize = mesh:GetSize()
+			if sourceSize and sourceSize.Magnitude > 1e-6 and targetSize.Magnitude > 1e-6 then
+				scale = targetSize.Magnitude / sourceSize.Magnitude
+				assert((sourceSize * scale - targetSize).Magnitude <= math.max(.001, targetSize.Magnitude * .025), "The imported mesh proportions do not match this Blender export")
+				fit = CFrame.new(pairs[1].target.Position - fit.Rotation * (pairs[1].source.Position * scale)) * fit.Rotation
+			end
+		end
 		state.assetMap = M.compose(fit, Vector3.one * scale)
 		state.assetInverse = M.inverse(state.assetMap)
 
@@ -696,16 +726,18 @@ function Skinning.prepare(document, definition, part, options)
 					local name = weight.bone:sub(#definition.armature + 3)
 					local data = byName[name]
 					assert(
-						data and boneIds[weight.bone],
+						data,
 						"The imported mesh is missing weighted bone " .. name
 					)
 					assert(
 						state.nativeMorph or linearBendy(data),
 						"Curved B-Bone skinning requires evaluated segment transforms: " .. name
 					)
+					assert(not state.nativeMorph or boneIds[weight.bone], "Curved B-Bone morphing requires the imported weighted bone " .. name)
 					bone = {
 						id = weight.bone,
-						native = boneIds[weight.bone],
+						native = boneIds[weight.bone] or state.cpuBones[1],
+                        missingNative = boneIds[weight.bone] == nil,
 						inverse = M.inverse(M.read(data.rest_matrix)),
 						vertices = {},
 						nonRigid = false,
@@ -719,6 +751,9 @@ function Skinning.prepare(document, definition, part, options)
 			end
 
 			v.baseCPU = #v.weights > 4 or #state.shapeKeys > 0
+            for _, weight in v.weights do
+                if weight.bone.missingNative then v.baseCPU = true end
+            end
 			state.vertices[index] = v
 			local hash = key(
 				math.floor(assetPoint.X / tolerance),
@@ -729,7 +764,8 @@ function Skinning.prepare(document, definition, part, options)
 			table.insert(spatial[hash], v)
 		end
 
-		if #state.shapeKeys > 0 then
+		if definition.normal_topology or #state.shapeKeys > 0 then
+            state.sourceFaces = {}
 			local uvTransforms = {}
 			local encodedUVs = part:GetAttribute("EclipseArmatureUVTransforms")
 			if typeof(encodedUVs) == "string" then
@@ -802,6 +838,7 @@ function Skinning.prepare(document, definition, part, options)
 				end
 
 				local id = mesh:AddTriangle(ids[1], ids[2], ids[3])
+                state.sourceFaces[id] = face
 				mesh:SetFaceNormals(id, normals)
 				mesh:SetFaceUVs(id, uvs)
 			end

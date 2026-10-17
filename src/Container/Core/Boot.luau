@@ -34,9 +34,13 @@ local ArmaturePropertiesEditor = require("ArmaturePropertiesEditor")
 local RotationCursor = require("RotateCursor")
 
 local AnimatorDock = require("AnimatorDock")
+const CameraRig = require("CameraRig")
+const StartupGuard = require("StartupGuard")
+const guard = StartupGuard.run
 local Boot = {}
 
 local started = false
+local bindHistory, layoutWindows, finishStartup
 
 function Boot.bindShutdown(plugin, source, gui, cleanup)
 	local stopped = false
@@ -69,9 +73,18 @@ local function start(plugin: any, eclipseScript: Instance)
 	end
 
 	started = true
-	require("root").migrate()
+	local deadline = os.clock() + 0.008
+	local function budget()
+		if os.clock() >= deadline then
+			task.wait()
+			deadline = os.clock() + 0.008
+		end
+	end
+	guard("Project storage", function()
+		require("root").migrate()
+	end)
 
-	do
+	guard("Viewport cleanup", function()
 		local staleGuides = workspace:FindFirstChild("_EclipseAnimator_DragGuides")
 		if staleGuides then
 			pcall(function()
@@ -109,9 +122,9 @@ local function start(plugin: any, eclipseScript: Instance)
 				end
 			end
 		end
-	end
+	end)
 
-	do
+	guard("Session cleanup", function()
 		local attrs = eclipseScript:GetAttributes()
 		if attrs then
 			for k in pairs(attrs) do
@@ -133,55 +146,7 @@ local function start(plugin: any, eclipseScript: Instance)
 				end)
 			end
 		end
-	end
-
-	do
-		require("RigPose").recoverStamps(workspace)
-		for _, descendant in ipairs(workspace:GetDescendants()) do
-			if descendant:IsA("Motor6D") then
-				local saved = descendant:GetAttribute("EclipseAnimatorDefaultC0")
-				if saved then
-					pcall(function()
-						descendant.C0 = saved
-					end)
-					pcall(function()
-						descendant:SetAttribute("EclipseAnimatorDefaultC0", nil)
-					end)
-				end
-
-				if descendant:GetAttribute("EclipseDisabled") ~= nil then
-					pcall(function()
-						descendant:SetAttribute("EclipseDisabled", nil)
-					end)
-				end
-
-				if descendant:GetAttribute("EclipseAddedObject") == true then
-					pcall(function()
-						descendant.Enabled = false
-					end)
-				end
-
-				local attrs = descendant:GetAttributes()
-				for attrName in pairs(attrs) do
-					if string.sub(attrName, 1, 22) == "EclipseChannelDisabled" then
-						pcall(function()
-							descendant:SetAttribute(attrName, nil)
-						end)
-					end
-				end
-			elseif descendant:IsA("Bone") then
-				local saved = descendant:GetAttribute("EclipseAnimatorDefaultC0")
-				if saved then
-					pcall(function()
-						descendant.Transform = descendant.CFrame:Inverse() * saved
-					end)
-					pcall(function()
-						descendant:SetAttribute("EclipseAnimatorDefaultC0", nil)
-					end)
-				end
-			end
-		end
-	end
+	end)
 
 	pcall(function()
 		ArmatureImport.stashAll()
@@ -189,11 +154,21 @@ local function start(plugin: any, eclipseScript: Instance)
 
 	Data.setPlugin(plugin, nil, "main", eclipseScript:GetFullName())
 	PluginShell.attach(plugin, eclipseScript)
-	require("Recovery").init(plugin)
-	require("RigCleanup").run()
-	EventCleanup.recover()
+	guard("Scene recovery", function()
+		require("Recovery").init(plugin)
+	end)
+	pcall(CameraRig.releaseCamera, workspace.CurrentCamera)
+	guard("Rig cleanup", function()
+		if workspace.CurrentCamera then
+			require("RigCleanup").run(workspace.CurrentCamera)
+		end
+	end)
+	guard("Event cleanup", EventCleanup.recover)
+	task.defer(guard, "Cutscene handler upgrade", function()
+		require("Package").refreshHandlers()
+	end)
 
-	Preferences.init({
+	guard("Preferences", Preferences.init, {
 		GetSetting = Data.getInteractiveSetting,
 		SetSetting = Data.queueInteractiveSetting,
 		CanRetry = Data.canRetryInteractiveSettings,
@@ -203,6 +178,11 @@ local function start(plugin: any, eclipseScript: Instance)
 
 	local function shutdown()
 		pcall(PluginShell.destroy)
+		pcall(function()
+			if State.CameraPreview then
+				State.CameraPreview.destroy()
+			end
+		end)
 		local closingRigs = table.clone(State.getAllRigs())
 		pcall(function()
 			if State.BlenderBridge then
@@ -233,7 +213,7 @@ local function start(plugin: any, eclipseScript: Instance)
 
 		Data.shutdownInteractiveSettings()
 		pcall(function()
-			require("RigCleanup").run()
+			if workspace.CurrentCamera then require("RigCleanup").run(workspace.CurrentCamera) end
 		end)
 		pcall(function()
 			require("GifBackground").destroy()
@@ -275,14 +255,14 @@ local function start(plugin: any, eclipseScript: Instance)
 			end
 		end)
 		pcall(function()
-			for _, descendant in ipairs(workspace:GetDescendants()) do
+			for _, descendant in ipairs(require("RigTraversal").descendants(workspace)) do
 				if descendant:IsA("Motor6D") then
 					if descendant:GetAttribute("EclipseDisabled") ~= nil then
 						descendant:SetAttribute("EclipseDisabled", nil)
 					end
 
 					if descendant:GetAttribute("EclipseAddedObject") == true then
-						descendant.Enabled = false
+						require("RigPose").restoreObjectJoint(descendant)
 					end
 
 					local attrs = descendant:GetAttributes()
@@ -294,6 +274,10 @@ local function start(plugin: any, eclipseScript: Instance)
 				end
 			end
 		end)
+		pcall(function()
+			require("Recovery").cleanup()
+		end)
+		pcall(CameraRig.releaseCamera, workspace.CurrentCamera)
 		pcall(function()
 			UI.EclipseGUI:Destroy()
 		end)
@@ -307,27 +291,34 @@ local function start(plugin: any, eclipseScript: Instance)
 
 	Boot.shutdown = Boot.bindShutdown(plugin, eclipseScript, UI.EclipseGUI, shutdown)
 	MainMenu.attach(UI)
-	EventPlayback.attach(plugin, UI.EclipseGUI)
+	guard("Event playback", EventPlayback.attach, plugin, UI.EclipseGUI)
 
 	Data.setAnimSavesTemplate(UI.AnimSavesTemplate)
 
 	State.mouse = plugin:GetMouse()
-	RotationCursor.attach(plugin, UI.EclipseGUI, UI.AnimatorFrame)
+	guard("Rotation cursor", RotationCursor.attach, plugin, UI.EclipseGUI, UI.AnimatorFrame)
 
-	ModuleInit.boot(plugin)
-	Data.resumeInteractiveSettings()
-	AnimatorLayout.attach(UI)
+	guard("Editor", ModuleInit.boot, plugin)
+	guard("Interactive settings", Data.resumeInteractiveSettings)
+	guard("Window layout", AnimatorLayout.attach, UI)
 	UI.EclipseGUI.Destroying:Connect(function()
-		State.Axis:Destroy()
+		if State.Axis then
+			State.Axis:Destroy()
+		end
 	end)
 
-	Connections.attach()
-	Buttons.attach()
-	Export.initProjectsList()
-	HelperMenu.init()
-	KeybindActions.register()
-	KeybindModule.init()
+	guard("Viewport input", Connections.attach)
+	guard("Menu buttons", Buttons.attach)
+	guard("Projects list", Export.initProjectsList)
+	guard("Rig Tools", HelperMenu.init)
+	guard("Keybind actions", KeybindActions.register)
+	guard("Keybinds", KeybindModule.init)
+	guard("Undo history", bindHistory, eclipseScript)
+	guard("Window sizing", layoutWindows, plugin)
+	finishStartup(eclipseScript)
+end
 
+function bindHistory(eclipseScript)
 	History.init(eclipseScript)
 	History.setActiveCheck(function()
 		return UI.isAnimatorActive()
@@ -375,7 +366,9 @@ local function start(plugin: any, eclipseScript: Instance)
 
 		State.Timeline:UpdatePlayhead()
 	end)
+end
 
+function layoutWindows(plugin)
 	UI.PrimaryFrame.Visible = true
 	UI.AnimatorFrame.Visible = false
 
@@ -528,9 +521,21 @@ local function start(plugin: any, eclipseScript: Instance)
 		updateAnimatorLeftDivWidth(UI.AnimatorFrame.Size.X.Offset)
 	end)
 	AnimatorDock.attach(UI, plugin)
-	Project.updateUI()
+	guard("Window recovery", AnimatorLayout.keepVisible, UI)
+end
 
-	MainMenu.bindPreferencesTip(UI)
+function finishStartup(eclipseScript)
+	guard("Rig selection", Project.updateUI)
+	guard("Welcome tip", MainMenu.bindPreferencesTip, UI)
+	guard("Update notice", function()
+		require("UpdateNotice").start(UI.EclipseGUI, eclipseScript)
+	end)
+	if #StartupGuard.failures() > 0 then
+		UI.EclipseGUI:GetPropertyChangedSignal("Enabled"):Once(function()
+			pcall(StartupGuard.report, Notification.show)
+		end)
+	end
+
 	if Preferences.get("OpenAutomatically") then
 		UI.EclipseGUI.Enabled = true
 	end
@@ -540,6 +545,19 @@ local function start(plugin: any, eclipseScript: Instance)
 	end
 end
 
-Boot.start = start
+function Boot.start(plugin, eclipseScript)
+	if game:GetService("RunService"):IsRunning() then
+		return
+	end
+
+	local ok, issue = xpcall(start, debug.traceback, plugin, eclipseScript)
+	if not ok then
+		if not Boot.shutdown then
+			pcall(PluginShell.destroy)
+		end
+
+		error(issue, 0)
+	end
+end
 
 return Boot

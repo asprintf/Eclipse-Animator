@@ -134,7 +134,7 @@ function Saved.set(field, value)
 	end
 
 	local candidate = Saved.get()
-	candidate[field] = normalized
+	require("ChannelEasing").setOption(candidate, field, normalized)
 	candidate.HandleDefaultsVersion = 2
 	if writer then
 		local ok = pcall(writer, setting, Http:JSONEncode(candidate))

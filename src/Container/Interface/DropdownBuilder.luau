@@ -149,7 +149,13 @@ local function applyRowLayout(button, def)
 				p.Parent = drawing
 			end
 
-			if kind == "AutoIK" then
+			if kind == "PoseSliders" then
+				for i, x in { 0.3, 0.7, 0.45 } do
+					local y = 0.2 + (i - 1) * 0.3
+					line(0.12, y, 0.88, y)
+					line(x, y - 0.09, x, y + 0.09)
+				end
+			elseif kind == "AutoIK" then
 				line(0.15, 0.83, 0.46, 0.52)
 				line(0.46, 0.52, 0.72, 0.18)
 				for _, point in { { 0.15, 0.83 }, { 0.46, 0.52 }, { 0.72, 0.18 } } do

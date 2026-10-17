@@ -5,7 +5,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Tree = {}
 
-function Tree.descendants(root)
+function Tree.descendants(root, budget)
 	local result, stack = {}, {}
 	if root then
 		table.insert(stack, root)
@@ -13,7 +13,13 @@ function Tree.descendants(root)
 
 	while #stack > 0 do
 		local parent = table.remove(stack)
-		for _, child in parent:GetChildren() do
+		if budget then
+			budget()
+		end
+		for index, child in parent:GetChildren() do
+			if budget and index % 64 == 0 then
+				budget()
+			end
 			if
 				child.Name == "AnimSaves"
 				or child:IsA("KeyframeSequence")
@@ -122,7 +128,7 @@ function Tree.poseKey(pose)
 	return pathKey(names)
 end
 
-function Tree.passiveMotors(rig, objects)
+local function passiveMotors(rig, objects)
 	objects = objects or Tree.rigDescendants(rig)
 	local outgoing, incoming, named = {}, {}, {}
 	for _, motor in objects do
@@ -221,6 +227,39 @@ function Tree.passiveMotors(rig, objects)
 	end
 
 	return passive
+end
+
+local passiveCache = setmetatable({}, { __mode = "k" })
+
+function Tree.passiveMotors(rig, objects)
+	if objects or not rig then return passiveMotors(rig, objects) end
+	local cached = passiveCache[rig]
+	if cached and not cached.dirty then return cached.value end
+	if cached then
+		for _, connection in cached.connections do connection:Disconnect() end
+	end
+	local descendants = Tree.rigDescendants(rig)
+	cached = { value = passiveMotors(rig, descendants), connections = {} }
+	local function dirty() cached.dirty = true end
+	local function watch(object, property)
+		table.insert(cached.connections, object:GetPropertyChangedSignal(property):Connect(dirty))
+	end
+	for _, object in descendants do
+		watch(object, "Name")
+		if object:IsA("Motor6D") then
+			watch(object, "Part0")
+			watch(object, "Part1")
+		end
+	end
+	if rig:IsA("Model") then watch(rig, "PrimaryPart") end
+	table.insert(cached.connections, rig.DescendantAdded:Connect(dirty))
+	table.insert(cached.connections, rig.DescendantRemoving:Connect(dirty))
+	table.insert(cached.connections, rig.Destroying:Connect(function()
+		for _, connection in cached.connections do connection:Disconnect() end
+		passiveCache[rig] = nil
+	end))
+	passiveCache[rig] = cached
+	return cached.value
 end
 
 function Tree.jointMap(rig, requested)
