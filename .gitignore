@@ -1,0 +1,10 @@
+# Rojo syncback source export (duplicate of ServerStorage.Eclipse Animator)
+/Eclipse Animator.rbxm
+/Eclipse Animator.rbxl*
+
+# Plugin build outputs
+/Eclipse.rbxmx
+/Eclipse.rbxm
+
+# Rojo live-sync sourcemap
+sourcemap.json

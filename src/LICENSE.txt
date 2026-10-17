@@ -1,0 +1,8 @@
+ECLIPSE ANIMATOR LICENSE
+Copyright (c) 2026 riftkuro. All rights reserved.
+
+Eclipse Animator is licensed for use by authorized users. It is not sold as source code.
+Do not crack the plugin, bypass activation or license checks, or distribute unauthorized, modified, or reconstructed copies of the plugin or its protected components.
+Do not remove or alter this license notice or the plugin's ownership notices.
+This license does not claim ownership of animations or other original work you create with Eclipse Animator. You may use and distribute your exported work.
+Any rights that cannot lawfully be restricted remain unaffected.

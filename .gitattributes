@@ -1,0 +1,7 @@
+# Normalize all text to LF in the repo and on checkout, on every OS.
+# Overrides core.autocrlf=true from the Windows Git installer.
+* text=auto eol=lf
+
+# Binary model files must never be line-ending converted.
+*.rbxm binary
+*.rbxmx binary
