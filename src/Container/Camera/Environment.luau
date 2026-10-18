@@ -9,8 +9,8 @@ local Scene = {}
 
 local CELL, RANGE, CONTACT, ENV_LIMIT, SUBJECT_LIMIT = 64, 256, 24, 2048, 1024
 local SLICE, BUILD_LIMIT = 0.001, 24
-local SKY_EXTENT = 8
-local SKY_FACES = table.freeze({
+const SKY_EXTENT = 8
+const SKY_FACES = table.freeze({
 	{ "SkyboxFt", Vector3.new(0, 0, -1), Vector3.yAxis },
 	{ "SkyboxBk", Vector3.new(0, 0, 1), Vector3.yAxis },
 	{ "SkyboxLf", Vector3.new(-1, 0, 0), Vector3.yAxis },
@@ -18,13 +18,13 @@ local SKY_FACES = table.freeze({
 	{ "SkyboxUp", Vector3.yAxis, Vector3.zAxis },
 	{ "SkyboxDn", -Vector3.yAxis, -Vector3.zAxis },
 })
-local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
-local HORIZON = Color3.fromRGB(255, 176, 120)
-local MOONLIGHT = Color3.fromRGB(70, 82, 110)
+const WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+const HORIZON = Color3.fromRGB(255, 176, 120)
+const MOONLIGHT = Color3.fromRGB(70, 82, 110)
 local defaultSky
 
 local function skySource()
-	local sky = Lighting:FindFirstChildOfClass("Sky")
+	const sky = Lighting:FindFirstChildOfClass("Sky")
 	if sky then
 		return sky
 	end
@@ -37,12 +37,12 @@ local function skySource()
 end
 
 local function sunLight()
-	local sun = Lighting:GetSunDirection()
-	local day = math.clamp(sun.Y * 6 + 0.4, 0, 1)
-	local strength = math.clamp(Lighting.Brightness / 2, 0, 1) * day
-	local tint = HORIZON:Lerp(WHITE, math.clamp(sun.Y * 3, 0, 1))
-	local shift = Lighting.ColorShift_Top
-	local night = 1 - day
+	const sun = Lighting:GetSunDirection()
+	const day = math.clamp(sun.Y * 6 + 0.4, 0, 1)
+	const strength = math.clamp(Lighting.Brightness / 2, 0, 1) * day
+	const tint = HORIZON:Lerp(WHITE, math.clamp(sun.Y * 3, 0, 1))
+	const shift = Lighting.ColorShift_Top
+	const night = 1 - day
 	return Color3.new(
 		math.clamp(tint.R * strength + MOONLIGHT.R * night + shift.R, 0, 1),
 		math.clamp(tint.G * strength + MOONLIGHT.G * night + shift.G, 0, 1),
@@ -51,7 +51,7 @@ local function sunLight()
 end
 
 local function createSky(viewport)
-	local view = Instance.new("ViewportFrame")
+	const view = Instance.new("ViewportFrame")
 	view.Name = "EclipseSky"
 	view.BackgroundTransparency = 1
 	view.BorderSizePixel = 0
@@ -59,14 +59,14 @@ local function createSky(viewport)
 	view.Interactable = false
 	view.Ambient = WHITE
 	view.LightColor = BLACK
-	local camera = Instance.new("Camera")
+	const camera = Instance.new("Camera")
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
 	camera.Parent = view
 	view.CurrentCamera = camera
-	local decals = {}
+	const decals = {}
 	for index, face in SKY_FACES do
-		local panel = Instance.new("Part")
+		const panel = Instance.new("Part")
 		panel.Name = face[1]
 		panel.Anchored = true
 		panel.CanCollide = false
@@ -76,7 +76,7 @@ local function createSky(viewport)
 		panel.Transparency = 1
 		panel.Size = Vector3.new(SKY_EXTENT * 2 + 0.05, SKY_EXTENT * 2 + 0.05, 0.05)
 		panel.CFrame = CFrame.lookAt(face[2] * SKY_EXTENT, Vector3.zero, face[3])
-		local decal = Instance.new("Decal")
+		const decal = Instance.new("Decal")
 		decal.Face = Enum.NormalId.Front
 		decal.Parent = panel
 		panel.Parent = view
@@ -107,7 +107,8 @@ end
 
 local function allowed(o)
 	if
-		o.Name == "AnimSaves"
+		o:GetAttribute("EclipseTransient") == true
+		or o.Name == "AnimSaves"
 		or o.Name == "_EclipseAnimator_DragGuides"
 		or o:GetAttribute("EclipseAnimator_BonesFolder")
 		or o:GetAttribute("EclipseSave")
@@ -231,7 +232,7 @@ function Scene.attach(viewport, sourceRoot, options)
 	local copies, original, watchers, written = {}, {}, {}, {}
 	local dirty, partCopies, boneCopies, subjectCopies = {}, {}, {}, {}
 	local discovery, queued = {}, {}
-	local boneHolders = setmetatable({}, { __mode = "k" })
+	const boneHolders = setmetatable({}, { __mode = "k" })
 	local discoveryJob
 	local movingCursor, movingList = 1, {}
 	local spatialRoot = sourceRoot:IsA("WorldRoot") and sourceRoot
@@ -574,10 +575,10 @@ function Scene.attach(viewport, sourceRoot, options)
 	end
 
 	local function addBoneHolders(wanted, scanned)
-		local models = {}
+		const models = {}
 		for part in wanted do
 			if part:IsA("MeshPart") and part.HasSkinnedMesh then
-				local model = part:FindFirstAncestorWhichIsA("Model")
+				const model = part:FindFirstAncestorWhichIsA("Model")
 				if model and not scanned[model] and model:IsDescendantOf(sourceRoot) then
 					scanned[model] = true
 					table.insert(models, model)
@@ -619,7 +620,7 @@ function Scene.attach(viewport, sourceRoot, options)
 
 		local cf, fov = viewCF, viewFov
 		local wanted, focus, seen = {}, {}, {}
-		local scanned = {}
+		const scanned = {}
 		local subjectCount = 0
 
 		for _, root in subjects do
@@ -937,7 +938,7 @@ function Scene.attach(viewport, sourceRoot, options)
 		lightingDirty = true
 	end)
 	viewport.LightColor = Color3.new(1, 1, 1)
-	local sky = not subjectsOnly and createSky(viewport) or nil
+	const sky = not subjectsOnly and createSky(viewport) or nil
 	local skyDirty, skyWatched, skyChanged, skyTurn, skyView, reflection = sky ~= nil, nil, nil, CFrame.identity, nil, nil
 
 	local function markSky(child)
@@ -946,8 +947,8 @@ function Scene.attach(viewport, sourceRoot, options)
 		end
 	end
 
-	local skyAdded = sky and Lighting.ChildAdded:Connect(markSky)
-	local skyRemoved = sky and Lighting.ChildRemoved:Connect(markSky)
+	const skyAdded = sky and Lighting.ChildAdded:Connect(markSky)
+	const skyRemoved = sky and Lighting.ChildRemoved:Connect(markSky)
 
 	local function write(o, p, v)
 		local cache = written[o]
@@ -968,8 +969,8 @@ function Scene.attach(viewport, sourceRoot, options)
 
 	local function syncSky()
 		skyDirty = false
-		local source = skySource()
-		local watched = source.Parent and source or nil
+		const source = skySource()
+		const watched = source.Parent and source or nil
 		if watched ~= skyWatched then
 			if skyChanged then
 				skyChanged:Disconnect()
@@ -986,7 +987,7 @@ function Scene.attach(viewport, sourceRoot, options)
 				skyChanged = watched.Changed:Connect(function()
 					skyDirty = true
 				end)
-				local ok, copy = pcall(Instance.fromExisting, watched)
+				const ok, copy = pcall(Instance.fromExisting, watched)
 				if ok and copy then
 					reflection = copy
 					copy.Parent = viewport
@@ -995,14 +996,14 @@ function Scene.attach(viewport, sourceRoot, options)
 		end
 
 		for index, face in SKY_FACES do
-			local texture = source[face[1]]
+			const texture = source[face[1]]
 			write(sky.decals[index], "Texture", texture)
 			if reflection then
 				write(reflection, face[1], texture)
 			end
 		end
 
-		local turn = source.SkyboxOrientation
+		const turn = source.SkyboxOrientation
 		skyTurn = CFrame.fromEulerAngles(
 			math.rad(turn.X),
 			math.rad(turn.Y),
@@ -1090,7 +1091,7 @@ function Scene.attach(viewport, sourceRoot, options)
 		write(camera, "FieldOfView", viewFov)
 		if lightingDirty then
 			lightingDirty = false
-			local color, direction = sunLight()
+			const color, direction = sunLight()
 			write(viewport, "Ambient", Lighting.Ambient:Lerp(Lighting.OutdoorAmbient, 0.5))
 			write(viewport, "LightColor", color)
 			write(viewport, "LightDirection", direction)
@@ -1101,7 +1102,7 @@ function Scene.attach(viewport, sourceRoot, options)
 				syncSky()
 			end
 
-			local view = sky.view
+			const view = sky.view
 			write(view, "AnchorPoint", viewport.AnchorPoint)
 			write(view, "Position", viewport.Position)
 			write(view, "Size", viewport.Size)

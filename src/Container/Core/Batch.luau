@@ -13,9 +13,11 @@ function Batch.run(rigs, exportRig)
 
 		seen[rig] = true
 		local result = { rig = rig, rigName = rig.Name }
-		local ok, sequence = pcall(exportRig, rig)
+		local ok, sequence, editable = pcall(exportRig, rig)
 		if ok and sequence then
 			result.sequence = sequence
+			result.editableSequence = editable
+			result.notice = (editable or sequence):GetAttribute("EclipseExportNotice")
 			result.animationName = sequence.Name
 		else
 			result.error = ok and "No animation could be built for this rig." or tostring(sequence)
@@ -27,8 +29,10 @@ function Batch.run(rigs, exportRig)
 	return results
 end
 
-function Batch.commit(previous, candidate, parent)
-	candidate:SetAttribute("EclipseAnimationModified", DateTime.now().UnixTimestampMillis)
+function Batch.commit(previous, candidate, parent, nativeOnly)
+	if not nativeOnly then
+		candidate:SetAttribute("EclipseAnimationModified", DateTime.now().UnixTimestampMillis)
+	end
 	if not previous or previous.Parent ~= parent then
 		candidate.Parent = parent
 		require("History").protectSavedAnimations()
@@ -51,7 +55,7 @@ function Batch.commit(previous, candidate, parent)
 		previous.Loop = candidate.Loop
 		previous.Priority = candidate.Priority
 		for key in attributes do
-			if key:sub(1, 7) == "Eclipse" and key ~= "EclipseProjectId" then
+			if nativeOnly or key:sub(1, 7) == "Eclipse" and key ~= "EclipseProjectId" then
 				previous:SetAttribute(key, nil)
 			end
 		end
@@ -92,6 +96,16 @@ function Batch.commit(previous, candidate, parent)
 	return previous
 end
 
+function Batch.uploadCopy(source, parent)
+	const copy = require("Animation").publishCopy(source)
+	const previous = parent:FindFirstChild(source.Name)
+	if previous and not previous:IsA("KeyframeSequence") then
+		copy:Destroy()
+		error("An object with the export name already exists in AnimExports.", 0)
+	end
+	return Batch.commit(previous, copy, parent, true)
+end
+
 function Batch.rename(result, value)
 	local sequence = result.sequence
 	if not sequence or not sequence.Parent then
@@ -105,7 +119,9 @@ function Batch.rename(result, value)
 
 	local ok, err = pcall(function()
 		sequence.Name = name
-		sequence:SetAttribute("EclipseAnimationModified", DateTime.now().UnixTimestampMillis)
+		const editable = result.editableSequence or sequence
+		editable.Name = name
+		editable:SetAttribute("EclipseAnimationModified", DateTime.now().UnixTimestampMillis)
 	end)
 	if not ok then
 		return false, "Could not rename this animation. " .. tostring(err)

@@ -10,7 +10,7 @@ local Selection = game:GetService("Selection")
 local State = require("State")
 local UI = require("UI")
 local EditActions = require("EditActions")
-local RawState = require("RawState")
+const RawState = require("RawState")
 
 local EditShortcuts = {}
 local connections = {}
@@ -21,8 +21,8 @@ local handled = false
 local guardUntil = 0
 local chordWasDown = false
 local owned = false
-local DELETE_WINDOW = 0.5
-local selectionParents = setmetatable({}, { __mode = "k" })
+const DELETE_WINDOW = 0.5
+const selectionParents = setmetatable({}, { __mode = "k" })
 local keysSelected = false
 
 local function ownsSelection()
@@ -80,7 +80,7 @@ local function selectAll()
 end
 
 local function timelineKeysSelected()
-	local raw = RawState.Timeline
+	const raw = RawState.Timeline
 	return raw ~= nil
 		and (
 			raw.SelectedKeyframe ~= nil
@@ -90,10 +90,10 @@ local function timelineKeysSelected()
 end
 
 local function trackSelectionParents()
-	local now = os.clock()
-	local current = {}
+	const now = os.clock()
+	const current = {}
 	for _, instance in Selection:Get() do
-		local parent = instance.Parent
+		const parent = instance.Parent
 		if parent then
 			current[instance] = true
 			selectionParents[instance] = { parent = parent, left = nil }
@@ -123,7 +123,7 @@ local function guardStudioDelete(input)
 		return
 	end
 
-	local now = os.clock()
+	const now = os.clock()
 	for instance, row in selectionParents do
 		if
 			instance.Parent == nil
@@ -138,7 +138,7 @@ local function guardStudioDelete(input)
 
 	table.clear(selectionParents)
 	if #Selection:Get() > 0 then
-		local previousIgnore = State.ignoreSelectionChanged
+		const previousIgnore = State.ignoreSelectionChanged
 		State.ignoreSelectionChanged = true
 		pcall(function()
 			Selection:Set({})

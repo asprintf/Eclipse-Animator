@@ -61,7 +61,7 @@ local ModuleInit = {}
 local Shortcuts = require("Shortcuts")
 local SavedDefaults = require("SavedDefaults")
 local KeybindsEditor = require("KeybindsEditor")
-local guard = require("StartupGuard").run
+const guard = require("StartupGuard").run
 local booted = false
 
 local function initModule(name, refs)
@@ -84,18 +84,19 @@ local function refreshIKPreferences(key)
 	end
 
 	if
-		(key ~= "SoftIKPercent" and key ~= "R6BendPercent" and key ~= "IKFeetPlanted")
+		(key ~= "SoftIKPercent" and key ~= "R6BendPercent" and key ~= "IKFeetPlanted" and key ~= "IKLegsFollowTorso")
 		or not State.Timeline
 	then
 		return
 	end
 
-	if key == "IKFeetPlanted" then
+	if key == "IKFeetPlanted" or key == "IKLegsFollowTorso" then
+		const attribute = "Eclipse" .. key
 		local before = {}
 		local value = Preferences.get(key)
 		for _, rig in State.getAllRigs() do
-			before[rig] = { rig:GetAttribute("EclipseIKFeetPlanted") }
-			rig:SetAttribute("EclipseIKFeetPlanted", value)
+			before[rig] = { rig:GetAttribute(attribute) }
+			rig:SetAttribute(attribute, value)
 			LimbIK.invalidate(rig)
 		end
 
@@ -109,7 +110,7 @@ local function refreshIKPreferences(key)
 						setting = value
 					end
 
-					rig:SetAttribute("EclipseIKFeetPlanted", setting)
+					rig:SetAttribute(attribute, setting)
 					LimbIK.invalidate(rig)
 				end
 			end
@@ -126,7 +127,7 @@ local function refreshIKPreferences(key)
 			apply(false)
 		end, function()
 			apply(true)
-		end, "Planted feet")
+		end, key == "IKFeetPlanted" and "Planted feet" or "Legs follow torso")
 	end
 
 	if key == "R6BendPercent" then
@@ -529,6 +530,7 @@ local function boot(plugin)
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
+	initModule("LimbPointSetup", { Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive })
 	initModule("AnimationCleanup", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
@@ -562,6 +564,7 @@ local function boot(plugin)
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
+	initModule("MovementGrid", {Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive})
 	initModule("GreenScreen", {Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive})
 	initModule("CameraControls", {
 		ScreenGui = UI.EclipseGUI,
@@ -786,6 +789,7 @@ local function boot(plugin)
 				return MasterControl.enabled(masterTarget())
 			end,
 			Grid = CameraPreview.mainGridEnabled,
+			MovementGrid = require("MovementGrid").isEnabled,
 			FullCamera = CameraPreview.isFull,
 			GreenScreen = require("GreenScreen").isEnabled,
 		},
@@ -884,6 +888,8 @@ local function boot(plugin)
 			end,
 			Grid = CameraPreview.toggleMainGrid,
 			GridSettings = CameraPreview.toggleGridSettings,
+			MovementGrid = require("MovementGrid").toggle,
+			MovementGridSettings = require("MovementGrid").toggleSettings,
 			FullCamera = CameraPreview.toggleFull,
 			GreenScreen = require("GreenScreen").toggle,
 			EclipseVideo = VideoWindow.toggle,
@@ -908,6 +914,7 @@ local function boot(plugin)
 			Physics = PhysicsWindow.toggle,
 			SmartBone = require("SmartBone").toggle,
 			AutoIK = require("customRest").toggle,
+			LimbIKSetup = require("LimbPointSetup").open,
 			SaveProject = Export.saveProject,
 			SaveProjectAs = FileTools.openSaveAs,
 			Recovery = require("Recovery").openAutosaves,

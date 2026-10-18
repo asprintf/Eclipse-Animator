@@ -21,8 +21,8 @@ local publishing = false
 local rowViews = {}
 local Z = 230
 local HALFTONE = "rbxassetid://71635441690027"
-local PUBLISH_FOLDER = "EclipsePublish"
-local publishCopies = setmetatable({}, { __mode = "k" })
+const PUBLISH_FOLDER = "EclipsePublish"
+const publishCopies = setmetatable({}, { __mode = "k" })
 
 local function make(class, parent, name, properties)
 	local object = Instance.new(class)
@@ -127,28 +127,27 @@ local function clearPublishCopies()
 		publishCopies[source] = nil
 	end
 
-	local folder = require("root").get(PUBLISH_FOLDER)
+	const folder = require("root").get(PUBLISH_FOLDER)
 	if folder then
 		folder:Destroy()
 	end
 end
 
 local function publishable(result)
-	local source = result.sequence
+	const source = result.sequence
 	if not source or not source.Parent then
 		return result
 	end
 
-	local previous = publishCopies[source]
+	const previous = publishCopies[source]
 	if previous then
 		previous:Destroy()
 		publishCopies[source] = nil
 	end
 
-	local ok, copy = pcall(require("Animation").publishCopy, source)
+	const ok, copy = pcall(require("Animation").publishCopy, source)
 	if not ok then
-		warn("[Eclipse export] Publishing the full export because a clean copy failed: " .. tostring(copy))
-		return result
+		return nil, "Could not prepare the upload: " .. tostring(copy)
 	end
 
 	copy.Name = source.Name
@@ -183,7 +182,11 @@ function Results.publish(index)
 		state.ignoreSelectionChanged = true
 	end
 
-	local ok, err = Batch.publish(publishable(result), refs.Plugin, refs.Selection or Selection)
+	local prepared, preparationError = publishable(result)
+	local ok, err = false, preparationError
+	if prepared then
+		ok, err = Batch.publish(prepared, refs.Plugin, refs.Selection or Selection)
+	end
 	if state then
 		state.ignoreSelectionChanged = ignoring
 	end
@@ -341,10 +344,10 @@ function Results.open()
 				Results.publish(index)
 			end)
 
-			local notice = result.sequence:GetAttribute("EclipseExportNotice")
+			const notice = result.notice or result.sequence:GetAttribute("EclipseExportNotice")
 			if typeof(notice) == "string" and notice ~= "" then
 				row.Size = UDim2.new(1, -8, 0, 100)
-				local line = text(
+				const line = text(
 					row,
 					"Notice",
 					notice,
@@ -373,15 +376,15 @@ function Results.open()
 	local footer = text(
 		body,
 		"Footer",
-		"File > Export Results to see these animation results without re-exporting",
+		"Clean upload sequences are in each rig’s AnimExports folder. Editable saves stay in AnimSaves.",
 		UDim2.new(0, 12, 1, -51),
 		UDim2.new(1, -24, 0, 44),
 		14
 	)
 	footer.TextWrapped = true
 	footer.TextTruncate = Enum.TextTruncate.None
-	local groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
-	local ownership = text(
+	const groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
+	const ownership = text(
 		body,
 		"Ownership",
 		if groupOwned

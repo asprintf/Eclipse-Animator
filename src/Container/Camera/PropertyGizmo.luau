@@ -81,6 +81,7 @@ local function setHover(handle, camera, center)
 end
 
 local function hit(camera, mouse)
+	if Preferences.get("ShowGizmos") == false then return nil end
 	local nearest, distance = nil, math.huge
 	for _, handle in handles do
 		local point, onScreen = camera:WorldToViewportPoint(handle.part.Position)
@@ -664,6 +665,12 @@ local function step()
 
 	local camera = workspace.CurrentCamera
 	if not camera then
+		return
+	end
+
+	if Preferences.get("ShowGizmos") == false then
+		if drag then Gizmo.change(Input:GetMouseLocation()) end
+		destroyVisual()
 		return
 	end
 

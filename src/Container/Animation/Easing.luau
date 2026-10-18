@@ -535,7 +535,7 @@ function Easing.apply(alpha, keyData, unreversed)
 		return 0
 	end
 
-	local value = evaluate(alpha, keyData, unreversed)
+	const value = evaluate(alpha, keyData, unreversed)
 	if type(value) ~= "number" or value ~= value or math.abs(value) > 1e4 then
 		return math.clamp(alpha, 0, 1)
 	end

@@ -168,6 +168,11 @@ local OPTIONS = {
 		label = "Origin always showing",
 	},
 	{
+		key = "IKLegsFollowTorso",
+		label = "IK Legs Follow Torso",
+		tip = "Keep the legs attached to the torso while aiming toward stationary foot targets.",
+	},
+	{
 		key = "IKFeetPlanted",
 		label = "IK Feet Planted",
 		tip = "keeps the feet at their IK target while the body moves. move the foot target to take a step.",
@@ -349,6 +354,7 @@ local OPTIONS = {
 		tip = "Next / previous keyframe jumps only stop on keys of the selected rig: the rig of the selected track, bone, row or keyframe. With nothing selected, every key in the project is used. Pinned bones and Only Show Selected still take priority. Off by default.",
 	},
 	{ key = "DefaultTrackLength", label = "Default Track Length", numeric = true },
+	{ key = "ShowGizmos", label = "Show Transform Gizmos", tip = "Show move, rotate, scale and property handles. Keyboard transforms remain available." },
 	{ key = "GizmoSize", label = "Gizmo Size", numeric = true },
 	{
 		key = "MoveSnapIncrement",
@@ -559,6 +565,7 @@ local GROUPS = {
 	{
 		name = "Rig & IK",
 		keys = {
+			"IKLegsFollowTorso",
 			"IKFeetPlanted",
 			"R6IKLegPole",
 			"R15PoleFollowsIK",
@@ -590,6 +597,7 @@ local GROUPS = {
 	{
 		name = "Gizmos",
 		keys = {
+			"ShowGizmos",
 			"HideAnimatorDuringTransform",
 			"HideAnimatorForKeyboard",
 			"HideAnimatorForGizmos",
@@ -1114,21 +1122,9 @@ function Editor.open()
 		Active = true,
 		ZIndex = 104,
 	})
-	local close = tag(
-		make("TextButton", header, "Close", {
-			Text = "×",
-			Position = UDim2.new(1, -31, 0, 4),
-			Size = UDim2.fromOffset(26, 26),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			FontFace = fontFace,
-			TextSize = 19,
-			TextColor3 = Color3.fromRGB(230, 223, 238),
-			ZIndex = 105,
-		}),
-		"ThemeTxt",
-		"TopT"
-	)
+	local close = require("Chrome").close(header, nil, 105)
+	close.AnchorPoint = Vector2.new(0, 0.5)
+	close.Position = UDim2.new(1, -30, 0.5, 0)
 	local body = tag(
 		make("Frame", window, "Body", {
 			Position = UDim2.fromOffset(148, 80),
@@ -1514,11 +1510,11 @@ function Editor.open()
 				local pos = (button.AbsolutePosition - window.AbsolutePosition) / scaleOf(session)
 				local popup = tag(
 					make("Frame", window, "RotationModes", {
-						Position = UDim2.fromOffset(pos.X, math.min(pos.Y + 28, HEIGHT - 202)),
+						Position = UDim2.fromOffset(pos.X, math.max(0, math.min(pos.Y + 28, window.AbsoluteSize.Y / scaleOf(session) - 202))),
 						Size = UDim2.fromOffset(112, 196),
 						BackgroundColor3 = body.BackgroundColor3,
 						BorderSizePixel = 0,
-						ZIndex = 120,
+						ZIndex = window.ZIndex + 20,
 					}),
 					"ThemeBg",
 					"Bg"
@@ -1536,7 +1532,7 @@ function Editor.open()
 							FontFace = fontFace,
 							TextSize = 12,
 							TextColor3 = Theme.get("Txt", Color3.new(1, 1, 1)),
-							ZIndex = 121,
+							ZIndex = popup.ZIndex + 1,
 						}),
 						"ThemeTxt",
 						"Txt"

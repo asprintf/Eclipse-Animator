@@ -191,16 +191,16 @@ end
 local Paths = require("Paths")
 local Curves = require("GraphCurves")
 local PoseSpace = require("PoseSpace")
-local MasterControl = require("MasterControl")
+const MasterControl = require("MasterControl")
 
 local function homePivot(rig)
-	local pivot = rig:GetPivot()
-	local master = MasterControl.get(rig)
+	const pivot = rig:GetPivot()
+	const master = MasterControl.get(rig)
 	if not master then
 		return pivot
 	end
 
-	local base = master.Part0.CFrame
+	const base = master.Part0.CFrame
 	return base * master.C1 * master.C0:Inverse() * base:Inverse() * pivot
 end
 
@@ -301,7 +301,7 @@ end
 
 local function movedEntry(entry, motor, target, raw)
 	local from, to = entry.transfer, describe(motor, target, raw)
-	local control = from.kind == "control"
+	const control = from.kind == "control"
 	if not control and not closeRotation(from.rest, to.rest) then
 		return nil
 	end
@@ -452,7 +452,7 @@ function Modes.forPaste(clip, selectedTarget)
 		target = nil
 	end
 
-	local CameraRig = require("CameraRig")
+	const CameraRig = require("CameraRig")
 	if target and source and CameraRig.isRig(target) ~= CameraRig.isRig(source) then
 		target = nil
 	end
@@ -466,7 +466,7 @@ function Modes.forPaste(clip, selectedTarget)
 			end
 		end
 
-		local dropped = #clip - #result
+		const dropped = #clip - #result
 		return result,
 			dropped > 0
 					and (#result > 0 and tostring(dropped) .. " copied keys belong to rigs or parts that are no longer in this project. Pasting the rest." or "The copied keys belong to a rig that is no longer in this project, so nothing was pasted.")

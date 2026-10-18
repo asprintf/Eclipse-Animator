@@ -254,9 +254,14 @@ end
 
 function Import.isR15(rig)
     if not rig or not rig:IsA("Model") then return false end
-    local human = rig:FindFirstChildOfClass("Humanoid")
-    return rig:FindFirstChild("UpperTorso") ~= nil and rig:FindFirstChild("LowerTorso") ~= nil
-        and (not human or human.RigType == Enum.HumanoidRigType.R15)
+    local lower, upper = false, false
+    for _, object in require("RigTraversal").rigDescendants(rig) do
+        if object:IsA("BasePart") or object:IsA("Bone") then
+            lower = lower or object.Name == "LowerTorso"
+            upper = upper or object.Name == "UpperTorso"
+        end
+    end
+    return lower and upper
 end
 
 function Import.r15Rigs(state)
@@ -294,38 +299,38 @@ end
 
 function Import.convertR15Sequence(sequence, sourceRig, targetRig, defaults, rootMotion)
     assert(Import.isR15(sourceRig), "Choose an R15 rig.")
-    local R15Retarget = require("R15Retarget")
-    local joints = R15Retarget.sourceJoints(require("Parenting").collectMotors(sourceRig), defaults)
+    const R15Retarget = require("R15Retarget")
+    const joints = R15Retarget.sourceJoints(require("Parenting").collectMotors(sourceRig), defaults)
     return R15Retarget.convert(sequence, joints, targetRig, {
-        rootPart = sourceRig:FindFirstChild("HumanoidRootPart"),
+        rootPart = sourceRig:FindFirstChild("HumanoidRootPart", true),
         rootMotion = rootMotion,
         sourceScale = require("PoseSpace").getRigScale(sourceRig),
     })
 end
 
 local function rigMotion(rig, timeline)
-    local Properties = require("Properties")
+    const Properties = require("Properties")
     if not rig:IsA("Model") or Properties.inheritedTransform(rig) then return nil end
-    local raw = timeline:GetState()
+    const raw = timeline:GetState()
     local track
     for _, motor in Properties.list(rig, false, true) do
         if motor.PropertyId == "CFrame" and not motor:GetAttribute("EclipseDisabled") and next(raw.Keyframes[motor] or {}) then track = motor end
     end
     if not track then return nil end
-    local Target = require("Target")
+    const Target = require("Target")
     local function pivotAt(time)
-        local bucket = raw.Keyframes[track]
-        local value = Target.hasChild(bucket) and Target.childWorld(time, bucket, function(key)
+        const bucket = raw.Keyframes[track]
+        const value = Target.hasChild(bucket) and Target.childWorld(time, bucket, function(key)
             return Properties.decode(track, key.C0, key.PropertyValue)
         end) or Properties.evaluate(track, bucket, time)
         return typeof(value) == "CFrame" and value or nil
     end
-    local root = rig:FindFirstChild("HumanoidRootPart")
-    local offset = root and rig:GetPivot():ToObjectSpace(root.CFrame) or CFrame.identity
-    local start = pivotAt(timeline:GetPoseTime(0))
+    const root = rig:FindFirstChild("HumanoidRootPart", true)
+    const offset = root and rig:GetPivot():ToObjectSpace(root.CFrame) or CFrame.identity
+    const start = pivotAt(timeline:GetPoseTime(0))
     if not start then return nil end
     return function(time)
-        local value = pivotAt(timeline:GetPoseTime(time))
+        const value = pivotAt(timeline:GetPoseTime(time))
         return value and offset:Inverse() * start:ToObjectSpace(value) * offset or CFrame.identity
     end, start * offset
 end
@@ -357,12 +362,12 @@ function Import.convertR15(rig)
             elseif object:IsA("BasePart") then object.Anchored = true end
         end
         baked = require("Export").bakeAnimation(rig, false)
-        local moved, motion, start = pcall(rigMotion, rig, timeline)
+        const moved, motion, start = pcall(rigMotion, rig, timeline)
         local placement
         converted, placement = Import.convertR15Sequence(baked, rig, copy, timeline:GetState().DefaultPose, moved and motion or nil)
-        local sourceRoot, targetRoot = rig:FindFirstChild("HumanoidRootPart"), copy:FindFirstChild("HumanoidRootPart")
+        const sourceRoot, targetRoot = rig:FindFirstChild("HumanoidRootPart", true), copy:FindFirstChild("HumanoidRootPart")
         if sourceRoot and targetRoot then
-            local base = (moved and start or sourceRoot.CFrame) * CFrame.new(5, placement.ground15 - placement.ground6, 0)
+            const base = (moved and start or sourceRoot.CFrame) * CFrame.new(5, placement.ground15 - placement.ground6, 0)
             copy:PivotTo(base * targetRoot.CFrame:ToObjectSpace(copy:GetPivot()))
         else
             copy:PivotTo(rig:GetPivot() * CFrame.new(5, 0, 0))
@@ -416,7 +421,7 @@ function Import.openR15Converter()
     local State = require("State")
     local rig = Import.selectedR15(State, Selection:Get(), true)
     if not rig then
-        Notification.show("SELECT AN R15 RIG", "Select one R15 rig in this file before choosing R15 to R6.")
+        Notification.show("SELECT AN R15 RIG", "Select an R15 rig in this file. Custom rigs need standard R15 part or bone names, including LowerTorso and UpperTorso.")
         return
     end
     busy = true

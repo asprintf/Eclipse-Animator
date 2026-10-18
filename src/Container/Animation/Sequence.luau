@@ -36,8 +36,8 @@ function Sequence.normalize(raw)
 			return nil, "Enter an image ID for Image " .. i .. "."
 		end
 
-		if not delay or delay ~= delay or delay < 1 or delay > 60000 then
-			return nil, "Image " .. i .. " needs a delay from 1 to 60000 ms."
+		if not delay or delay ~= delay or delay < 1 or delay > 655350 then
+			return nil, "Image " .. i .. " needs a delay from 1 to 655350 ms."
 		end
 
 		table.insert(frames, { image = image, delay = delay })
@@ -64,8 +64,8 @@ function Sequence.retime(frames, duration)
 	local output = {}
 	for _, frame in ipairs(frames) do
 		local delay = frame.delay * duration / total
-		if delay < 1 or delay > 60000 then
-			return nil, "That timing puts a frame outside the 1–60000 ms range."
+		if delay < 1 or delay > 655350 then
+			return nil, "That timing puts a frame outside the 1–655350 ms range."
 		end
 
 		table.insert(output, { image = frame.image, delay = delay })

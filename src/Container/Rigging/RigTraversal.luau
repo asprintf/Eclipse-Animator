@@ -6,7 +6,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 local Tree = {}
 
 function Tree.descendants(root, budget)
-	local result, stack = {}, {}
+	local result, stack, excluded = {}, {}, {}
 	if root then
 		table.insert(stack, root)
 	end
@@ -27,6 +27,7 @@ function Tree.descendants(root, budget)
 				or child:IsA("Pose")
 				or child:IsA("LuaSourceContainer")
 			then
+				table.insert(excluded, child)
 				continue
 			end
 
@@ -35,7 +36,7 @@ function Tree.descendants(root, budget)
 		end
 	end
 
-	return result
+	return result, excluded
 end
 
 function Tree.rigDescendants(root)
@@ -128,12 +129,30 @@ function Tree.poseKey(pose)
 	return pathKey(names)
 end
 
+local function outsideDriver(rig, motor)
+	local a, b = motor.Part0, motor.Part1
+	if not a or not b or not a:IsDescendantOf(rig) or b:IsDescendantOf(rig) then return false end
+	for _, other in b:GetJoints() do
+		if other ~= motor and other:IsA("Motor6D") and other.Part1 == b
+			and other.Part0 and not other.Part0:IsDescendantOf(rig) then
+			return true
+		end
+	end
+	return false
+end
+
+Tree.outsideDriver = outsideDriver
+
 local function passiveMotors(rig, objects)
 	objects = objects or Tree.rigDescendants(rig)
-	local outgoing, incoming, named = {}, {}, {}
+	local outgoing, incoming, named, external = {}, {}, {}, {}
 	for _, motor in objects do
 		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 then
 			local a, b = motor.Part0, motor.Part1
+			if outsideDriver(rig, motor) then
+				external[motor] = true
+				continue
+			end
 			outgoing[a] = outgoing[a] or {}
 			incoming[b] = incoming[b] or {}
 			table.insert(outgoing[a], motor)
@@ -178,7 +197,7 @@ local function passiveMotors(rig, objects)
 		for part in outgoing do
 			if not incoming[part] then
 				if root then
-					return {}
+					return external
 				end
 
 				root = part
@@ -187,7 +206,7 @@ local function passiveMotors(rig, objects)
 	end
 
 	if not root then
-		return {}
+		return external
 	end
 
 	local reached, queue = { [root] = true }, { root }
@@ -203,7 +222,7 @@ local function passiveMotors(rig, objects)
 		end
 	end
 
-	local passive = {}
+	local passive = external
 	index = 1
 	while index <= #queue do
 		local part = queue[index]
@@ -238,8 +257,8 @@ function Tree.passiveMotors(rig, objects)
 	if cached then
 		for _, connection in cached.connections do connection:Disconnect() end
 	end
-	local descendants = Tree.rigDescendants(rig)
-	cached = { value = passiveMotors(rig, descendants), connections = {} }
+	local descendants, excluded = Tree.rigDescendants(rig)
+	cached = { value = passiveMotors(rig, descendants), objects = descendants, external = {}, connections = {} }
 	local function dirty() cached.dirty = true end
 	local function watch(object, property)
 		table.insert(cached.connections, object:GetPropertyChangedSignal(property):Connect(dirty))
@@ -249,8 +268,24 @@ function Tree.passiveMotors(rig, objects)
 		if object:IsA("Motor6D") then
 			watch(object, "Part0")
 			watch(object, "Part1")
+			if object.Part0 and object.Part1 and (not object.Part0:IsDescendantOf(rig) or not object.Part1:IsDescendantOf(rig)) then
+				table.insert(cached.external, object)
+				for _, part in { object.Part0, object.Part1 } do
+					watch(part, "Parent")
+					if not part:IsDescendantOf(rig) then
+						for _, driver in part:GetJoints() do
+							if driver ~= object and driver:IsA("Motor6D") then
+								watch(driver, "Part0")
+								watch(driver, "Part1")
+								watch(driver, "Parent")
+							end
+						end
+					end
+				end
+			end
 		end
 	end
+	for _, object in excluded or {} do watch(object, "Name") end
 	if rig:IsA("Model") then watch(rig, "PrimaryPart") end
 	table.insert(cached.connections, rig.DescendantAdded:Connect(dirty))
 	table.insert(cached.connections, rig.DescendantRemoving:Connect(dirty))
@@ -260,6 +295,18 @@ function Tree.passiveMotors(rig, objects)
 	end))
 	passiveCache[rig] = cached
 	return cached.value
+end
+
+function Tree.externalMotors(rig)
+	Tree.passiveMotors(rig)
+	local cached = passiveCache[rig]
+	return cached and cached.external or {}
+end
+
+function Tree.activeObjects(rig)
+	Tree.passiveMotors(rig)
+	local cached = passiveCache[rig]
+	return cached and cached.objects or {}
 end
 
 function Tree.jointMap(rig, requested)

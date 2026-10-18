@@ -30,7 +30,7 @@ local function attach()
 
 	attached = true
 	local function hideWindow(frame)
-		local shrunk = pcall(WindowFX.shrink, frame, function()
+		const shrunk = pcall(WindowFX.shrink, frame, function()
 			UI.EclipseGUI.Enabled = false
 		end)
 		if not shrunk then
@@ -57,7 +57,7 @@ local function attach()
 	end
 
 	UI.ExitButton.MouseButton1Click:Connect(function()
-		local finalized, issue = pcall(function()
+		const finalized, issue = pcall(function()
 			if not State.LoadingProject and not State.Timeline:IsExportLocked() then
 				Project.finalizeCurrentManipulation()
 			end
@@ -308,7 +308,7 @@ local function attach()
 		end
 
 		if State.currentProjectSaved then
-			Project.clearCurrentRig()
+			Project.clearCurrentRig(true)
 		else
 			Alert.showReturnWarning()
 		end
@@ -320,7 +320,7 @@ local function attach()
 		end
 
 		Alert.hideReturnWarning(function()
-			Project.clearCurrentRig()
+			Project.clearCurrentRig(true)
 			State.currentProjectSaved = false
 			UI.PrimaryFrame.Visible = true
 			WindowFX.pop(UI.PrimaryFrame)

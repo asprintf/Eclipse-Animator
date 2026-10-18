@@ -44,7 +44,7 @@ function PartRig.enabled(model, raw)
 	return false
 end
 
-local layouts = setmetatable({}, { __mode = "k" })
+const layouts = setmetatable({}, { __mode = "k" })
 
 local function layout(model)
 	local entry = layouts[model]
@@ -82,7 +82,7 @@ local function layout(model)
 		table.insert(entry.connections, signal:Connect(callback))
 	end
 
-	local seen = {}
+	const seen = {}
 	watch(model.ChildAdded, rebuild)
 	watch(model.ChildRemoved, rebuild)
 	for _, root in model:GetChildren() do
@@ -105,8 +105,8 @@ local function layout(model)
 				continue
 			end
 
-			local part0 = joint.Part0
-			local part1 = joint.Part1
+			const part0 = joint.Part0
+			const part1 = joint.Part1
 			if not part0 or not part1 then
 				continue
 			end
@@ -140,38 +140,38 @@ function PartRig.flush(model, force)
 		layouts[model].valid = false
 	end
 
-	local cached = layout(model)
-	local joints = cached.joints
+	const cached = layout(model)
+	const joints = cached.joints
 	if #joints == 0 then
 		return
 	end
 
-	local frames = cached.frames
+	const frames = cached.frames
 	for _, part in cached.bases do
-		local frame = part.CFrame
+		const frame = part.CFrame
 		if frames[part] ~= frame then
 			frames[part] = frame
 			cached.posed = true
 		end
 	end
 
-	local transforms = cached.transforms
-	local c0s = cached.c0s
-	local c1s = cached.c1s
+	const transforms = cached.transforms
+	const c0s = cached.c0s
+	const c1s = cached.c1s
 	for _, joint in joints do
-		local transform = joint.Transform
+		const transform = joint.Transform
 		if transforms[joint] ~= transform then
 			transforms[joint] = transform
 			cached.posed = true
 		end
 
-		local c0 = joint.C0
+		const c0 = joint.C0
 		if c0s[joint] ~= c0 then
 			c0s[joint] = c0
 			cached.posed = true
 		end
 
-		local c1 = joint.C1
+		const c1 = joint.C1
 		if c1s[joint] ~= c1 then
 			c1s[joint] = c1
 			cached.posed = true
@@ -184,10 +184,10 @@ function PartRig.flush(model, force)
 
 	cached.posed = false
 	for _, joint in joints do
-		local part0 = joint.Part0
-		local part1 = joint.Part1
+		const part0 = joint.Part0
+		const part1 = joint.Part1
 		if joint.Parent and part0 and part1 and part1.Parent then
-			local world = part0.CFrame * c0s[joint] * transforms[joint] * c1s[joint]:Inverse()
+			const world = part0.CFrame * c0s[joint] * transforms[joint] * c1s[joint]:Inverse()
 			if part1.CFrame ~= world then
 				require("Recovery").captureJoint(joint)
 				part1.CFrame = world

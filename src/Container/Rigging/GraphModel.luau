@@ -806,9 +806,11 @@ function Model._adopt(self: any, track)
 				point.Interpolation = "Bezier"
 				local left, right = originalHandles[key][1], originalHandles[key][2]
 
-				point.HandleType = (point.HandleType == "Free" or point.HandleType == "Vector")
+				if not ChannelEasing.isAutomaticBezier(source) then
+					point.HandleType = (point.HandleType == "Free" or point.HandleType == "Vector")
 						and "Free"
 					or "Aligned"
+				end
 				point.In = { (left.frame - key.frame) / state.FPS, left.value - key.value }
 				point.Out = { (right.frame - key.frame) / state.FPS, right.value - key.value }
 			else
@@ -1855,7 +1857,8 @@ function Model.copy(self: any, items)
 			local style = styleName(data and source.EasingStyle or Defaults.EasingStyle)
 			point = {
 				Value = key.value,
-				HandleType = "Free",
+				HandleType = style == "Bezier" and ChannelEasing.isAutomaticBezier(source)
+					and (source.HandleType or Defaults.HandleType or "AutoClamped") or "Free",
 				ChannelEasing = Curves.clone(
 					data
 						and data.Channels

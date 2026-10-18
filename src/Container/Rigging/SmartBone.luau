@@ -153,7 +153,7 @@ function Window.open()
 
 	local selectionRoots = chosen and chosen.settings.selectionRoots or ""
 	if not chosen then
-		local ok, detected = pcall(dynamics.detect, rig)
+		const ok, detected = pcall(dynamics.detect, rig)
 		if ok and detected then
 			selectionRoots = detected
 		end
@@ -330,7 +330,7 @@ function Window.open()
 			return
 		end
 
-		local ok, detected = pcall(dynamics.detect, rig)
+		const ok, detected = pcall(dynamics.detect, rig)
 		if ok and detected and detected ~= selectionRoots then
 			selectionRoots = detected
 			showSelection()

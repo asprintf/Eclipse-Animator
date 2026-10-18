@@ -191,8 +191,8 @@ function Curves.invalidate(bucket)
 	end
 end
 
-local HANDLE_TIME_LIMIT = 1e5
-local HANDLE_VALUE_LIMIT = 1e7
+const HANDLE_TIME_LIMIT = 1e5
+const HANDLE_VALUE_LIMIT = 1e7
 
 local function finite(value, limit)
 	return type(value) == "number" and value == value and math.abs(value) <= (limit or 1e15)
@@ -211,7 +211,7 @@ local function sanitizePoint(point)
 		end
 	end
 
-	local imported = point.BlenderHandles
+	const imported = point.BlenderHandles
 	if imported ~= nil then
 		local valid = type(imported) == "table"
 		for _, side in { "incoming", "outgoing" } do
@@ -227,7 +227,7 @@ local function sanitizePoint(point)
 end
 
 local function negatedPoint(point)
-	local copy = table.clone(point)
+	const copy = table.clone(point)
 	copy.Value = -point.Value
 	for _, side in { "In", "Out" } do
 		if type(point[side]) == "table" then
@@ -238,7 +238,7 @@ local function negatedPoint(point)
 	if type(point.BlenderHandles) == "table" then
 		copy.BlenderHandles = table.clone(point.BlenderHandles)
 		for _, side in { "incoming", "outgoing" } do
-			local handle = point.BlenderHandles[side]
+			const handle = point.BlenderHandles[side]
 			if type(handle) == "table" then
 				copy.BlenderHandles[side] = { handle[1], -handle[2] }
 			end
@@ -249,8 +249,8 @@ local function negatedPoint(point)
 end
 
 local function alignedQuaternions(channels)
-	local rows = {}
-	local order = {}
+	const rows = {}
+	const order = {}
 	for axis, id in { w = "qrot_w", x = "qrot_x", y = "qrot_y", z = "qrot_z" } do
 		for index, row in ipairs(channels[id]) do
 			local item = rows[row.key]
@@ -290,10 +290,10 @@ local function alignedQuaternions(channels)
 		return nil
 	end
 
-	local view = {}
+	const view = {}
 	for id, indexes in flipped do
-		local source = channels[id]
-		local copy = { id = source.id, loopEntry = source.loopEntry }
+		const source = channels[id]
+		const copy = { id = source.id, loopEntry = source.loopEntry }
 		for index, row in source do
 			if type(index) == "number" then
 				copy[index] = indexes[index]
@@ -328,7 +328,7 @@ function Curves.compile(bucket)
 			end
 
 			hasOnly = hasOnly or key.GraphOnly == true
-			local curves = type(key.GraphCurves) == "table" and finite(key.Time) and key.GraphCurves
+			const curves = type(key.GraphCurves) == "table" and finite(key.Time) and key.GraphCurves
 			for id, point in curves or EMPTY.channels do
 				if type(point) == "table" and finite(point.Value) then
 					sanitizePoint(point)
@@ -373,7 +373,7 @@ function Curves.compile(bucket)
 		end
 	end
 
-	local channels = entry.channels
+	const channels = entry.channels
 	if channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z then
 		entry.alignedQuaternion = alignedQuaternions(channels)
 	end
@@ -1459,7 +1459,7 @@ function Curves.cframe(bucket, time, base, motor, loopEndTime, rest)
 		local channel = entry.channels[id]
 		local disabled = anyDisabled
 			and (motor:GetAttribute("EclipseChannelDisabled_" .. id) == true)
-		if (disabled or not channel) and entry.rotationOrder and id:sub(1, 4) == "rot_" then
+		if disabled and entry.rotationOrder and id:sub(1, 4) == "rot_" then
 			local r = rest
 				or motor and motor:GetAttribute("EclipseAnimatorDefaultC0")
 				or CFrame.identity
@@ -1501,7 +1501,7 @@ function Curves.cframe(bucket, time, base, motor, loopEndTime, rest)
 			q = Quaternion.alignSign(reference, q)
 		end
 
-		local aligned = entry.alignedQuaternion
+		const aligned = entry.alignedQuaternion
 		for _, axis in QUATERNION_AXES do
 			local id = "qrot_" .. axis
 			if

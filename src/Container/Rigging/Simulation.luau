@@ -8,10 +8,10 @@ local Timing = require("Timing")
 local RunService = game:GetService("RunService")
 local Simulation = {}
 local Path = require("Path")
-local REST_SPEED = 0.05
-local COLLAPSE_SPIN = 1.2
-local WARM_STEP = 0.001
-local WARM_TIME = 3
+const REST_SPEED = 0.05
+const COLLAPSE_SPIN = 1.2
+const WARM_STEP = 1 / 60
+const WARM_TIME = 3
 
 local function finite(value, low, high)
 	return typeof(value) == "number" and value == value and value >= low and value <= high
@@ -131,15 +131,16 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 	local activeCount = 0
 	local retired, lastPose, stepParts, guides = {}, {}, {}, {}
 	local released, freed = {}, {}
-	local report = { removed = 0, reanchored = 0, held = 0, stepped = 0, frozen = false }
+	local awake = false
+	const report = { removed = 0, reanchored = 0, held = 0, stepped = 0, frozen = false }
 	local sweep
 	local dt = (settings.speed or 1) / settings.fps
 	local restoreCollide, collisionGroups, movers = {}, {}, {}
-	local extras, proxyOwner, proxies = {}, {}, {}
+	const extras, proxyOwner, proxies = {}, {}, {}
 	local PhysicsService = game:GetService("PhysicsService")
 
 	local function apart(a, b)
-		local ignore = Instance.new("NoCollisionConstraint")
+		const ignore = Instance.new("NoCollisionConstraint")
 		ignore.Part0, ignore.Part1, ignore.Parent = a, b, folder
 	end
 
@@ -175,12 +176,12 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			proxyOwner[part] = part
 			table.insert(proxies, part)
 			for _, item in body.attached or {} do
-				local source = item.part
+				const source = item.part
 				if not source.Parent or not source:IsA("BasePart") then
 					continue
 				end
 
-				local extra = Instance.fromExisting(source)
+				const extra = Instance.fromExisting(source)
 				extra.Name = source.Name
 				extra.Size = source.Size
 				extra.CFrame = body.frame * item.offset
@@ -191,7 +192,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				extra.Massless = true
 				extra.CustomPhysicalProperties = part.CustomPhysicalProperties
 				extra.Parent = folder
-				local weld = Instance.new("WeldConstraint")
+				const weld = Instance.new("WeldConstraint")
 				weld.Part0, weld.Part1, weld.Parent = part, extra, folder
 				table.insert(extras[part], extra)
 				proxyOwner[extra] = part
@@ -417,42 +418,43 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 		end
 
 		local function awaken(frame)
-			local first = next(freed)
-			if step or not first then
+			const first = next(freed)
+			if step or awake or not first then
 				return
 			end
 
-			local probe = Instance.new("Part")
+			const probe = Instance.new("Part")
 			probe.Name = "EclipsePhysicsProbe"
 			probe.Size = Vector3.one * 0.2
-			probe.CFrame = CFrame.new(first.Position)
+			probe.CFrame = CFrame.new(0, math.max(1000, workspace.FallenPartsDestroyHeight + 100), 0)
 			probe.Anchored, probe.Transparency, probe.Locked = false, 1, true
 			probe.CanCollide, probe.CanTouch, probe.CanQuery, probe.CastShadow =
 				false, false, false, false
 			probe.Parent = folder
-			probe.AssemblyLinearVelocity = Vector3.yAxis * 50
-			local origin = probe.Position
-			local deadline = os.clock() + WARM_TIME
+			const origin = probe.Position
+			const deadline = os.clock() + WARM_TIME
 			repeat
 				RunService.Heartbeat:Wait()
 				checkpoint(frame)
 				liveParts()
-				table.insert(stepParts, probe)
-				workspace:StepPhysics(WARM_STEP, stepParts)
+				probe.AssemblyLinearVelocity = Vector3.yAxis * 50
+				workspace:StepPhysics(WARM_STEP, { probe })
 			until probe.Position ~= origin or os.clock() >= deadline
 
 			report.frozen = probe.Position == origin
 			probe:Destroy()
+			assert(not report.frozen, "Studio did not advance the physics startup test within 3 seconds. The simulation was stopped; your previous simulation and animation are unchanged.")
+			awake = true
 		end
 
 		folder.Parent = workspace
 		if #proxies > #parts then
-			local query = OverlapParams.new()
+			const query = OverlapParams.new()
 			query.FilterType = Enum.RaycastFilterType.Include
 			query.FilterDescendantsInstances = proxies
 			query.RespectCanCollide = true
 			for _, extra in proxies do
-				local holder = proxyOwner[extra]
+				const holder = proxyOwner[extra]
 				if holder == extra then
 					continue
 				end
@@ -500,7 +502,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 		sweep.FilterDescendantsInstances = { folder }
 		sweep.RespectCanCollide = true
 		if not settings.hold then
-			local children, steered = {}, {}
+			const children, steered = {}, {}
 			for _, link in links do
 				if bySource[link.a] and bySource[link.b] then
 					children[bySource[link.b]] = true
@@ -508,7 +510,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 
 			local function bottom(part)
-				local frame, size = bodyFor[part].frame, part.Size * 0.5
+				const frame, size = bodyFor[part].frame, part.Size * 0.5
 				return frame.Y
 					- math.abs(frame.RightVector.Y) * size.X
 					- math.abs(frame.UpVector.Y) * size.Y
@@ -516,7 +518,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			end
 
 			for _, guide in settings.guides or (settings.guide and { settings.guide } or {}) do
-				local body = bodies[guide.index]
+				const body = bodies[guide.index]
 				steered[body.group or body.part] = true
 			end
 
@@ -527,7 +529,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 				local resting = true
 				for _, part in members do
-					local motion = initialVelocity[part]
+					const motion = initialVelocity[part]
 					if
 						motion.linear.Magnitude > REST_SPEED
 						or motion.angular.Magnitude > REST_SPEED
@@ -549,8 +551,8 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 					end
 
 					center /= #members
-					local pivot = Vector3.new(center.X, low, center.Z)
-					local spin = bodyFor[root].frame.RightVector * COLLAPSE_SPIN
+					const pivot = Vector3.new(center.X, low, center.Z)
+					const spin = bodyFor[root].frame.RightVector * COLLAPSE_SPIN
 					for _, part in members do
 						initialVelocity[part] = {
 							linear = spin:Cross(bodyFor[part].frame.Position - pivot),

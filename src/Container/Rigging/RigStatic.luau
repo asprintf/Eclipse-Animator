@@ -329,7 +329,7 @@ function Rig:GetLockTag()
 	return "EclipseLocked"
 end
 
-local ROOT_PRIORITY = "EclipseOriginalRootPriority"
+const ROOT_PRIORITY = "EclipseOriginalRootPriority"
 
 local function holdRootPriority(part)
 	if part.Anchored or part:GetAttribute(ROOT_PRIORITY) ~= nil or part.RootPriority >= 127 then
@@ -341,7 +341,7 @@ local function holdRootPriority(part)
 end
 
 local function releaseRootPriority(part)
-	local original = part:GetAttribute(ROOT_PRIORITY)
+	const original = part:GetAttribute(ROOT_PRIORITY)
 	if typeof(original) == "number" then
 		part.RootPriority = original
 	end
@@ -353,7 +353,7 @@ end
 
 function Rig:LockRigLimbs(rig, state)
 	local lockTag = self:GetLockTag()
-	local root = state and rig:IsA("Model") and MasterControl.root(rig)
+	const root = state and rig:IsA("Model") and MasterControl.root(rig)
 
 	for _, inst: Object in ipairs(RigTraversal.rigDescendants(rig)) do
 		if not inst:IsA("BasePart") then
@@ -629,12 +629,12 @@ local function boneSource(bone)
 end
 
 local function indexedBone(index, part, anchor)
-	local byValue = index.values[part]
+	const byValue = index.values[part]
 	if anchor then
 		return byValue
 	end
 
-	local byName = index.names[part.Name]
+	const byName = index.names[part.Name]
 	if byValue and byName then
 		return if index.order[byValue] < index.order[byName] then byValue else byName
 	end
@@ -647,7 +647,7 @@ local function boneMatches(bone, folder, part, anchor)
 		return false
 	end
 
-	local source = boneSource(bone)
+	const source = boneSource(bone)
 	if source then
 		return source:IsA("ObjectValue") and source.Value == part
 	end
@@ -669,8 +669,8 @@ function Rig:GetBoneFromPart(currentRig, part)
 	end
 
 	if typeof(part) == "Instance" and not R6Controls.isControl(part) then
-		local anchor = ArmatureRuntime.isAnchor(part)
-		local bone = indexedBone(self:_BoneIndex(bonesFolder), part, anchor)
+		const anchor = ArmatureRuntime.isAnchor(part)
+		const bone = indexedBone(self:_BoneIndex(bonesFolder), part, anchor)
 		if bone then
 			if boneMatches(bone, bonesFolder, part, anchor) then
 				return bone
@@ -743,7 +743,7 @@ function Rig:_BoneLookup(folder)
 end
 
 function Rig:_BoneIndex(folder)
-	local entry = self:_BoneLookup(folder)
+	const entry = self:_BoneLookup(folder)
 	local index = entry.index
 	if index then
 		return index
@@ -751,15 +751,15 @@ function Rig:_BoneIndex(folder)
 
 	index = { values = {}, names = {}, order = {} }
 	for position, bone in folder:GetChildren() do
-		local source = boneSource(bone)
+		const source = boneSource(bone)
 		if source then
-			local value = source:IsA("ObjectValue") and source.Value
+			const value = source:IsA("ObjectValue") and source.Value
 			if value and index.values[value] == nil then
 				index.values[value] = bone
 				index.order[bone] = position
 			end
 		elseif bone:IsA("BasePart") and not bone:GetAttribute("EclipseLimbControl") then
-			local name = bone:GetAttribute("SourcePartName")
+			const name = bone:GetAttribute("SourcePartName")
 			if name ~= nil and index.names[name] == nil then
 				index.names[name] = bone
 				index.order[bone] = position
@@ -772,7 +772,7 @@ function Rig:_BoneIndex(folder)
 end
 
 function Rig:_BoneMisses(folder)
-	local entry = self:_BoneLookup(folder)
+	const entry = self:_BoneLookup(folder)
 	local count = #folder:GetChildren()
 	local misses = entry.misses
 	if not misses or entry.count ~= count then
@@ -2511,7 +2511,7 @@ function Rig:BuildRigHierarchy(rig)
 			passes += 1
 			if passes >= 8 then
 				self._hierarchyBuildPending = nil
-				local later = request.rig
+				const later = request.rig
 				task.defer(function()
 					self:BuildRigHierarchy(later)
 				end)
@@ -2519,7 +2519,7 @@ function Rig:BuildRigHierarchy(rig)
 			end
 
 			if coroutine.isyieldable() then
-				local waiting = {}
+				const waiting = {}
 				self._hierarchyBuildToken = waiting
 				task.wait()
 				if self._hierarchyBuildToken == waiting then
@@ -2620,6 +2620,7 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 		end
 
 		if targetRig.Parent then
+			require("NestedParts").attach(targetRig)
 			require("Membership").remember(self.refs.Timeline:GetState(), targetRig)
 		end
 

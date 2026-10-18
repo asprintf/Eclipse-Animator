@@ -3,7 +3,7 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 local R6Controls = {}
-local CONTROL_NAMES = {
+const CONTROL_NAMES = {
 	root = "IK",
 	spine = "Spine",
 	upper = "UpperTorso",
@@ -11,7 +11,7 @@ local CONTROL_NAMES = {
 	pole = "IKPole",
 	roll = "FootRoll",
 }
-local BASE_NAMES = {}
+const BASE_NAMES = {}
 for _, base in CONTROL_NAMES do
 	BASE_NAMES[base] = true
 end
@@ -189,6 +189,19 @@ local function customRoot(rig, body, map)
 end
 
 function R6Controls.anchor(owner, kind)
+	if
+		kind == "root"
+		and typeof(owner) == "Instance"
+		and typeof(owner:GetAttribute("EclipseLimbIKPointA")) == "Vector3"
+		and owner.Part0
+		and owner.Part1
+	then
+		local context = controlRigs[owner]
+		local rig = context and context.Parent and owner.Part1:IsDescendantOf(context) and context
+			or owner.Part1:FindFirstAncestorWhichIsA("Model")
+		return R6Controls.rigRoot(rig, owner.Part0) or owner.Part0
+	end
+
 	if owner and owner:GetAttribute("EclipseAutoIK") == true then
 		local body, rig, map = require("LimbIK").cachedCustomAnchor(owner)
 		rig = rig or owner.Part1:FindFirstAncestorWhichIsA("Model")
@@ -404,7 +417,7 @@ function R6Controls.baseName(parentName, name)
 		return name
 	end
 
-	local prefix = tostring(parentName) .. "_"
+	const prefix = tostring(parentName) .. "_"
 	if #name > #prefix and name:sub(1, #prefix) == prefix and BASE_NAMES[name:sub(#prefix + 1)] then
 		return name:sub(#prefix + 1)
 	end
@@ -417,19 +430,19 @@ function R6Controls.findNamed(parent, name, index)
 		return nil
 	end
 
-	local base = R6Controls.baseName(parent.Name, name)
+	const base = R6Controls.baseName(parent.Name, name)
 	if not base then
 		return nil
 	end
 
-	local wanted = type(index) == "number" and index >= 1 and index or 1
+	const wanted = type(index) == "number" and index >= 1 and index or 1
 	local count = 0
 	for _, child in parent:GetChildren() do
 		if not child:IsA("Bone") then
 			continue
 		end
 
-		local kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
+		const kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
 		if (kind and (CONTROL_NAMES[kind] or kind) or R6Controls.baseName(parent.Name, child.Name)) == base then
 			count += 1
 			if count == wanted then
@@ -442,9 +455,9 @@ function R6Controls.findNamed(parent, name, index)
 end
 
 local function applyName(owner, bone, kind)
-	local name = R6Controls.controlName(owner, kind)
+	const name = R6Controls.controlName(owner, kind)
 	if bone.Name ~= name then
-		local taken = owner.Part1:FindFirstChild(name)
+		const taken = owner.Part1:FindFirstChild(name)
 		if not taken or taken == bone then
 			bone.Name = name
 		end

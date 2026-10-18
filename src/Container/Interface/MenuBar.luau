@@ -89,8 +89,6 @@ local function close()
 end
 
 local function show(menu, btn, switching)
-	local converter = menu:FindFirstChild("R15ToR6", true)
-	if converter then converter.Visible = #require("Import").r15Rigs(require("State")) > 0 end
 	if documentKind then
 		local kind = documentKind()
 		for id, text in
@@ -140,12 +138,15 @@ local function show(menu, btn, switching)
 	end
 end
 
-local function effectsSubmenu(button)
-	local menu = menus.EFFECTS
+const submenus = { AddEffects = "EFFECTS", RigIKTools = "RIG_IK", RigArmatureTools = "RIG_ARMATURE" }
+
+local function effectsSubmenu(button, rowId)
+	local menu = menus[submenus[rowId]]
 	if not menu or not openMenu then
 		return
 	end
 
+	if subMenu and subMenu ~= menu then subMenu.Visible = false end
 	subMenu = menu
 	ensureScale(menu).Scale = 1
 	require("Motion").placePopup(menu, button, "right")
@@ -213,9 +214,9 @@ local function wireRow(button, rowId)
 	end
 
 	button.MouseEnter:Connect(function()
-		if rowId == "AddEffects" then
-			effectsSubmenu(button)
-		elseif subMenu and menus.ITEM and button:IsDescendantOf(menus.ITEM) then
+		if submenus[rowId] then
+			effectsSubmenu(button, rowId)
+		elseif subMenu and openMenu and button:IsDescendantOf(openMenu) then
 			subMenu.Visible = false
 			subMenu = nil
 		end
@@ -232,8 +233,8 @@ local function wireRow(button, rowId)
 		tweenHalftone(0.4, Color3.fromRGB(0, 0, 0))
 	end)
 	button.MouseButton1Click:Connect(function()
-		if rowId == "AddEffects" then
-			effectsSubmenu(button)
+		if submenus[rowId] then
+			effectsSubmenu(button, rowId)
 			return
 		end
 
@@ -315,6 +316,14 @@ function MenuBar.init(refs)
 						local rowButton = row:FindFirstChildWhichIsA("GuiButton")
 						if rowButton then
 							wireRow(rowButton, row.Name)
+							const gear = row:FindFirstChild("SettingsButton")
+							if gear then
+								gear.Activated:Connect(function()
+									close()
+									const action = rowActions[gear:GetAttribute("SettingsAction")]
+									if action then task.spawn(action) end
+								end)
+							end
 						end
 					end
 				end

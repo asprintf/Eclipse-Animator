@@ -42,7 +42,7 @@ local function jumpableMotor(motor)
 		return true
 	end
 
-	local part = motor.Part1
+	const part = motor.Part1
 	return typeof(part) ~= "Instance" or part.Parent ~= nil
 end
 
@@ -188,15 +188,15 @@ return function(Timeline)
 	end
 
 	function Timeline:GetJumpRigSelection()
-		local rigs = {}
-		local all = AppState.getAllRigs()
+		const rigs = {}
+		const all = AppState.getAllRigs()
 		local function add(rig)
 			if typeof(rig) == "Instance" and table.find(all, rig) then
 				rigs[rig] = true
 			end
 		end
 
-		local owner = require("Layers").owner
+		const owner = require("Layers").owner
 		for motor in self:GetJumpPinSelection() do
 			add(owner(motor))
 		end
@@ -218,16 +218,16 @@ return function(Timeline)
 		end
 
 		step = math.max(1, math.floor(tonumber(step) or 1))
-		local filter = self.jumpPin and self.jumpPin.motors
+		const filter = self.jumpPin and self.jumpPin.motors
 			or TimelineState.OnlyShowSelected and self:GetJumpPinSelection()
 			or nil
-		local filtered = filter ~= nil and next(filter) ~= nil
-		local rigs = not filtered
+		const filtered = filter ~= nil and next(filter) ~= nil
+		const rigs = not filtered
 				and require("Preferences").get("JumpKeysOnSelectedRig") == true
 				and self:GetJumpRigSelection()
 			or nil
-		local scoped = rigs ~= nil and next(rigs) ~= nil
-		local owner = require("Layers").owner
+		const scoped = rigs ~= nil and next(rigs) ~= nil
+		const owner = require("Layers").owner
 		local frames, seen = {}, {}
 		local nearest
 		for motor, bucket in TimelineState.Keyframes do

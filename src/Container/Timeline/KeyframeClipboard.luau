@@ -1781,7 +1781,7 @@ return function(Timeline)
 		TimelineState._DeleteHotkeyBound = true
 
 		UserInputService.InputBegan:Connect(function(input, gameProcessed)
-			if UserInputService:GetFocusedTextBox() then
+			if UserInputService:GetFocusedTextBox() or UserInputService.isCapturingKeys() then
 				return
 			end
 
@@ -1793,7 +1793,7 @@ return function(Timeline)
 				return
 			end
 
-			if gameProcessed and not (UserInputService.inWidget() and require("UI").isAnimatorActive()) then
+			if gameProcessed and not require("UI").isAnimatorActive() then
 				return
 			end
 
@@ -1913,7 +1913,7 @@ return function(Timeline)
 	end
 
 	function Timeline:CopySelectedKeyframes()
-		local clip, minimum = self:CaptureSelectedKeyframes()
+		const clip, minimum = self:CaptureSelectedKeyframes()
 		if not clip then
 			return false
 		end
@@ -1969,6 +1969,44 @@ return function(Timeline)
 		ClipboardModes.captureTransfer(clip)
 		TimelineState._KeyframeClipboard = clip
 		return #clip, minFrame
+	end
+
+	local function alignMirroredPaste(pasteList)
+		const first = {}
+		for _, snap in pasteList do
+			if not snap.metadata then continue end
+			first[snap.motor] = first[snap.motor] or {}
+			for _, id in { "rot_x", "rot_y", "rot_z" } do
+				const point = snap.metadata.GraphCurves and snap.metadata.GraphCurves[id]
+					or snap.metadata.Channels and snap.metadata.Channels[id]
+				const prior = first[snap.motor][id]
+				if point and not point.Empty and not point.Disabled and (snap.mask == true or snap.mask[id]) and (not prior or snap.frame < prior.frame) then
+					first[snap.motor][id] = { frame = snap.frame, value = point.Value }
+				end
+			end
+		end
+		for motor, channels in first do
+			const bucket = TimelineState.Keyframes[motor]
+			const compiled = bucket and GraphCurves.compile(bucket)
+			for id, entry in channels do
+				const channel = compiled and compiled.channels[id]
+				const reference = channel and GraphCurves.value(channel, entry.frame / TimelineState.FPS)
+				entry.offset = reference and math.floor((reference - entry.value) / 360 + 0.5) * 360 or 0
+			end
+		end
+		const adjusted = {}
+		for _, snap in pasteList do
+			for id, entry in first[snap.motor] or {} do
+				if not snap.metadata or entry.offset == 0 or not (snap.mask == true or snap.mask[id]) then continue end
+				for _, field in { "Channels", "GraphCurves" } do
+					const point = snap.metadata[field] and snap.metadata[field][id]
+					if point and not point.Empty and not point.Disabled and not adjusted[point] then
+						point.Value += entry.offset
+						adjusted[point] = true
+					end
+				end
+			end
+		end
 	end
 
 	local function compatibleRotationPaste(metadata, bucket)
@@ -2091,9 +2129,9 @@ return function(Timeline)
 	end
 
 	local function commitPaste(timeline, pasteList, beforeEnd, pasteEnd, anchorFrame, description)
-		local motors = {}
-		local before = {}
-		local after = {}
+		const motors = {}
+		const before = {}
+		const after = {}
 		for _, snap in pasteList do
 			if not motors[snap.motor] then
 				motors[snap.motor] = true
@@ -2101,9 +2139,9 @@ return function(Timeline)
 			end
 		end
 
-		local previous = selectionDescriptors()
-		local savedTime = TimelineState.CurrentTime
-		local importing = TimelineState._ImportingKeyframes
+		const previous = selectionDescriptors()
+		const savedTime = TimelineState.CurrentTime
+		const importing = TimelineState._ImportingKeyframes
 		timeline:CancelTimelineKeyframeDrag()
 		timeline:EnsureTimelineEnd(pasteEnd)
 		TimelineState._ImportingKeyframes = true
@@ -2124,14 +2162,14 @@ return function(Timeline)
 					snap.sanitizeName
 				)
 				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
-				local bucket = TimelineState.Keyframes[snap.motor]
-				local kd = bucket and bucket[snap.frame]
+				const bucket = TimelineState.Keyframes[snap.motor]
+				const kd = bucket and bucket[snap.frame]
 				if kd and snap.metadata then
-					local whole = snap.mask == true
-					local recordedChannels = whole and kd.Channels or nil
-					local recordedGraph = whole and kd.GraphCurves or nil
+					const whole = snap.mask == true
+					const recordedChannels = whole and kd.Channels or nil
+					const recordedGraph = whole and kd.GraphCurves or nil
 					applyEasingMetadata(kd, snap.metadata)
-					local stale = {}
+					const stale = {}
 					if recordedGraph and next(recordedGraph) then
 						kd.GraphCurves = kd.GraphCurves or {}
 						for id, point in recordedGraph do
@@ -2186,7 +2224,7 @@ return function(Timeline)
 			after[motor] = timeline:_snapshotMotorBucket(motor)
 		end
 
-		local pasted = {}
+		const pasted = {}
 		for _, snap in pasteList do
 			if not snap.dependency then
 				table.insert(pasted, { motor = snap.motor, frame = snap.frame, mask = snap.mask })
@@ -2551,6 +2589,8 @@ return function(Timeline)
 		for _, snap in pasteList do
 			pasteEnd = math.max(pasteEnd, snap.frame)
 		end
+
+		alignMirroredPaste(pasteList)
 
 		return commitPaste(
 			self,
@@ -2940,7 +2980,7 @@ return function(Timeline)
 	end
 
 	function Timeline:ReverseSelectedKeyframes(clipboard, reverseSpan)
-		local result, reason = reverseKeys(self, clipboard, reverseSpan)
+		const result, reason = reverseKeys(self, clipboard, reverseSpan)
 		if not clipboard and reason then
 			require("Notification").show("REVERSE KEYS", reason, 3, "KeyframeAction")
 		end
@@ -2960,7 +3000,7 @@ return function(Timeline)
 				return
 			end
 
-			local ignore = MainState.ignoreSelectionChanged
+			const ignore = MainState.ignoreSelectionChanged
 			MainState.ignoreSelectionChanged = true
 			Selection:Set({})
 			MainState.ignoreSelectionChanged = ignore
@@ -2983,7 +3023,7 @@ return function(Timeline)
 			end
 
 			if not UserInputService.ownsClipboard() then
-				local reachable = not UserInputService:GetFocusedTextBox() and require("UI").isAnimatorActive()
+				const reachable = not UserInputService:GetFocusedTextBox() and require("UI").isAnimatorActive()
 				if reachable and not copy then
 					require("Notification").show(
 						"PASTE KEYS",
@@ -3020,15 +3060,15 @@ return function(Timeline)
 				return
 			end
 
-			local title = copy and "COPY KEYS" or "PASTE KEYS"
-			local ok, result = xpcall(function()
+			const title = copy and "COPY KEYS" or "PASTE KEYS"
+			const ok, result = xpcall(function()
 				if copy then
-					local copied = self:CopySelectedKeyframes()
+					const copied = self:CopySelectedKeyframes()
 					neutralizeStudioSelection()
 					return copied
 				end
 
-				local pasteTarget = require("SelectedRig").resolve(MainState, false)
+				const pasteTarget = require("SelectedRig").resolve(MainState, false)
 				neutralizeStudioSelection()
 				TimelineState.Playing = false
 				if flipped then

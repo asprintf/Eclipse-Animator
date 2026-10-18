@@ -37,7 +37,7 @@ local function document(source, name)
 		return
 	end
 
-	local entry = data.Items[tonumber(item.Name)]
+	const entry = data.Items[tonumber(item.Name)]
 	if not entry then
 		return
 	end
@@ -46,7 +46,7 @@ local function document(source, name)
 end
 
 local function information(source)
-	local data = document(source, "MarkerTrack")
+	const data = document(source, "MarkerTrack")
 	return data and data.Information
 end
 

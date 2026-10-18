@@ -994,11 +994,11 @@ return function(Timeline)
 		self:RefreshKeyframeGroupPositions()
 	end
 
-	local refreshKeyframeGroups = Timeline.RefreshKeyframeGroups
+	const refreshKeyframeGroups = Timeline.RefreshKeyframeGroups
 
 	function Timeline:RefreshKeyframeGroups(...)
-		local refreshing = self._refreshingKeyGroups
-		local ok, err = pcall(refreshKeyframeGroups, self, ...)
+		const refreshing = self._refreshingKeyGroups
+		const ok, err = pcall(refreshKeyframeGroups, self, ...)
 		if not ok then
 			self._refreshingKeyGroups = refreshing
 			error(err, 0)

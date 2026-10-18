@@ -4,11 +4,11 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 
 local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
-local Input = require("UserInputService")
+const RunService = game:GetService("RunService")
+const Input = require("UserInputService")
 local hover = {}
 local hoverWait = 0.1
-local CHECK_INTERVAL = 0.1
+const CHECK_INTERVAL = 0.1
 
 local function shownOn(object)
 	local current = object
@@ -28,7 +28,20 @@ local function shownOn(object)
 end
 
 function hover.initialize(ui: Frame, mouse: Mouse)
-	local label = ui.Information
+	local label = ui:FindFirstChild("Information")
+	if not label or not label:IsA("TextLabel") then
+		label = Instance.new("TextLabel")
+		label.Name = "Information"
+		label.BackgroundTransparency = 1
+		label.AutomaticSize = Enum.AutomaticSize.XY
+		label.Size = UDim2.fromOffset(0, 0)
+		label.Font = Enum.Font.Code
+		label.TextSize = 14
+		label.TextColor3 = Color3.fromRGB(240, 240, 240)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label:SetAttribute("ThemeTxt", "Txt")
+		label.Parent = ui
+	end
 	local background = ui:FindFirstChild("TooltipBackground")
 	if not background then
 		background = Instance.new("Frame")
@@ -145,7 +158,7 @@ function hover:_hovering(owner)
 		return true
 	end
 
-	local visible, surface = shownOn(owner)
+	const visible, surface = shownOn(owner)
 	if not visible then
 		return false
 	end
@@ -154,12 +167,12 @@ function hover:_hovering(owner)
 		return not Input.pointerInWidget()
 	end
 
-	local point, size = surface:GetRelativeMousePosition(), surface.AbsoluteSize
+	const point, size = surface:GetRelativeMousePosition(), surface.AbsoluteSize
 	if point.X < 0 or point.Y < 0 or point.X >= size.X or point.Y >= size.Y then
 		return false
 	end
 
-	local start, extent = owner.AbsolutePosition, owner.AbsoluteSize
+	const start, extent = owner.AbsolutePosition, owner.AbsoluteSize
 	return point.X >= start.X - 1
 		and point.Y >= start.Y - 1
 		and point.X <= start.X + extent.X + 1

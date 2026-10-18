@@ -81,17 +81,36 @@ function Target.attachmentObject(rig, time)
 	end
 end
 
+local attaching = {}
+
 function Target.attachmentFrame(rig, time)
 	local object, link = Target.attachmentObject(rig, time)
-	if not object then
+	if not object or attaching[rig] then
 		return
 	end
 
 	local motor = rig.RootPart:FindFirstChild("AttachToPart")
 	local offset = require("PivotSpace").get(motor) or Vector3.zero
-	if time == nil then
-		local world = object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame
+	local CameraRig = require("CameraRig")
+	local camera = CameraRig.owner(object)
+	if camera and camera:FindFirstChild("CamPart") ~= object then camera = nil end
+	local function attached(world)
+		if camera then
+			attaching[rig] = true
+			local ok, result = xpcall(function()
+				local depth = camera:GetAttribute("EclipseCameraTransferRig") and 0 or CameraRig.DEPTH
+				return Target.frame(camera, world * CFrame.new(0, 0, -depth), time)
+			end, debug.traceback)
+			attaching[rig] = nil
+			if not ok then error(result, 0) end
+			world = result
+		end
 		return world * CFrame.new(offset)
+	end
+	if time == nil then
+		local world = camera and CameraRig.poseFrame(camera)
+			or object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame
+		return attached(world)
 	end
 
 	local Parenting = require("Parenting")
@@ -106,7 +125,7 @@ function Target.attachmentFrame(rig, time)
 			return State.Timeline:EvaluateMotorC0(motor, at)
 		end
 	).worldAt
-	return Target.linkWorld(link, time, Target.parentSampler(worldAt)) * CFrame.new(offset)
+	return attached(Target.linkWorld(link, time, Target.parentSampler(worldAt)))
 end
 
 function Target.hasAttachment(rig, keys)
@@ -271,13 +290,13 @@ function Target.resolve(link)
 		return object
 	end
 
-	local scene = link.scene and walk(workspace, link.scene) or nil
+	const scene = link.scene and walk(workspace, link.scene) or nil
 	object = if tagged(scene, link) then scene else nil
 	local fallback
 	if not object then
 		for _, rig in State.getAllRigs() do
 			if link.rigId and rig:GetAttribute("EclipseTrackId") == link.rigId then
-				local found = walk(rig, link.path)
+				const found = walk(rig, link.path)
 				if tagged(found, link) then
 					object = found
 					break
@@ -289,7 +308,7 @@ function Target.resolve(link)
 	end
 
 	if not object and link.id and (misses[link.id] or 0) < os.clock() then
-		local matches = {}
+		const matches = {}
 		for _, candidate in workspace:GetDescendants() do
 			if (candidate:IsA("BasePart") or candidate:IsA("Bone")) and tagged(candidate, link) then
 				table.insert(matches, candidate)

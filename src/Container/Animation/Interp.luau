@@ -15,10 +15,10 @@ local GraphCurves
 local VECTOR_HANDLES = { Vector = true, Free = true }
 local SMOOTH_HANDLES = { Automatic = true, Aligned = true, AutoClamped = true }
 local FALLBACK_HANDLE = "AutoClamped"
-local handleNames = {}
-local channelViews = {}
-local fieldViews = {}
-local automaticViews = {}
+const handleNames = {}
+const channelViews = {}
+const fieldViews = {}
+const automaticViews = {}
 
 local function normalizeHandleName(name)
 	if type(name) ~= "string" then
@@ -613,6 +613,16 @@ local function smoothedAutomaticValue(bucket, time, field, channelId, component,
 	return nil
 end
 
+local function smoothedAutomaticQuaternion(bucket, time, field, loopEndTime)
+	local values = {}
+	for id, component in QUATERNION_CHANNELS do
+		local value = smoothedAutomaticValue(bucket, time, field, field and nil or id, component, loopEndTime)
+		if value == nil then return nil end
+		values[component] = value
+	end
+	return Quat.normalize(values)
+end
+
 function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, following, loopEndTime)
 	prevD = ChannelEasing.resolve(prevD, channelId)
 	nextD = ChannelEasing.resolve(nextD, channelId)
@@ -659,6 +669,10 @@ function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 						end
 					end
 
+					if coupled and prevD.QuaternionInterpolationVersion == 4 then
+						local smoothed = smoothedAutomaticQuaternion(bucket, prevD.Time + alpha * (nextD.Time - prevD.Time), nil, loopEndTime)
+						if smoothed then return smoothed[component] end
+					end
 					if coupled and prevD.QuaternionInterpolationVersion ~= 1 then
 						return Quat.automaticBezier(
 							segment,
@@ -818,7 +832,7 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 		local y = smoothedAutomaticValue(bucket, time, field, nil, "Y", loopEndTime)
 		local z = smoothedAutomaticValue(bucket, time, field, nil, "Z", loopEndTime)
 		local position = x ~= nil and y ~= nil and z ~= nil and Vector3.new(x, y, z) or nil
-		local rotation
+		local rotation = prevD.QuaternionInterpolationVersion == 4 and smoothedAutomaticQuaternion(bucket, time, field, loopEndTime) or nil
 		local segment = true
 		if not position or not rotation then
 			local prevPrevD, prevPrevTime, nextNextD, nextNextTime =

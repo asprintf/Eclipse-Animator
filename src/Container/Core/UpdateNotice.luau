@@ -41,7 +41,7 @@ function Notice.newer(current, info)
 end
 
 function Notice.start(screen, source)
-	local current = source:GetAttribute("EclipseReleaseVersion") or source:GetAttribute("EclipseBuildVersion")
+	local current = require("PluginShell").ReleaseVersion
 	if not Notice.version(current) then return end
 	local alive, checking = true, false
 	local opened, shown = 1, nil

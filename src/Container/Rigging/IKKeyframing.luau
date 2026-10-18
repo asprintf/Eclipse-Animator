@@ -159,6 +159,10 @@ return function(Timeline)
 				end
 
 				local controlAnchor = anchor
+				if chain.points then
+					controlAnchor = LimbIK.controlAnchorWorld(chain, kind)
+				end
+
 				if chain.kind == "R6" and kind == "pole" then
 					world = LimbIK.defaultLegPole(chain, target)
 					controlAnchor = target

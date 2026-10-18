@@ -9,12 +9,12 @@ local API = {}
 local refs, endpoint, registry
 local connections = {}
 local busy = false
-local VERSION = 2
-local ACTIONS = { "Add", "AddObject", "ListTracks", "ListProperties", "Select", "SetKeyframe", "SetEasing", "GetCurrentFrame", "GetCurrentTime", "GetFPS", "Batch", "BeginBatch", "EndBatch", "HistoryRecord", "RevertChanges" }
-local EDITS = { Add = true, AddObject = true, SetKeyframe = true, SetEasing = true, Batch = true }
-local CHANGE_LIMIT = 256
-local pending = {}
-local pendingOrder = {}
+const VERSION = 4
+const ACTIONS = { "Add", "AddObject", "ListTracks", "ListProperties", "Select", "SetKeyframe", "SetEasing", "GetCurrentFrame", "GetCurrentTime", "GetFPS", "Batch", "BeginBatch", "EndBatch", "HistoryRecord", "RevertChanges", "CreateFolder", "RenameFolder", "GetFolder", "ListFolders", "MoveToFolder", "MoveToParent", "GetTimelineParent", "ListTimelineChildren", "Undo", "Redo", "GetHistoryState" }
+const EDITS = { Add = true, AddObject = true, SetKeyframe = true, SetEasing = true, CreateFolder = true, RenameFolder = true, MoveToFolder = true, MoveToParent = true, Batch = true }
+const CHANGE_LIMIT = 256
+const pending = {}
+const pendingOrder = {}
 local batch = nil
 
 local function owner(motor)
@@ -32,6 +32,8 @@ end
 
 local function rows(request)
     local found, seen = {}, {}
+    request = table.clone(request)
+    if request.Target then request.Target = require("rig").localOf(request.Target) end
     for _, item in refs.State.Rig._orderedItems or {} do
         local motor = item:fetchMotor()
         if motor and motor.Parent and not seen[motor] then
@@ -50,12 +52,12 @@ end
 local function easing(value)
     assert(typeof(value) == "table", "Easing must contain Style and optional Direction")
     local style = typeof(value.Style) == "EnumItem" and value.Style.Name or value.Style
-    style = ({ Exponential = "Expo", Circular = "Circ", Sinusoidal = "Sine", Quadratic = "Quad", Quartic = "Quart", Quintic = "Quint" })[style] or style
+    style = require("Easing").styleName(style)
     local direction = typeof(value.Direction) == "EnumItem" and value.Direction.Name or value.Direction or "InOut"
     local found = style == "Bezier"
-    for _, entry in require("EasingStyles") do if entry.Name == style then found = true end end
+    for _, entry in require("EasingStyles") do if require("Easing").styleName(entry.Name) == style then found = true end end
     assert(found, "Unsupported easing style")
-    assert(direction == "In" or direction == "Out" or direction == "InOut", "Unsupported easing direction")
+    assert(direction == "In" or direction == "Out" or direction == "InOut" or direction == "OutIn", "Unsupported easing direction")
     return { EasingStyle = style, EasingDirection = direction }
 end
 
@@ -147,10 +149,10 @@ local function onTimeline(object)
 end
 
 local function captured(fn)
-    local entries = {}
-    local ok, result = pcall(History.capture, entries, fn)
+    const entries = {}
+    const ok, result = pcall(History.capture, entries, fn)
     if not ok then
-        local reverted, issue = pcall(History.revertGroup, entries)
+        const reverted, issue = pcall(History.revertGroup, entries)
         if not reverted then warn("Eclipse API could not roll back a failed request:", issue) end
         error(result, 0)
     end
@@ -158,13 +160,13 @@ local function captured(fn)
 end
 
 local function commit(name, entries)
-    local entry = History.commitGroup(name, entries)
+    const entry = History.commitGroup(name, entries)
     if batch and entry then table.insert(batch.entries, entry) end
 end
 
 local function remember(entries)
     if #entries == 0 then return nil end
-    local id = game:GetService("HttpService"):GenerateGUID(false)
+    const id = game:GetService("HttpService"):GenerateGUID(false)
     pending[id] = { entries = entries, generation = History.generation() }
     table.insert(pendingOrder, id)
     while #pendingOrder > CHANGE_LIMIT do
@@ -174,11 +176,11 @@ local function remember(entries)
 end
 
 local function take(request)
-    local ids = request.Changes or { request.Change }
+    const ids = request.Changes or { request.Change }
     assert(typeof(ids) == "table" and #ids > 0, "Changes must list Change ids returned by edits made with Record = false")
-    local found, seen = {}, {}
+    const found, seen = {}, {}
     for _, id in ids do
-        local change = pending[id]
+        const change = pending[id]
         assert(change and not seen[id], "Unknown or already used Change id: " .. tostring(id))
         assert(change.generation == History.generation(), "Change " .. tostring(id) .. " belongs to a project that is no longer open")
         seen[id] = true
@@ -202,32 +204,32 @@ local function property(object, name)
 end
 
 local function addObject(request)
-    local object = target(request.Target)
-    local names = request.Properties or {}
+    const object = target(request.Target)
+    const names = request.Properties or {}
     assert(typeof(names) == "table" and #names <= 200, "Properties must be a list of property names")
     assert(object:IsA("Model") or object:IsA("BasePart") or #Tracks.catalog(object) > 0, "Unsupported timeline object")
-    local wanted, list = {}, {}
+    const wanted, list = {}, {}
     for _, name in names do
         if not wanted[property(object, name)] then
             wanted[name] = true
             table.insert(list, name)
         end
     end
-    local fresh = Tracks.propertyOnly(object) and #Tracks.list(placed(object), true, true) == 0
-    local entries, result = captured(function()
+    const fresh = Tracks.propertyOnly(object) and #Tracks.list(placed(object), true, true) == 0
+    const entries, result = captured(function()
         local rig = placed(object)
         local added = false
         if not onTimeline(rig) then
-            assert(refs.AddRig(object), "Object could not be added to the timeline")
+            assert(refs.AddRig(object, { AllowDuplicateName = true }), "Object could not be added to the timeline")
             rig = placed(object)
             assert(onTimeline(rig), "Object could not be added to the timeline")
             added = true
         end
-        local Settings = require("PropertySettings")
+        const Settings = require("PropertySettings")
         for _, name in list do
             if not Tracks.enabled(rig, name) then Settings.setEnabled(rig, name, true) end
         end
-        local first = added and fresh and #list > 0 and Tracks.catalog(rig)[1]
+        const first = added and fresh and #list > 0 and Tracks.catalog(rig)[1]
         if first and not wanted[first.id] and Tracks.enabled(rig, first.id) then
             Settings.setEnabled(rig, first.id, false)
         end
@@ -237,14 +239,163 @@ local function addObject(request)
     return result
 end
 
+local function organizationKey(value, allowRoot)
+    if allowRoot and (value == nil or value == false) then return nil end
+    const organization = require("Organization")
+    if typeof(value) == "string" then
+        assert(organization.isFolder(value), "Unknown timeline folder Id")
+        return value
+    end
+    const object = placed(target(value))
+    for _, children in organization.childIndex() do
+        if table.find(children, object) then return object end
+    end
+    error("Target is not an available timeline item; add it to the timeline first", 0)
+end
+
+local function folderId(value)
+    assert(typeof(value) == "string" and require("Organization").isFolder(value), "Folder must be an existing timeline folder Id")
+    return value
+end
+
+local function folderName(value)
+    const name = label(value, nil)
+    assert(name, "Name is required")
+    const trimmed = name:match("^%s*(.-)%s*$")
+    assert(trimmed ~= "", "Folder Name cannot be blank")
+    return trimmed
+end
+
+local function folderInfo(id)
+    const organization = require("Organization")
+    const folder = organization.get(id)
+    const children = {}
+    for _, key in organization.children(id) do
+        table.insert(children, organization.isFolder(key)
+            and { Type = "Folder", Id = key, Name = organization.get(key).name }
+            or { Type = "Object", Target = key, Name = key.Name })
+    end
+    return { Id = id, Name = folder.name, Parent = organization.parent(id) or false,
+        Enabled = folder.enabled ~= false, Children = children }
+end
+
+local function timelineQuery(action, request)
+    const organization = require("Organization")
+    if action == "GetTimelineParent" then
+        const key = organizationKey(request.Target, false)
+        return { Target = key, Parent = organization.parent(key) or false }
+    end
+    const parent = organizationKey(request.Parent, true)
+    const children = {}
+    for index, key in organization.children(parent) do
+        table.insert(children, organization.isFolder(key)
+            and { Type = "Folder", Id = key, Name = organization.get(key).name, Index = index }
+            or { Type = "Object", Target = key, Name = key.Name, Index = index })
+    end
+    return children
+end
+
+local function historyState()
+    const stats = History.getStats()
+    local count = 0
+    for _, change in pending do
+        if change.generation == History.generation() then count += 1 end
+    end
+    return { CanUndo = History.canUndo(), CanRedo = History.canRedo(),
+        UndoCount = stats.undo, RedoCount = stats.redo, PendingChanges = count,
+        Batching = batch ~= nil and batch.generation == History.generation() }
+end
+
+local function folderAction(action, request)
+    const organization = require("Organization")
+    if action == "GetFolder" then
+        return folderInfo(folderId(request.Folder))
+    elseif action == "ListFolders" then
+        const parent = request.Parent ~= nil and organizationKey(request.Parent, true) or nil
+        const result = {}
+        for id in organization.snapshot().folders do
+            if request.Parent == nil or organization.parent(id) == parent then
+                table.insert(result, folderInfo(id))
+            end
+        end
+        table.sort(result, function(a, b) return a.Name == b.Name and a.Id < b.Id or a.Name < b.Name end)
+        return result
+    end
+    local parent, name, id, keys, index
+    if action == "CreateFolder" then
+        parent = organizationKey(request.Parent, true)
+        name = request.Name ~= nil and folderName(request.Name) or nil
+    elseif action == "RenameFolder" then
+        id, name = folderId(request.Folder), folderName(request.Name)
+    else
+        if action == "MoveToParent" then
+            assert(request.Parent ~= nil, "Parent is required; use false for the timeline root")
+            parent = organizationKey(request.Parent, true)
+        else
+            parent = request.Folder ~= nil and request.Folder ~= false and folderId(request.Folder) or nil
+        end
+        const values = request.Targets or { request.Target }
+        assert(typeof(values) == "table" and #values > 0 and #values <= 1000, "Targets must contain 1 to 1000 timeline objects or folder Ids")
+        index = request.Index
+        assert(index == nil or typeof(index) == "number" and index == index and index >= 1 and index <= 1000000 and index % 1 == 0, "Index must be a positive integer")
+        keys = {}
+        const seen = {}
+        for _, value in values do
+            const key = organizationKey(value, false)
+            if not seen[key] then seen[key] = true table.insert(keys, key) end
+            local ancestor = parent
+            while ancestor do
+                assert(ancestor ~= key, "A timeline item cannot be moved into itself or its descendants")
+                ancestor = organization.parent(ancestor)
+            end
+        end
+        const top = {}
+        for _, key in keys do
+            local ancestor, carried = organization.parent(key), false
+            while ancestor do
+                if seen[ancestor] then carried = true break end
+                ancestor = organization.parent(ancestor)
+            end
+            if not carried then table.insert(top, key) end
+        end
+        keys = top
+    end
+    refs.Finalize()
+    const entries, result = captured(function()
+        if action == "CreateFolder" then
+            id = organization.create(parent)
+            assert(id, "Folder could not be created here")
+            if name then organization.rename(id, name) end
+            return folderInfo(id)
+        elseif action == "RenameFolder" then
+            const changed = organization.rename(id, name)
+            const info = folderInfo(id)
+            info.Changed = changed
+            return info
+        end
+        const changed = organization.move(keys, parent, index)
+        for _, key in keys do
+            assert(organization.parent(key) == parent, "Tracks could not be moved to this timeline parent")
+        end
+        const result = { Targets = table.clone(keys), Parent = parent or false, Changed = changed }
+        if action == "MoveToFolder" then result.Folder = parent or false end
+        return result
+    end)
+    History.commitGroup("API " .. action, entries)
+    if #entries > 0 then refs.State.currentProjectSaved = false end
+    return result
+end
+
 local function perform(action, request)
-    if action == "Add" then
+    if action == "CreateFolder" or action == "RenameFolder" or action == "GetFolder" or action == "ListFolders" or action == "MoveToFolder" or action == "MoveToParent" then
+        return folderAction(action, request)
+    elseif action == "Add" then
         local object = target(request.Target)
         assert(object:IsA("Model") or object:IsA("BasePart") or #Tracks.catalog(object) > 0, "Unsupported timeline object")
         for _, rig in refs.State.getAllRigs() do
             if rig == object then return { Target = object } end
         end
-        assert(refs.AddRig(object), "Object could not be added to the timeline")
+        assert(refs.AddRig(object, { AllowDuplicateName = true }), "Object could not be added to the timeline")
         return { Target = object }
     elseif action == "AddObject" then
         return addObject(request)
@@ -256,12 +407,12 @@ local function perform(action, request)
         end
         return result
     elseif action == "ListProperties" then
-        local rig = placed(target(request.Target))
-        local enabled = {}
+        const rig = placed(target(request.Target))
+        const enabled = {}
         if onTimeline(rig) then
             for _, motor in Tracks.list(rig) do enabled[motor.PropertyId] = true end
         end
-        local result = {}
+        const result = {}
         for _, def in Tracks.catalog(rig) do
             table.insert(result, { Property = def.id, Label = def.label, Kind = def.kind, Enabled = enabled[def.id] == true })
         end
@@ -279,15 +430,15 @@ local function perform(action, request)
     elseif action == "SetEasing" then
         return edit(request, true)
     elseif action == "Batch" then
-        local name = label(request.Name, "API batch")
-        local steps = request.Actions
+        const name = label(request.Name, "API batch")
+        const steps = request.Actions
         assert(typeof(steps) == "table" and #steps > 0 and #steps <= 1000, "Actions must be a list of 1 to 1000 { Action = string, Request = table } steps")
-        local entries, results = captured(function()
-            local out = {}
+        const entries, results = captured(function()
+            const out = {}
             for index, step in steps do
-                assert(typeof(step) == "table" and EDITS[step.Action] and step.Action ~= "Batch", "Batch step " .. tostring(index) .. " must be Add, AddObject, SetKeyframe or SetEasing")
+                assert(typeof(step) == "table" and EDITS[step.Action] and step.Action ~= "Batch", "Batch step " .. tostring(index) .. " must be an edit action (Add, AddObject, SetKeyframe, SetEasing, CreateFolder, RenameFolder, MoveToFolder or MoveToParent)")
                 assert(step.Request == nil or typeof(step.Request) == "table", "Batch step " .. tostring(index) .. " Request must be a table")
-                local ok, value = pcall(perform, step.Action, step.Request or {})
+                const ok, value = pcall(perform, step.Action, step.Request or {})
                 if not ok then error("Batch step " .. tostring(index) .. " (" .. step.Action .. ") failed: " .. clean(value), 0) end
                 out[index] = value
             end
@@ -302,44 +453,58 @@ end
 local function dispatch(action, request)
     assert(refs, "Eclipse API is closed")
     if action == "GetInfo" then
-        return { Version = VERSION, Build = "v1.0962", Active = refs.Active(), Actions = table.clone(ACTIONS), Batching = batch ~= nil }
+        return { Version = VERSION, Build = require("PluginShell").ReleaseVersion, Active = refs.Active(), Actions = table.clone(ACTIONS), Batching = batch ~= nil }
     end
     assert(typeof(request) == "table", "Request must be a table")
     if action == "EndBatch" then
         assert(batch, "No batch is open; call BeginBatch first")
-        local open = batch
+        const open = batch
         batch = nil
-        local merged = open.generation == History.generation() and History.merge(open.name, open.entries)
+        const merged = open.generation == History.generation() and History.merge(open.name, open.entries)
         return { Name = open.name, Edits = #open.entries, UndoSteps = merged and 1 or #open.entries }
     end
     assert(refs.Active() and refs.State.Rig and refs.State.Timeline, "Open an animation in Eclipse first")
     if action == "GetCurrentFrame" or action == "GetCurrentTime" or action == "GetFPS" then
-        local timeline = refs.State.Timeline
-        local raw = timeline:GetState()
+        const timeline = refs.State.Timeline
+        const raw = timeline:GetState()
         return { Frame = timeline:TimeToFrame(raw.CurrentTime), Time = raw.CurrentTime, FPS = raw.FPS }
     end
+    if action == "GetHistoryState" then return historyState() end
+    if action == "GetTimelineParent" or action == "ListTimelineChildren" then return timelineQuery(action, request) end
+    if action == "GetFolder" or action == "ListFolders" then return perform(action, request) end
+    if batch and batch.generation ~= History.generation() then batch = nil end
     assert(not require("BlenderEdit").blocked() and not refs.State.Timeline:IsExportLocked(), "Eclipse is busy")
+    if action == "Undo" or action == "Redo" then
+        assert(not batch, "Call EndBatch before Undo or Redo")
+        assert(historyState().PendingChanges == 0, "Call HistoryRecord or RevertChanges for pending Record = false edits before Undo or Redo")
+        refs.Finalize()
+        const changed, description = (action == "Undo" and History.undo or History.redo)()
+        const result = historyState()
+        result.Changed, result.Description = changed == true, description
+        result.Delegated = changed == nil
+        return result
+    end
     assert(not refs.State.Timeline:GetState().Playing, "Pause playback before editing")
     if action == "BeginBatch" then
         assert(not batch or batch.generation ~= History.generation(), "A batch is already open; call EndBatch first")
         batch = { name = label(request.Name, "API batch"), entries = {}, generation = History.generation() }
         return { Name = batch.name }
     elseif action == "HistoryRecord" then
-        local name = label(request.Name, "API edit")
-        local changes = take(request)
-        local entries = {}
+        const name = label(request.Name, "API edit")
+        const changes = take(request)
+        const entries = {}
         for _, change in changes do table.move(change.entries, 1, #change.entries, #entries + 1, entries) end
         commit(name, entries)
         return { Name = name, Count = #changes }
     elseif action == "RevertChanges" then
-        local changes = take(request)
+        const changes = take(request)
         for index = #changes, 1, -1 do History.revertGroup(changes[index].entries) end
         return { Count = #changes }
     end
     if EDITS[action] then
         assert(request.Record == nil or typeof(request.Record) == "boolean", "Record must be true or false")
         if request.Record == false or batch then
-            local entries, result = captured(function() return perform(action, request) end)
+            const entries, result = captured(function() return perform(action, request) end)
             if request.Record == false then
                 result.Change = remember(entries)
             else

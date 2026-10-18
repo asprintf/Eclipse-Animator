@@ -19,8 +19,8 @@ module.AutoGetMotor6D = AutoGetMotor6D
 module.KeyFrameSequanceToTable = ConvertToTable
 
 local IDENTITY = CFrame.new()
-local PREVIEW_INTERVAL = 1 / 60
-local easingScratch = {}
+const PREVIEW_INTERVAL = 1 / 60
+const easingScratch = {}
 
 local function lerpAlpha(timePos, t0, t1, easingStyle, easingDir)
 	if t1 <= t0 then
@@ -295,10 +295,10 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 				return nil
 			end
 
-			local Storage = require("KeyframeStorage")
-			local stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
-			local live = typeof(stamped) == "CFrame" and stamped or motor.C0
-			local rebase = Storage.restRebase(rig, sequence, saved, motor, live)
+			const Storage = require("KeyframeStorage")
+			const stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
+			const live = typeof(stamped) == "CFrame" and stamped or motor.C0
+			const rebase = Storage.restRebase(rig, sequence, saved, motor, live)
 			local bucket = {}
 			for _, record in saved.keys do
 				local frame = record.frame
@@ -490,6 +490,7 @@ local function applyPoseToRig(track, timePos)
 		end
 	end
 
+	if track._facial then track._facial.apply(timePos) end
 	if track._rig then
 		NativeJoints.flush(track._rig)
 		RigPose.assemble(track._rig)
@@ -497,6 +498,7 @@ local function applyPoseToRig(track, timePos)
 end
 
 local function resetTrackPose(track)
+    if track._facial then track._facial.restore() end
 	if not track.Motor6D or not track._poseApplied then
 		return
 	end
@@ -614,6 +616,7 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 		self._importPivot = PoseSpace.getImportPivot(rig, KeyFrameSequance)
 		self._worldRatio = PoseSpace.savedRatio(rig, KeyFrameSequance)
 		self._previewSamplers = buildPreviewSamplers(rig, KeyFrameSequance, self.Motor6D, recovery)
+        self._facial = require("FacialAnimation").preview(KeyFrameSequance, rig)
 		local fps = KeyFrameSequance:GetAttribute("FPS")
 		if typeof(fps) == "number" and fps == fps and fps >= 1 and fps <= 1000 then
 			self._previewFPS = fps
@@ -771,8 +774,9 @@ function module.previewGroup()
 			return
 		end
 
-		local nextTime = self.time + self.pending
-		self.pending = 0
+		const nextTime = self.time + self.pending - (self.remainder or 0)
+		self.pending %= PREVIEW_INTERVAL
+		self.remainder = self.pending
 		local wrapped = nextTime >= self.length
 		self.time = wrapped and nextTime % self.length or nextTime
 		for track in self.tracks do
@@ -785,6 +789,7 @@ function module.previewGroup()
 		self.tracks = {}
 		self.time = 0
 		self.pending = 0
+        self.remainder = 0
 		self.length = 0
 		for _, track in tracks do
 			self.tracks[track] = true

@@ -235,7 +235,7 @@ local function restoreMissing(rig)
 	assert(not Edit.blocked(), "Finish the current edit first")
 	assert(missing(rig) and table.find(refs.State.getProjectRigs(), rig), "This item is no longer missing")
 	refs.Finalize()
-	local before = rig.Parent
+	const before = rig.Parent
 	local function place(parent)
 		rig.Parent = parent
 		if parent and CameraRig.isRig(rig) then
@@ -243,7 +243,7 @@ local function restoreMissing(rig)
 		end
 
 		refs.RefreshStructure()
-		local timeline = refs.State.Timeline
+		const timeline = refs.State.Timeline
 		if rig:IsDescendantOf(workspace) then
 			timeline:ApplyPoseAtTime(rig, timeline:GetState().CurrentTime)
 		end
@@ -252,7 +252,7 @@ local function restoreMissing(rig)
 	end
 
 	place(workspace)
-	local after = rig.Parent
+	const after = rig.Parent
 	History.record(function()
 		place(before)
 	end, function()
@@ -263,16 +263,16 @@ end
 local function openMissing(rig)
 	Settings.close()
 	owner = rig
-	local restorable = not placeholder(rig)
+	const restorable = not placeholder(rig)
 	window = Tool.new(refs, "EclipseItemSettings", "MISSING ITEM", Vector2.new(290, restorable and 176 or 146), false, function()
 		window = nil
 		owner = nil
 	end)
-	local frame = window.frame
-	local title = Tool.label(frame, "Item", rig.Name, UDim2.fromOffset(12, 33), UDim2.new(1, -24, 0, 21))
+	const frame = window.frame
+	const title = Tool.label(frame, "Item", rig.Name, UDim2.fromOffset(12, 33), UDim2.new(1, -24, 0, 21))
 	title.TextWrapped = false
 	title.TextTruncate = Enum.TextTruncate.AtEnd
-	local note = Tool.label(
+	const note = Tool.label(
 		frame,
 		"Note",
 		restorable and "This item was deleted from the place. Its keys are kept."
@@ -285,14 +285,14 @@ local function openMissing(rig)
 	if restorable then
 		Tool.button(frame, "RestoreRig", "RESTORE TO WORKSPACE", UDim2.new(0, 12, 1, -66), UDim2.new(1, -24, 0, 24), function()
 			Settings.close()
-			local ok, err = pcall(restoreMissing, rig)
+			const ok, err = pcall(restoreMissing, rig)
 			if not ok then
 				Notification.show("RESTORE", (tostring(err):gsub("^.-:%d+: ", "")))
 			end
 		end)
 	end
 
-	local _, label = Tool.button(frame, "DeleteRig", "REMOVE FROM ANIMATION", UDim2.new(0, 12, 1, -36), UDim2.new(1, -24, 0, 24), function()
+	const _, label = Tool.button(frame, "DeleteRig", "REMOVE FROM ANIMATION", UDim2.new(0, 12, 1, -36), UDim2.new(1, -24, 0, 24), function()
 		Settings.close()
 		refs.Remove(rig)
 	end)
@@ -303,7 +303,7 @@ end
 
 function Settings.open(rig)
 	if refs and refs.Active() and refs.Remove and missing(rig) and table.find(refs.State.getProjectRigs(), rig) then
-		local ok, err = pcall(openMissing, rig)
+		const ok, err = pcall(openMissing, rig)
 		if not ok then
 			warn("Eclipse could not open the missing item menu:", err)
 			Settings.close()

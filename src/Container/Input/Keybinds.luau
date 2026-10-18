@@ -70,7 +70,7 @@ local cameraActions = {
 	CycleCameraGrid = true,
 	RotateCameraGrid = true,
 }
-local gridActions = {
+const gridActions = {
 	ToggleCameraGrid = true,
 	CycleCameraGrid = true,
 	RotateCameraGrid = true,
@@ -114,6 +114,7 @@ local function dispatch(
 	repeating: string?,
 	studioAction: string?
 ): boolean
+	if GraphRootState.LimbPointSetupActive then return true end
 	if
 		GraphRootState.ViewportBoxSelecting
 		or GraphRootState.WorkspaceSelection and not Shortcuts.matches("StudioSelection", input)
@@ -150,6 +151,7 @@ local function dispatch(
 		if
 			navigation.isWalkingInput
 			and navigation.isWalkingInput(input)
+			and not Shortcuts.matches("TogglePlayback", input)
 			and not Shortcuts.matches("ToggleCameraWASD", input)
 			and not Shortcuts.matches("ToggleCameraQE", input)
 		then
@@ -210,7 +212,7 @@ local function dispatch(
 					input
 				))
 				or Shortcuts.matches("StudioSelection", input)
-				or (Shortcuts.matches("TogglePlayback", input) and UserInputService.inWidget())
+				or Shortcuts.matches("TogglePlayback", input)
 				or (Shortcuts.matches("ToggleAxisSpace", input) and UserInputService.inWidget())
 				or Shortcuts.matches("StepSingleFrameLeft", input)
 				or Shortcuts.matches("StepSingleFrameRight", input)
@@ -373,6 +375,7 @@ local function init()
 		table.clear(repeats)
 		for _, id in
 			{
+				"TogglePlayback",
 				"StepSingleFrameLeft",
 				"StepSingleFrameRight",
 				"JumpSingleKeyframeLeft",
@@ -529,6 +532,7 @@ local function init()
 
 				for _, action in
 					{
+						"TogglePlayback",
 						"StepSingleFrameLeft",
 						"StepSingleFrameRight",
 						"JumpSingleKeyframeLeft",

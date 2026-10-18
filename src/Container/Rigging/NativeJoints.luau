@@ -38,6 +38,9 @@ local function recover(constraint)
 
 	constraint.Transform =
 		rescale(constraint:GetAttribute("EclipseConstraintTransform") or CFrame.identity, scale)
+	local kinematic = constraint:GetAttribute("EclipseConstraintKinematic")
+	if kinematic ~= nil then constraint.IsKinematic = kinematic end
+	constraint:SetAttribute("EclipseConstraintKinematic", nil)
 	constraint.Enabled = enabled
 	constraint:SetAttribute("EclipseConstraintEnabled", nil)
 	constraint:SetAttribute("EclipseConstraintTransform", nil)
@@ -245,6 +248,12 @@ function Joints.prepare(rig)
 			constraint:SetAttribute("EclipseConstraintEnabled", constraint.Enabled)
 			constraint:SetAttribute("EclipseConstraintTransform", constraint.Transform)
 			constraint:SetAttribute("EclipseConstraintRestC0", a.CFrame)
+			constraint:SetAttribute("EclipseConstraintKinematic", constraint.IsKinematic)
+			constraint.IsKinematic = false
+			constraint.Enabled = true
+			table.insert(entry.connections, constraint:GetPropertyChangedSignal("IsKinematic"):Connect(function()
+				if constraint.IsKinematic then constraint.IsKinematic = false end
+			end))
 			if not borrowed then motor.Parent = constraint.Parent end
 			occupied[b.Parent] = motor
 			claimed[b.Parent] = true
@@ -270,22 +279,20 @@ function Joints.applyWorlds(rig, desired)
 				continue
 			end
 
-			if a.CFrame ~= motor.C0 or constraint.Transform ~= CFrame.identity then
-				a.CFrame = motor.C0
-				constraint.Transform = CFrame.identity
-
-				constraint.Enabled = false
-				constraint.Enabled = true
+			local rest = rescale(row.restC0, rig:GetScale() / entry.scale)
+			local transform = rest:Inverse() * motor.C0
+			if constraint.Transform ~= transform then
+				constraint.Transform = transform
 			end
 		end
 	end
 
-	if not next(desired) then
+	if not next(desired) and not (entry and next(entry.rows)) then
 		return
 	end
 
 	local map, parts, seen = {}, {}, {}
-	local welds = {}
+	const welds = {}
 	local passive = RigTraversal.passiveMotors(rig)
 
 	local function part(value)
@@ -295,7 +302,7 @@ function Joints.applyWorlds(rig, desired)
 		end
 	end
 
-	for _, item in RigTraversal.rigDescendants(rig) do
+	for _, item in RigTraversal.activeObjects(rig) do
 		if item:IsA("BasePart") then
 			part(item)
 		elseif
@@ -362,7 +369,7 @@ function Joints.applyWorlds(rig, desired)
 	end
 
 	if #welds > 0 then
-		local reached = {}
+		const reached = {}
 		for value, joint in map do
 			reached[value] = true
 			reached[joint.Part0] = true
@@ -379,14 +386,14 @@ function Joints.applyWorlds(rig, desired)
 
 	local worlds, visiting = {}, {}
 
-	local Parenting = require("Parenting")
+	const Parenting = require("Parenting")
 
 	local function world(value)
 		if worlds[value] then
 			return worlds[value]
 		end
 
-		local joint = map[value]
+		const joint = map[value]
 		if
 			desired[value]
 			and (
@@ -410,22 +417,35 @@ function Joints.applyWorlds(rig, desired)
 		return frame
 	end
 
-	local frames = {}
+	local moved, frames = {}, {}
 	for _, value in parts do
-		table.insert(frames, world(value))
+		local frame = world(value)
+		if not value.CFrame:FuzzyEq(frame, 1e-6) then
+			table.insert(moved, value)
+			table.insert(frames, frame)
+		end
 	end
 
-	if #parts > 0 then
-		workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+	if #moved > 0 then
+		workspace:BulkMoveTo(moved, frames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 
-function Joints.flush(rig)
+function Joints.flush(rig, externalWorld)
 	if not rig then
 		return
 	end
 
-	Joints.applyWorlds(rig, {})
+	local desired = {}
+	for _, joint in RigTraversal.externalMotors(rig) do
+		if joint:IsA("Motor6D") and joint.Enabled and joint.Part0 and joint.Part1 then
+			if not joint.Part0:IsDescendantOf(rig) or not joint.Part1:IsDescendantOf(rig) then
+				local parent = RigTraversal.passiveMotors(rig)[joint] and joint.Part1 or joint.Part0
+				desired[parent] = externalWorld and externalWorld(parent) or parent.CFrame
+			end
+		end
+	end
+	Joints.applyWorlds(rig, desired)
 	require("RigPose").syncAccessories(rig)
 end
 

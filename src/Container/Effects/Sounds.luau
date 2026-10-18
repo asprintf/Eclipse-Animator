@@ -3,6 +3,7 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 local StudioAudio = require("StudioAudio")
 local Data = require("SoundData")
+local Timing = require("EclipseSoundTiming")
 local Events = require("Events")
 local LocalAudio = require("LocalAudio")
 local Sounds = {}
@@ -172,19 +173,32 @@ function Sounds.play(rig, event, elapsed, timeline)
 
 		local sound = entry.sound
 		local speed = Data.speed(data.Speed)
-		local offset = math.max(0, elapsed) * speed
+		local offset, gain = Timing.sample(data, math.max(0, elapsed), sound.TimeLength)
 		stop(entry)
-		if not rig.Parent or sound.TimeLength <= 0 or not data.Looped and offset >= sound.TimeLength then
+		if not rig.Parent or offset == nil then
 			continue
 		end
 
 		sound.Looped = data.Looped == true
-        if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
-        sound.Volume = Data.volume(data.Volume)
+		sound.Volume = Data.volume(data.Volume) * gain
 		sound.PlaybackSpeed = speed
 		sound.TimePosition = offset
+		entry.data, entry.start = data, event.Frame / timeline:GetState().FPS
 		active[entry] = true
 		sound.Playing = true
+	end
+end
+
+function Sounds.update(time)
+	for entry in active do
+		local sound = entry.sound
+		local offset, gain = Timing.sample(entry.data, time - entry.start, sound.TimeLength)
+		if offset == nil or not entry.rig.Parent then
+			stop(entry)
+		else
+			sound.Volume = Data.volume(entry.data.Volume) * gain
+			if math.abs(sound.TimePosition - offset) > 0.12 then sound.TimePosition = offset end
+		end
 	end
 end
 
@@ -229,15 +243,14 @@ function Sounds.scrub(timeline, time)
 
 				local sound = entry.sound
 				local speed = Data.speed(data.Speed)
-				local offset = (time - start) * speed
-				if sound.SoundId ~= id or not sound.IsLoaded or sound.TimeLength <= 0 or not data.Looped and offset >= sound.TimeLength then
+				local offset, gain = Timing.sample(data, time - start, sound.TimeLength)
+				if sound.SoundId ~= id or not sound.IsLoaded or offset == nil then
 					continue
 				end
 
 				wanted[entry] = true
 				sound.Looped = data.Looped == true
-        if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
-        sound.Volume = Data.volume(data.Volume)
+				sound.Volume = Data.volume(data.Volume) * gain
 				sound.PlaybackSpeed = speed
 				if
 					not active[entry]

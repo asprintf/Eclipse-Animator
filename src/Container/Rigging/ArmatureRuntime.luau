@@ -487,7 +487,7 @@ function Runtime.attach(arm, rig, data, fit, scale)
 	end
 
 	entry.armatureObjects = {}
-	local armatureProperties = {}
+	const armatureProperties = {}
 	for _, armature in data.armatures or {} do
 		if typeof(armature) == "table" and typeof(armature.name) == "string" then
 			armatureProperties[armature.name] = armature.properties
@@ -496,7 +496,7 @@ function Runtime.attach(arm, rig, data, fit, scale)
 	end
 
 	for _, object in data.objects or {} do
-		local defaults = table.clone(object.properties or {})
+		const defaults = table.clone(object.properties or {})
 		for key, value in armatureProperties[object.name] or {} do
 			if defaults[key] == nil then
 				defaults[key] = value
@@ -667,9 +667,9 @@ function Runtime.attach(arm, rig, data, fit, scale)
 		end
 	end
 
-	local followBone = Binding.followers(data)
+	const followBone = Binding.followers(data)
 	for name, object in entry.objects do
-		local node = object.data.type == "ARMATURE" and entry.nodes[followBone(name) or ""]
+		const node = object.data.type == "ARMATURE" and entry.nodes[followBone(name) or ""]
 		if node and node.object ~= object then
 			object.follow =
 				{ node = node, offset = M.mul(M.inverse(node.initialWorld), object.original) }
@@ -1908,7 +1908,7 @@ function Runtime.evaluate(rig, force)
 			end
 
 			local function followObject(object)
-				local follow = object.follow
+				const follow = object.follow
 				if follow and not object.followed then
 					object.followed = true
 					object.matrix = M.mul(evaluateNode(follow.node), follow.offset)

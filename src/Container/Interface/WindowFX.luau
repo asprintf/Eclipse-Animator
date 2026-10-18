@@ -374,8 +374,8 @@ local function isToolWindow(gui)
 		return true
 	end
 
-	local frame = gui:FindFirstChild("Window", true)
-	local header = frame and frame:FindFirstChild("Header")
+	const frame = gui:FindFirstChild("Window", true)
+	const header = frame and frame:FindFirstChild("Header")
 	return header ~= nil
 		and header:FindFirstChild("Close") ~= nil
 		and frame:FindFirstChild("MinimumSize") ~= nil
@@ -390,9 +390,9 @@ function WindowFX.releaseTools(parent, owner)
 end
 
 function WindowFX.recoverOrphanedTools(parent)
-	local owners = {}
+	const owners = {}
 	for _, gui in parent:GetChildren() do
-		local token = gui:GetAttribute("EclipseInstance")
+		const token = gui:GetAttribute("EclipseInstance")
 		if token ~= nil then
 			owners[token] = true
 		end
@@ -400,7 +400,7 @@ function WindowFX.recoverOrphanedTools(parent)
 
 	for _, gui in parent:GetChildren() do
 		if isToolWindow(gui) then
-			local owner = gui:GetAttribute("EclipseToolOwner")
+			const owner = gui:GetAttribute("EclipseToolOwner")
 			if owner == nil or not owners[owner] then
 				gui:Destroy()
 			end
@@ -408,7 +408,7 @@ function WindowFX.recoverOrphanedTools(parent)
 	end
 end
 
-local SOLID_PROPERTIES = {
+const SOLID_PROPERTIES = {
 	"AnchorPoint",
 	"Position",
 	"Size",
@@ -432,7 +432,7 @@ function WindowFX.solidify(group)
 		return group
 	end
 
-	local frame = Instance.new("Frame")
+	const frame = Instance.new("Frame")
 	for _, property in SOLID_PROPERTIES do
 		frame[property] = group[property]
 	end

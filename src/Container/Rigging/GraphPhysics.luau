@@ -36,6 +36,7 @@ local TOGGLE_DISABLED_ICON = Color3.fromRGB(64, 64, 64)
 local TOGGLE_DISABLED_GRADIENT =
 	ColorSequence.new(Color3.fromRGB(132, 132, 132), Color3.fromRGB(88, 88, 88))
 
+local lastKeyFrames = setmetatable({}, { __mode = "k" })
 local defaultImageColors = {}
 local defaultGradientColors = {}
 local defaultBackgroundColors = {}
@@ -110,7 +111,7 @@ local function liveMotor(motor)
 		return true
 	end
 
-	local part = motor.Part1
+	const part = motor.Part1
 	return typeof(part) ~= "Instance" or part.Parent ~= nil
 end
 
@@ -155,14 +156,19 @@ return function(Timeline)
 
 		for motor, bucket in pairs(contentBuckets()) do
 			if bucket and liveMotor(motor) then
-				for frameNumber, key in pairs(bucket) do
-					if
-						GraphCurves.hasKeyContent(bucket, key)
-						and (not lastFrame or frameNumber > lastFrame)
-					then
-						lastFrame = frameNumber
+				local revision = require("cache").revision()
+				local saved = lastKeyFrames[bucket]
+				if not saved or saved.revision ~= revision then
+					local ending
+					for frameNumber, key in bucket do
+						if (not ending or frameNumber > ending) and GraphCurves.hasKeyContent(bucket, key) then
+							ending = frameNumber
+						end
 					end
+					saved = { revision = revision, frame = ending }
+					lastKeyFrames[bucket] = saved
 				end
+				if saved.frame and (not lastFrame or saved.frame > lastFrame) then lastFrame = saved.frame end
 			end
 		end
 
@@ -376,7 +382,7 @@ return function(Timeline)
 		end
 
 		self:InvalidateMotorListCache()
-		local owner = root:IsA("Model") and root or root:FindFirstAncestorOfClass("Model")
+		const owner = root:IsA("Model") and root or root:FindFirstAncestorOfClass("Model")
 		local motors = Parenting.collectMotors(root)
 		if root:IsA("Motor6D") and root.Part0 and root.Part1 then
 			table.insert(motors, root)

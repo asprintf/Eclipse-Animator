@@ -241,7 +241,7 @@ local function process(timeline, first, last, inclusive)
 	end)
 	Playback.didFire = #due > 0 or Playback.didFire
 	for _, entry in due do
-		local event = entry.event
+		const event = entry.event
 		if type(event.CodeBegin) == "string" and event.CodeBegin:match("%S") or type(event.CodeEnd) == "string" and event.CodeEnd:match("%S") then
 			require("Notification").showOnce("LUA PREVIEW UNAVAILABLE", "Custom Lua event previews are temporarily unavailable. Your code is still saved and included in module exports.", 7, "EclipseLuaPreviewUnavailable")
 		end
@@ -268,6 +268,7 @@ function Playback.advance(timeline, startTime, dt, finish, looping, first)
 	local stop = startTime + dt
 	if not looping or finish <= 0 then
 		process(timeline, startTime, math.min(stop, finish), inclusive)
+		Sounds.update(math.min(stop, finish))
 		if stop >= finish then
 			playing = false
 		end
@@ -285,6 +286,7 @@ function Playback.advance(timeline, startTime, dt, finish, looping, first)
 	end
 
 	process(timeline, from, stop, inclusive)
+	Sounds.update(stop)
 end
 
 function Playback.clear()

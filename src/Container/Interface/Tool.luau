@@ -166,6 +166,7 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
     if dockable and not refs.Plugin then refs = table.clone(refs) refs.Plugin = require("ProjectData").getPlugin() end
 	local self = { connections = {}, closed = false, busy = false }
 	local desiredSize = size
+	local minimumSize = options and options.MinimumSize or size
 	local saveSize, fitWindow
 	local floatingPosition
 	local gui = Tool.make("ScreenGui", refs.ScreenGui.Parent, name, {
@@ -177,14 +178,16 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 	gui:SetAttribute("EclipseOwnedUI", true)
 	gui:SetAttribute("EclipseToolWindow", true)
 	gui:SetAttribute("EclipseToolOwner", refs.ScreenGui:GetAttribute("EclipseInstance"))
+    require("Visibility").watch(gui, true)
 	local frame = Tool.make("Frame", gui, "Window", {
+		Visible = false,
 		Size = UDim2.fromOffset(size.X, size.Y),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Active = true,
 		ZIndex = 10,
 	})
-	Tool.make("UISizeConstraint", frame, "MinimumSize", { MinSize = options and options.Scrollable and Vector2.new(100, 100) or size })
+	Tool.make("UISizeConstraint", frame, "MinimumSize", { MinSize = options and options.Scrollable and Vector2.new(100, 100) or minimumSize })
 	Surface.fill(frame)
 	local header, _, drag = Chrome.header(frame, title, nil, dockable and 115 or 42)
 	local dockText
@@ -211,6 +214,8 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			ZIndex = frame.ZIndex,
 		})
 
+	end
+	if options and (options.Scrollable or options.FitToViewport) then
 		local function fit()
 			if self.closed or self.docked then
 				return
@@ -227,21 +232,22 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			saveSize = require("SizeableWindows").attach({
 				frame = frame,
 				mouse = refs.State and refs.State.mouse,
-				minSize = Vector2.new(240, 180),
+				minSize = options.MinimumSize or Vector2.new(240, 180),
 				settingKey = name .. "WindowSize",
 				onResize = function(width, height)
 					desiredSize = Vector2.new(width, height)
 					fit()
 				end,
 			})
+			desiredSize = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset)
 		end
 		task.defer(fit)
 	end
-    if not saveSize and not transient then
+    if not saveSize and not transient and not (options and options.Resizable == false) then
         saveSize = require("SizeableWindows").attach({
             frame = frame,
             mouse = refs.State and refs.State.mouse,
-            minSize = size,
+            minSize = minimumSize,
             maxSize = Vector2.new(2494, 1320),
             settingKey = name .. "WindowSize",
             onResize = function(width, height) desiredSize = Vector2.new(width, height) end,
@@ -529,7 +535,7 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 			end
 		end)
 	)
-	local host = refs.Plugin or require("ProjectData").getPlugin()
+	const host = refs.Plugin or require("ProjectData").getPlugin()
 	if host and host.Unloading then
 		table.insert(
 			lifetime,
@@ -569,7 +575,9 @@ function Tool.new(refs, name, title, size, dockable, onClose, options)
 		if not self.closed then
 			if options and options.BeforeOpen then options.BeforeOpen(frame, gui) end
 			Theme.applyTree(frame)
+			if self.closed then return end
 			FX.pop(frame)
+			frame.Visible = true
 		end
 	end)
 	return self

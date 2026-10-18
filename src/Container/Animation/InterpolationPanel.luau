@@ -112,6 +112,7 @@ function Window.open(kind)
 	local letter = kind == "Letterbox"
 	local width = letter and 480 or 360
 	local height = letter and 504 or 380
+	local minimumSize = letter and Vector2.new(320, 260) or Vector2.new(width, height)
 	local item = {
 		draft = Model.defaults(
 			kind,
@@ -146,12 +147,12 @@ function Window.open(kind)
 			windows[kind] = nil
 			Picker.close()
 			Interpolation.close()
-		end
+		end,
+		{ MinimumSize = minimumSize, FitToViewport = letter, Resizable = true }
 	)
 	item.tool = tool
 	windows[kind] = item
 	local frame = tool.frame
-	frame.MinimumSize.MinSize = Vector2.new(width, letter and 420 or 380)
 	local scroll = Tool.make("ScrollingFrame", frame, "Settings", {
 		Position = UDim2.new(0, 12, 0, 36),
 		Size = UDim2.new(1, -24, 1, -96),
@@ -195,7 +196,7 @@ function Window.open(kind)
 		end
 
 		local w =
-			math.max(width - 28, scroll.AbsoluteSize.X / math.max(0.01, Motion.scale(scroll)) - 4)
+			math.max(minimumSize.X - 28, scroll.AbsoluteSize.X / math.max(0.01, Motion.scale(scroll)) - 4)
 		local body = Tool.make(
 			"Frame",
 			scroll,
@@ -455,10 +456,6 @@ function Window.open(kind)
 			y += 28
 		end
 
-		if letter then
-			frame.Size = UDim2.fromOffset(width, y + 100)
-		end
-
 		body.Size = UDim2.fromOffset(w, y)
 		scroll.CanvasSize = UDim2.fromOffset(0, y)
 		Theme.applyTree(body)
@@ -497,14 +494,7 @@ function Window.open(kind)
 			end
 		end
 	)
-	Sizeable.attach({
-		frame = frame,
-		mouse = refs.Mouse or refs.Plugin:GetMouse(),
-		minSize = Vector2.new(width, letter and 420 or 380),
-		maxSize = Vector2.new(720, 900),
-		settingKey = "Eclipse" .. id .. "CreatorPersistent",
-		onResize = render,
-	})
+	table.insert(tool.connections, scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(render))
 	render()
 	centered(frame)
 	return frame

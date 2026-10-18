@@ -32,6 +32,7 @@ local pendingCommand
 
 local function active()
 	return refs
+        and not refs.State.LimbPointSetupActive
 		and refs.ScreenGui.Enabled
 		and (
 			refs.AnimatorFrame.Visible
@@ -66,13 +67,21 @@ local function request(path, body)
 
 	if not ok or not result.Success then
 		if not ok then
-			accessError = not Http.HttpEnabled
-					and "Enable HTTP Requests in Studio's Experience Settings to connect Eclipse Video."
-				or "Cannot reach Eclipse Video on this computer. Open the companion and check its local connection."
+            local message = string.lower(tostring(result))
+            if string.find(message, "permission", 1, true) or string.find(message, "denied", 1, true) or string.find(message, "not allowed", 1, true) then
+                accessError = "Allow Eclipse Animator HTTP access to 127.0.0.1 in Studio's plugin permissions, then retry."
+            elseif string.find(message, "connectfail", 1, true) then
+                accessError = "No connection to Eclipse Video on port 49185. Open the companion, then retry."
+            elseif string.find(message, "timedout", 1, true) or string.find(message, "timeout", 1, true) then
+                accessError = "Eclipse Video did not respond. Restart the companion, then retry."
+            else
+                accessError = "Studio could not reach Eclipse Video. Check the companion and plugin HTTP permissions, then retry."
+            end
 		end
 
+        if ok then accessError = "Eclipse Video returned HTTP " .. tostring(result.StatusCode) .. ". Retry the connection." end
 		if ok and (result.StatusCode == 403 or result.StatusCode == 401) then
-			accessError = "The companion rejected the connection. Update the companion and reconnect."
+			accessError = "The companion rejected the connection. Restart it, then retry."
 			local parsed, data = pcall(Http.JSONDecode, Http, result.Body)
 			if parsed and typeof(data) == "table" and typeof(data.error) == "string" then
 				accessError = data.error
@@ -89,7 +98,10 @@ local function request(path, body)
 
 	local parsed, data = pcall(Http.JSONDecode, Http, result.Body)
 	if not parsed or typeof(data) ~= "table" then
+        accessError = "The local service returned an invalid response. Restart Eclipse Video, then retry."
 		connected = false
+        response = nil
+        changed()
 		return nil
 	end
 
@@ -118,6 +130,8 @@ local function hello()
 	if data.app ~= "Eclipse Video" or data.protocol ~= 1 then
 		connected = false
 		ownsSession = false
+        accessError = "Port 49185 is not responding as Eclipse Video. Check which app is using it."
+        changed()
 		return false
 	end
 
@@ -263,10 +277,22 @@ function Video.subscribe(callback)
 	end
 end
 
+function Video.retry()
+    if closed then return end
+    enabled = true
+    connected = false
+    accessError = nil
+    lastHello = 0
+    nextSend = 0
+    refs.Plugin:SetSetting("EclipseVideoSync", true)
+    changed()
+end
+
 function Video.setEnabled(value)
 	enabled = value
 	if not enabled then
 		lastStart = nil
+        accessError = nil
 	end
 
 	refs.Plugin:SetSetting("EclipseVideoSync", enabled)

@@ -3,8 +3,8 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 
-local ID = "Emit"
-local LIMIT = 100000
+const ID = "Emit"
+const LIMIT = 100000
 local EmitKeys = {}
 
 EmitKeys.ID = ID
@@ -24,7 +24,7 @@ function EmitKeys.count(value)
 end
 
 function EmitKeys.default(rig)
-	local count = tonumber(rig:GetAttribute("EmitCount"))
+	const count = tonumber(rig:GetAttribute("EmitCount"))
 	return count and count == count and EmitKeys.count(count) or 1
 end
 

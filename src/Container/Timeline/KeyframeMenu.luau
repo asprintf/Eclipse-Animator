@@ -1947,7 +1947,7 @@ function KeyframeMenu.init(refs)
 			return
 		end
 
-		local kfs = frozenSelection
+		const kfs = frozenSelection
 		if
 			kfs
 			and #kfs > 0

@@ -211,7 +211,7 @@ function HeadStabilizer.solve(motor, rotation, motors, map)
 	MotorMath.restoreTrackParentLockedDescendants(locked)
 end
 
-local orderCache = setmetatable({}, { __mode = "k" })
+const orderCache = setmetatable({}, { __mode = "k" })
 
 local function cachedOrder(motors, map)
 	local cached = orderCache[motors]

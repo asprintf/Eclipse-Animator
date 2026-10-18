@@ -55,6 +55,7 @@ local function push(stack, item)
 end
 
 local function isActive()
+    if GraphRootState.LimbPointSetupActive then return true end
 	if GraphRootState.WorkspaceSelection then
 		return false
 	end
@@ -82,33 +83,33 @@ local placement = { parts = {}, scales = {}, pivots = {} }
 local placementParts = {}
 local placementModels = {}
 local placementRefreshAt = 0
-local PLACEMENT_REFRESH = 2
-local SELECTION_LIMIT = 512
-local RECORDING_TIMEOUT = 30
-local PLACEMENT_LIMIT = 2048
-local PLACEMENT_FULL_REFRESH = 10
-local ownLabels = {}
-local rigCandidates = setmetatable({}, { __mode = "k" })
-local watchedParts = {}
-local movedParts = {}
-local knownRigs = {}
-local NativeInput = game:GetService("UserInputService")
+const PLACEMENT_REFRESH = 2
+const SELECTION_LIMIT = 512
+const RECORDING_TIMEOUT = 30
+const PLACEMENT_LIMIT = 2048
+const PLACEMENT_FULL_REFRESH = 10
+const ownLabels = {}
+const rigCandidates = setmetatable({}, { __mode = "k" })
+const watchedParts = {}
+const movedParts = {}
+const knownRigs = {}
+const NativeInput = game:GetService("UserInputService")
 local placementLive = false
 local placementDirty = true
 local placementFullAt = 0
-local studioBase = { undo = nil, redo = nil }
-local trackedParents = setmetatable({}, { __mode = "k" })
-local trackedLinks = {}
-local probeParent = Instance.new("Folder")
-local PARENT_LIMIT = 256
-local REVERT_TIMEOUT = 1
-local SENTINEL = "EclipseAnimator_Session"
-local NATIVE_ECHO = 0.5
-local ARM_ECHO = 0.25
-local SHORTCUT_ECHO = 0.5
-local ARM_RETRY = 1
-local armSelection = {}
-local shortcutRoutes = { undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
+const studioBase = { undo = nil, redo = nil }
+const trackedParents = setmetatable({}, { __mode = "k" })
+const trackedLinks = {}
+const probeParent = Instance.new("Folder")
+const PARENT_LIMIT = 256
+const REVERT_TIMEOUT = 1
+const SENTINEL = "EclipseAnimator_Session"
+const NATIVE_ECHO = 0.5
+const ARM_ECHO = 0.25
+const SHORTCUT_ECHO = 0.5
+const ARM_RETRY = 1
+const armSelection = {}
+const shortcutRoutes = { undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
 local armed = false
 local armPending = false
 local armForce = false
@@ -125,12 +126,12 @@ local uiModule = nil
 
 local function studioTop()
 	local undoName, redoName = nil, nil
-	local okUndo, canUndo, nameUndo = pcall(ChangeHistoryService.GetCanUndo, ChangeHistoryService)
+	const okUndo, canUndo, nameUndo = pcall(ChangeHistoryService.GetCanUndo, ChangeHistoryService)
 	if okUndo and canUndo then
 		undoName = nameUndo or ""
 	end
 
-	local okRedo, canRedo, nameRedo = pcall(ChangeHistoryService.GetCanRedo, ChangeHistoryService)
+	const okRedo, canRedo, nameRedo = pcall(ChangeHistoryService.GetCanRedo, ChangeHistoryService)
 	if okRedo and canRedo then
 		redoName = nameRedo or ""
 	end
@@ -139,7 +140,7 @@ local function studioTop()
 end
 
 local function sameSelection()
-	local current = Selection:Get()
+	const current = Selection:Get()
 	if #current ~= armSelectionCount then
 		return false
 	end
@@ -155,7 +156,7 @@ end
 
 local function untrackObject(object)
 	trackedParents[object] = nil
-	local link = trackedLinks[object]
+	const link = trackedLinks[object]
 	if link then
 		trackedLinks[object] = nil
 		link:Disconnect()
@@ -165,7 +166,7 @@ end
 local function trackObject(object, parent)
 	trackedParents[object] = parent
 	if not trackedLinks[object] then
-		local ok, link = pcall(function()
+		const ok, link = pcall(function()
 			return object.Destroying:Connect(function()
 				untrackObject(object)
 			end)
@@ -194,7 +195,7 @@ local function recordingOpen()
 		return true
 	end
 
-	local ok, open = pcall(ChangeHistoryService.IsRecordingInProgress, ChangeHistoryService)
+	const ok, open = pcall(ChangeHistoryService.IsRecordingInProgress, ChangeHistoryService)
 	return ok and open == true
 end
 
@@ -209,13 +210,13 @@ local function trackSelection()
 		count += 1
 	end
 
-	local camera = workspace.CurrentCamera
+	const camera = workspace.CurrentCamera
 	for _, object in Selection:Get() do
 		if count >= PARENT_LIMIT then
 			break
 		end
 
-		local parent = object.Parent
+		const parent = object.Parent
 		if parent and trackedParents[object] == nil and not (camera and object:IsDescendantOf(camera)) then
 			trackObject(object, parent)
 			count += 1
@@ -225,13 +226,13 @@ end
 
 local function pruneSelection(forgetDeleted)
 	selectionDirty = false
-	local current = {}
+	const current = {}
 	for _, object in Selection:Get() do
 		current[object] = true
 	end
 
 	for object in trackedParents do
-		local parent = object.Parent
+		const parent = object.Parent
 		if parent == nil then
 			if forgetDeleted then
 				untrackObject(object)
@@ -261,7 +262,7 @@ local function markStudioBase()
 end
 
 local function studioChanged()
-	local undoName, redoName = studioTop()
+	const undoName, redoName = studioTop()
 	if undoName == studioBase.undo and redoName == studioBase.redo then
 		return undoName ~= nil and (studioEdited or deletionPending())
 	end
@@ -284,7 +285,7 @@ local function projectBusy()
 		return true
 	end
 
-	local timeline = GraphRootState.Timeline
+	const timeline = GraphRootState.Timeline
 	return timeline ~= nil and timeline.IsExportLocked ~= nil and timeline:IsExportLocked() == true
 end
 
@@ -294,18 +295,18 @@ local function sessionOpen()
 	end
 
 	if activeCheckFn then
-		local ok, result = pcall(activeCheckFn)
+		const ok, result = pcall(activeCheckFn)
 		if ok and result == true then
 			return true
 		end
 	end
 
 	if uiModule == nil then
-		local ok, module = pcall(require, "UI")
+		const ok, module = pcall(require, "UI")
 		uiModule = ok and module or false
 	end
 
-	local gui = uiModule and uiModule.EclipseGUI
+	const gui = uiModule and uiModule.EclipseGUI
 	return typeof(gui) == "Instance"
 		and gui.Enabled
 		and gui:GetAttribute("EclipseConfirmationOpen") == true
@@ -319,8 +320,8 @@ local function armStudio()
 		return false
 	end
 
-	local current = Selection:GetAttribute(SENTINEL)
-	local base = if current == 1 or current == 2 then 3 else 1
+	const current = Selection:GetAttribute(SENTINEL)
+	const base = if current == 1 or current == 2 then 3 else 1
 	clearStudioStack()
 	armed = true
 	Selection:SetAttribute(SENTINEL, base)
@@ -343,7 +344,7 @@ end
 
 local function disarmStudio()
 	armPending, armForce = false, false
-	local tagged = Selection:GetAttribute(SENTINEL) ~= nil
+	const tagged = Selection:GetAttribute(SENTINEL) ~= nil
 	if tagged then
 		Selection:SetAttribute(SENTINEL, nil)
 	end
@@ -372,7 +373,7 @@ local function maintainArm(strict)
 		return
 	end
 
-	local undoName, redoName = studioTop()
+	const undoName, redoName = studioTop()
 	if undoName == SENTINEL and redoName == SENTINEL and not armPending then
 		return
 	end
@@ -386,7 +387,7 @@ local function maintainArm(strict)
 		return
 	end
 
-	local ok, err = pcall(armStudio)
+	const ok, err = pcall(armStudio)
 	if not ok then
 		armed = false
 		armRetryAt = os.clock() + ARM_RETRY
@@ -394,7 +395,7 @@ local function maintainArm(strict)
 		return
 	end
 
-	local armedUndo, armedRedo = studioTop()
+	const armedUndo, armedRedo = studioTop()
 	if err and not (armedUndo == SENTINEL and armedRedo == SENTINEL) then
 		armRetryAt = os.clock() + ARM_RETRY
 	end
@@ -457,7 +458,7 @@ local function placementRoot(part)
 end
 
 local function forgetRigParts(rig)
-	local cached = rigCandidates[rig]
+	const cached = rigCandidates[rig]
 	if cached then
 		for _, connection in cached.connections do
 			connection:Disconnect()
@@ -468,13 +469,13 @@ local function forgetRigParts(rig)
 end
 
 local function rigParts(rig)
-	local cached = rigCandidates[rig]
+	const cached = rigCandidates[rig]
 	if cached and not cached.dirty then
 		return cached.parts
 	end
 
 	forgetRigParts(rig)
-	local entry = { parts = {}, dirty = false, connections = {} }
+	const entry = { parts = {}, dirty = false, connections = {} }
 	if rig:IsA("BasePart") then
 		table.insert(entry.parts, rig)
 	end
@@ -499,7 +500,7 @@ local function rigParts(rig)
 end
 
 local function unwatchPart(part)
-	local links = watchedParts[part]
+	const links = watchedParts[part]
 	if links then
 		links:Disconnect()
 		watchedParts[part] = nil
@@ -556,18 +557,18 @@ local function refreshPlacementParts(force)
 
 	table.clear(placementParts)
 	table.clear(placementModels)
-	local animated = require("RawState").Timeline.MotorByPart or {}
-	local CameraRig = require("CameraRig")
-	local MasterControl = require("MasterControl")
-	local current = {}
+	const animated = require("RawState").Timeline.MotorByPart or {}
+	const CameraRig = require("CameraRig")
+	const MasterControl = require("MasterControl")
+	const current = {}
 	for _, rig in rigs do
 		if typeof(rig) ~= "Instance" or not rig.Parent or CameraRig.isRig(rig) then
 			continue
 		end
 
 		current[rig] = true
-		local master = MasterControl.get(rig)
-		local driven = master and master.Part1
+		const master = MasterControl.get(rig)
+		const driven = master and master.Part1
 		if rig:IsA("Model") then
 			table.insert(placementModels, rig)
 		end
@@ -589,7 +590,7 @@ local function refreshPlacementParts(force)
 		end
 	end
 
-	local wanted = {}
+	const wanted = {}
 	for _, part in placementParts do
 		wanted[part] = true
 		watchPart(part)
@@ -639,7 +640,7 @@ local function settlePlacement()
 end
 
 local function captureSelection(target)
-	local animated = require("RawState").Timeline.MotorByPart or {}
+	const animated = require("RawState").Timeline.MotorByPart or {}
 	local count = 0
 
 	local function add(part)
@@ -680,7 +681,7 @@ local function captureSelection(target)
 end
 
 local function writeDefault(raw, motor, value)
-	local Properties = require("Properties")
+	const Properties = require("Properties")
 	motor.Part1:SetAttribute("Default", require("Document").pack(value))
 	raw.DefaultPose[motor] = Properties.encode(value)
 	Properties.setValue(motor, value)
@@ -690,7 +691,7 @@ local function applyPlacement(state)
 	local applied = false
 	if state.parents then
 		for object, parent in state.parents do
-			local target = parent or nil
+			const target = parent or nil
 			if object.Parent ~= target and pcall(function()
 				object.Parent = target
 			end) then
@@ -706,7 +707,7 @@ local function applyPlacement(state)
 	end
 
 	for model in state.rigid do
-		local cf = state.pivots[model]
+		const cf = state.pivots[model]
 		if model.Parent and not model:GetPivot():FuzzyEq(cf, 1e-5) and pcall(model.PivotTo, model, cf) then
 			applied = true
 		end
@@ -733,10 +734,10 @@ local function applyPlacement(state)
 		end
 	end
 
-	local timeline = GraphRootState.Timeline
+	const timeline = GraphRootState.Timeline
 	local posed = nil
 	if timeline then
-		local raw = timeline:GetState()
+		const raw = timeline:GetState()
 		for motor, bucket in state.buckets do
 			if motor.Parent and pcall(timeline._restoreMotorBucket, timeline, motor, bucket) then
 				posed = posed or motor.Rig
@@ -752,7 +753,7 @@ local function applyPlacement(state)
 		end
 	end
 
-	local poseRig = GraphRootState.currentRig or posed
+	const poseRig = GraphRootState.currentRig or posed
 	if timeline and poseRig then
 		pcall(function()
 			timeline:ApplyPoseAtTime(poseRig, timeline:GetState().CurrentTime)
@@ -777,20 +778,20 @@ local function movedWithin(model, parts)
 end
 
 local function keyPropertyMoves(undoState, redoState)
-	local timeline = GraphRootState.Timeline
+	const timeline = GraphRootState.Timeline
 	if not timeline or not next(undoState.pivots) then
 		return nil
 	end
 
-	local raw = timeline:GetState()
+	const raw = timeline:GetState()
 	if raw.Playing or BlenderEdit.blocked() then
 		return nil
 	end
 
-	local Properties = require("Properties")
-	local frame = timeline:TimeToFrame(raw.CurrentTime)
-	local recording = timeline:IsRecording()
-	local sanitize = GraphRootState.UIHelpers and GraphRootState.UIHelpers.SanitizeName
+	const Properties = require("Properties")
+	const frame = timeline:TimeToFrame(raw.CurrentTime)
+	const recording = timeline:IsRecording()
+	const sanitize = GraphRootState.UIHelpers and GraphRootState.UIHelpers.SanitizeName
 	local keyed = false
 	for model in undoState.pivots do
 		if
@@ -806,9 +807,9 @@ local function keyPropertyMoves(undoState, redoState)
 				continue
 			end
 
-			local value = Properties.readValue(model, "CFrame")
+			const value = Properties.readValue(model, "CFrame")
 			if recording then
-				local before = timeline:_snapshotMotorBucket(motor)
+				const before = timeline:_snapshotMotorBucket(motor)
 				timeline:RecordKeyframeForMotorAtCurrentTime(
 					motor.Part1,
 					motor,
@@ -831,13 +832,13 @@ local function keyPropertyMoves(undoState, redoState)
 end
 
 local function adoptStudioEdit(name)
-	local undoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
-	local redoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
+	const undoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
+	const redoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
 	local edited = false
 
 	local function comparePart(part, cf)
 		if cf and part.Parent and undoState.parts[part] == nil then
-			local now = part.CFrame
+			const now = part.CFrame
 			if not now:FuzzyEq(cf, 1e-5) then
 				undoState.parts[part], redoState.parts[part] = cf, now
 				edited = true
@@ -847,7 +848,7 @@ local function adoptStudioEdit(name)
 
 	local function compareScale(model, scale)
 		if model.Parent and undoState.scales[model] == nil then
-			local now = model:GetScale()
+			const now = model:GetScale()
 			if math.abs(now - scale) > 1e-6 then
 				undoState.scales[model], redoState.scales[model] = scale, now
 				edited = true
@@ -873,11 +874,11 @@ local function adoptStudioEdit(name)
 		end
 	end
 
-	local checked = {}
+	const checked = {}
 	local function comparePivot(model, cf)
 		if cf and model.Parent and not checked[model] then
 			checked[model] = true
-			local now = model:GetPivot()
+			const now = model:GetPivot()
 			if not now:FuzzyEq(cf, 1e-5) then
 				undoState.pivots[model], redoState.pivots[model] = cf, now
 				edited = true
@@ -902,7 +903,7 @@ local function adoptStudioEdit(name)
 	end
 
 	for model, before in undoState.pivots do
-		local delta = redoState.pivots[model] * before:Inverse()
+		const delta = redoState.pivots[model] * before:Inverse()
 		local rigid = nil
 		for part, cf in undoState.parts do
 			if part:IsDescendantOf(model) then
@@ -930,7 +931,7 @@ local function adoptStudioEdit(name)
 	end
 
 	if edited then
-		local keyed, keyError = pcall(keyPropertyMoves, undoState, redoState)
+		const keyed, keyError = pcall(keyPropertyMoves, undoState, redoState)
 		if not keyed then
 			warn("Eclipse could not key a Studio move:", keyError)
 		end
@@ -977,8 +978,8 @@ local function syncStudio()
 end
 
 local function routeShortcut(direction, source)
-	local now = os.clock()
-	local last = shortcutRoutes[direction]
+	const now = os.clock()
+	const last = shortcutRoutes[direction]
 	if last.source ~= nil and last.source ~= source and now - last.at < SHORTCUT_ECHO then
 		last.source = nil
 		return false
@@ -1020,12 +1021,12 @@ local function routeNative(redo, name)
 end
 
 local function beginExternal(name, displayName)
-	local own = ownWaypoint(name)
+	const own = ownWaypoint(name)
 	if own and type(displayName) == "string" and displayName ~= "" then
 		ownLabels[displayName] = true
 	end
 
-	local entry = externalRecordings[name]
+	const entry = externalRecordings[name]
 	if entry then
 		entry.count += 1
 		entry.at = os.clock()
@@ -1047,7 +1048,7 @@ local function finishExternal(name, _displayName, _identifier, operation)
 		studioEdited = true
 	end
 
-	local entry = externalRecordings[name]
+	const entry = externalRecordings[name]
 	if entry then
 		entry.count -= 1
 		if entry.count <= 0 then
@@ -1061,7 +1062,7 @@ local function pruneExternal()
 		return
 	end
 
-	local now = os.clock()
+	const now = os.clock()
 	for name, entry in externalRecordings do
 		if now - entry.at > RECORDING_TIMEOUT then
 			if
@@ -1077,7 +1078,7 @@ local function pruneExternal()
 end
 
 function History.revertingNative()
-	local now = os.clock()
+	const now = os.clock()
 	return now - nativeChangedAt < REVERT_TIMEOUT or now - armEchoAt < ARM_ECHO
 end
 
@@ -1092,7 +1093,7 @@ function History.nativeEcho()
 
 	local echo = armEchoes > 0 and os.clock() - armEchoAt < NATIVE_ECHO
 	if not echo and armed then
-		local undoName, redoName = studioTop()
+		const undoName, redoName = studioTop()
 		echo = undoName == nil and redoName == SENTINEL or undoName == SENTINEL and redoName == nil
 	end
 
@@ -1144,8 +1145,8 @@ function History.record(undoFn, redoFn, description, contextFrame, redoContextFr
 		return
 	end
 
-	local entry = bindEntry(undoFn, redoFn, description, contextFrame, redoContextFrame)
-	local batch = batches[coroutine.running()]
+	const entry = bindEntry(undoFn, redoFn, description, contextFrame, redoContextFrame)
+	const batch = batches[coroutine.running()]
 	if batch then
 		table.insert(batch, entry)
 		return
@@ -1217,10 +1218,10 @@ function History.generation()
 end
 
 function History.capture(entries, callback)
-	local thread = coroutine.running()
-	local outer = batches[thread]
+	const thread = coroutine.running()
+	const outer = batches[thread]
 	batches[thread] = entries
-	local result = table.pack(pcall(callback))
+	const result = table.pack(pcall(callback))
 	batches[thread] = outer
 	if not result[1] then
 		error(result[2], 0)
@@ -1234,7 +1235,7 @@ function History.commitGroup(description, entries)
 		return nil
 	end
 
-	local outer = batches[coroutine.running()]
+	const outer = batches[coroutine.running()]
 	if outer then
 		table.move(entries, 1, #entries, #outer + 1, outer)
 		return nil
@@ -1247,19 +1248,19 @@ function History.commitGroup(description, entries)
 	end
 
 	History.batch(description, function()
-		local target = batches[coroutine.running()]
+		const target = batches[coroutine.running()]
 		table.move(entries, 1, #entries, #target + 1, target)
 	end)
 	return undoStack[#undoStack]
 end
 
 function History.merge(description, entries)
-	local count = #entries
+	const count = #entries
 	if count < 2 or applyingUndoRedo or #redoStack > 0 or count > #undoStack then
 		return false
 	end
 
-	local offset = #undoStack - count
+	const offset = #undoStack - count
 	for index, entry in entries do
 		if undoStack[offset + index] ~= entry then
 			return false
@@ -1275,9 +1276,9 @@ function History.merge(description, entries)
 end
 
 function History.revertGroup(entries)
-	local applying = applyingUndoRedo
+	const applying = applyingUndoRedo
 	applyingUndoRedo = true
-	local ok, err = pcall(function()
+	const ok, err = pcall(function()
 		for index = #entries, 1, -1 do
 			entries[index].undo()
 			if entries[index].afterUndo then
@@ -1293,6 +1294,8 @@ function History.revertGroup(entries)
 end
 
 function History.undo()
+    local setup = GraphRootState.LimbPointSetupActive
+    if setup then return setup:undo() end
 	local picker = require("Picker")
 	if picker.isOpen() then
 		if BlenderEdit.blocked(true) then
@@ -1342,7 +1345,7 @@ function History.undo()
 		return false, nil
 	end
 
-	local undoTimeline = GraphRootState.Timeline
+	const undoTimeline = GraphRootState.Timeline
 	if undoTimeline and undoTimeline.GetState then
 		undoTimeline:GetState().Playing = false
 	end
@@ -1387,6 +1390,8 @@ function History.undo()
 end
 
 function History.redo()
+    local setup = GraphRootState.LimbPointSetupActive
+    if setup then return setup:redo() end
 	local picker = require("Picker")
 	if picker.isOpen() then
 		if BlenderEdit.blocked(true) then
@@ -1432,7 +1437,7 @@ function History.redo()
 		return false, nil
 	end
 
-	local redoTimeline = GraphRootState.Timeline
+	const redoTimeline = GraphRootState.Timeline
 	if redoTimeline and redoTimeline.GetState then
 		redoTimeline:GetState().Playing = false
 	end
@@ -1507,10 +1512,14 @@ function History.hasAnimationEdits()
 end
 
 function History.canUndo()
+    local setup = GraphRootState.LimbPointSetupActive
+    if setup then return setup.editBefore ~= nil or #setup.undoStack > 0 end
 	return #undoStack > 0
 end
 
 function History.canRedo()
+    local setup = GraphRootState.LimbPointSetupActive
+    if setup then return not setup.editBefore and #setup.redoStack > 0 end
 	return #redoStack > 0
 end
 
@@ -1655,7 +1664,7 @@ function History.init(_markerInst)
 			end
 
 			pruneExternal()
-			local open = sessionOpen()
+			const open = sessionOpen()
 			if open ~= sessionWasOpen then
 				sessionWasOpen = open
 				if open then

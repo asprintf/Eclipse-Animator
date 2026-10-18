@@ -671,7 +671,7 @@ end
 
 local function groupHeld(keys, heldKeys)
 	for _, name in keys do
-		local key = Enum.KeyCode[name]
+		const key = Enum.KeyCode[name]
 		if Input:IsKeyDown(key) or heldKeys and heldKeys[key] then
 			return true
 		end
@@ -724,8 +724,8 @@ function Shortcuts.matches(id, input, heldKeys)
 		end
 	end
 
-	local wantsCtrl = table.find(value.Modifiers, "Ctrl") ~= nil
-	local wantsMeta = table.find(value.Modifiers, "Meta") ~= nil
+	const wantsCtrl = table.find(value.Modifiers, "Ctrl") ~= nil
+	const wantsMeta = table.find(value.Modifiers, "Meta") ~= nil
 	if wantsCtrl and not wantsMeta and meta then
 		ctrl, meta = true, false
 	end

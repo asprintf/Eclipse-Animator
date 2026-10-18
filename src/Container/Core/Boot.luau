@@ -34,9 +34,9 @@ local ArmaturePropertiesEditor = require("ArmaturePropertiesEditor")
 local RotationCursor = require("RotateCursor")
 
 local AnimatorDock = require("AnimatorDock")
-local CameraRig = require("CameraRig")
-local StartupGuard = require("StartupGuard")
-local guard = StartupGuard.run
+const CameraRig = require("CameraRig")
+const StartupGuard = require("StartupGuard")
+const guard = StartupGuard.run
 local Boot = {}
 
 local started = false
@@ -67,7 +67,7 @@ function Boot.bindShutdown(plugin, source, gui, cleanup)
 	return stop
 end
 
-local function start(plugin: any, eclipseScript: Instance)
+local function start(plugin: any, eclipseScript: Instance, launcher)
 	if started then
 		return
 	end
@@ -153,7 +153,7 @@ local function start(plugin: any, eclipseScript: Instance)
 	end)
 
 	Data.setPlugin(plugin, nil, "main", eclipseScript:GetFullName())
-	PluginShell.attach(plugin, eclipseScript)
+	PluginShell.attach(plugin, eclipseScript, launcher)
 	guard("Scene recovery", function()
 		require("Recovery").init(plugin)
 	end)
@@ -545,15 +545,15 @@ function finishStartup(eclipseScript)
 	end
 end
 
-function Boot.start(plugin, eclipseScript)
+function Boot.start(plugin, eclipseScript, launcher)
 	if game:GetService("RunService"):IsRunning() then
 		return
 	end
 
-	local ok, issue = xpcall(start, debug.traceback, plugin, eclipseScript)
+	local ok, issue = xpcall(start, debug.traceback, plugin, eclipseScript, launcher)
 	if not ok then
 		if not Boot.shutdown then
-			pcall(PluginShell.destroy)
+			pcall(PluginShell.destroy, launcher ~= nil)
 		end
 
 		error(issue, 0)

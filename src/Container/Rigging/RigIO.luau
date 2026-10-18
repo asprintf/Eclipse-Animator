@@ -9,10 +9,10 @@ local Document = require("Document")
 local Data = require("ChunkStore")
 local Http = game:GetService("HttpService")
 local NAME = "EclipseAnimationLayers"
-local retained = setmetatable({}, { __mode = "k" })
-local unreadable = setmetatable({}, { __mode = "k" })
-local unreadableNodes = setmetatable({}, { __mode = "k" })
-local UNREADABLE = NAME .. "Unreadable"
+const retained = setmetatable({}, { __mode = "k" })
+const unreadable = setmetatable({}, { __mode = "k" })
+const unreadableNodes = setmetatable({}, { __mode = "k" })
+const UNREADABLE = NAME .. "Unreadable"
 
 local function metadata(data, rows, owners)
 	local out = { version = 2, active = data.active, layers = {} }
@@ -105,12 +105,12 @@ local function decodedKey(text, motor, frame, fps, budget)
 end
 
 local function availableTracks(rig, raw)
-	local Paths = require("Paths")
-	local motors, collided = {}, {}
+	const Paths = require("Paths")
+	const motors, collided = {}, {}
 	for motor in require("motors").collect(rig, raw, true) do
-		local id = Paths.motor(motor, rig)
+		const id = Paths.motor(motor, rig)
 		if not id then
-			local own = typeof(motor) == "Instance" and Paths.of(motor, rig)
+			const own = typeof(motor) == "Instance" and Paths.of(motor, rig)
 			if own then
 				motors["motor:" .. own] = motor
 			end
@@ -126,7 +126,7 @@ local function availableTracks(rig, raw)
 
 	for id, list in collided do
 		for _, motor in list do
-			local own = typeof(motor) == "Instance" and Paths.of(motor, rig)
+			const own = typeof(motor) == "Instance" and Paths.of(motor, rig)
 			if own and not motors["motor:" .. own] then
 				motors["motor:" .. own] = motor
 			elseif not motors[id] then
@@ -147,7 +147,7 @@ local function availableTracks(rig, raw)
 end
 
 local function aliasResolver(rig, available)
-	local Preview = require("rig")
+	const Preview = require("rig")
 	local byPart, byMotor
 	local function original(object)
 		return Preview.original(object) or object
@@ -158,13 +158,13 @@ local function aliasResolver(rig, available)
 			return nil
 		end
 
-		local joint = id:sub(1, 6) == "motor:"
-		local path = joint and id:sub(7) or id
+		const joint = id:sub(1, 6) == "motor:"
+		const path = joint and id:sub(7) or id
 		if path:sub(1, 1) ~= "[" then
 			return nil
 		end
 
-		local ok, object = pcall(require("Paths").resolve, rig, path)
+		const ok, object = pcall(require("Paths").resolve, rig, path)
 		if not ok or typeof(object) ~= "Instance" then
 			return nil
 		end
@@ -180,9 +180,9 @@ local function aliasResolver(rig, available)
 					byMotor[original(motor)] = motor
 				end
 
-				local part = motor.Part1
+				const part = motor.Part1
 				if typeof(part) == "Instance" then
-					local key = original(part)
+					const key = original(part)
 					byPart[key] = (byPart[key] == nil or byPart[key] == motor) and motor or false
 				end
 			end
@@ -197,8 +197,8 @@ local function aliasResolver(rig, available)
 end
 
 local function loadTrack(row, track, motor, fps, budget)
-	local ok, bucket = pcall(function()
-		local bucket = {}
+	const ok, bucket = pcall(function()
+		const bucket = {}
 		for _, entry in track.keys do
 			bucket[entry.frame] = decodedKey(entry.key, motor, entry.frame, fps, budget)
 			if budget then
@@ -250,9 +250,9 @@ function Storage.capture(rig, raw)
 			end
 		end
 
-		local kept = retained[rig] and retained[rig][layer.id]
+		const kept = retained[rig] and retained[rig][layer.id]
 		if kept then
-			local present = {}
+			const present = {}
 			for _, track in row.tracks do
 				present[track.id] = true
 			end
@@ -304,27 +304,27 @@ end
 
 function Storage.write(sequence, rig, raw, archive)
 	local value = archive or Storage.capture(rig, raw)
-	local kept = unreadableNodes[rig]
+	const kept = unreadableNodes[rig]
 	if not value and not kept then
 		return
 	end
 
 	for _, name in { NAME, UNREADABLE } do
-		local old = sequence:FindFirstChild(name)
+		const old = sequence:FindFirstChild(name)
 		if old and (name == NAME or kept) then
 			old:Destroy()
 		end
 	end
 
 	if kept and (not value or #value.layers <= 1) then
-		local copy = kept:Clone()
+		const copy = kept:Clone()
 		copy.Name = NAME
 		copy.Parent = sequence
 		return
 	end
 
 	if kept then
-		local copy = kept:Clone()
+		const copy = kept:Clone()
 		copy.Name = UNREADABLE
 		copy.Parent = sequence
 	end
@@ -487,9 +487,9 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 	end
 
 	local available = availableTracks(rig, raw)
-	local alias = aliasResolver(rig, available)
+	const alias = aliasResolver(rig, available)
 	local rows = {}
-	local missing = {}
+	const missing = {}
 	local ignored = sequence and legacyDuplicates(rig, sequence, value, available, budget) or {}
 	for _, source in value.layers do
 		local row = {}
@@ -501,7 +501,7 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 
 		row.keys = {}
 		row.properties = {}
-		local pending = {}
+		const pending = {}
 		local function keep(track)
 			if type(track.keys) == "table" and #track.keys > 0 then
 				missing[row] = missing[row] or {}
@@ -518,7 +518,7 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 				continue
 			end
 
-			local motor = available[track.id]
+			const motor = available[track.id]
 			if not motor then
 				table.insert(pending, track)
 			elseif not loadTrack(row, track, motor, raw.FPS, budget) then
@@ -527,7 +527,7 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 		end
 
 		for _, track in pending do
-			local motor = alias(track.id)
+			const motor = alias(track.id)
 			if not motor or row.keys[motor] or not loadTrack(row, track, motor, raw.FPS, budget) then
 				keep(track)
 			end
@@ -577,13 +577,13 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 	end
 
 	if next(missing) then
-		local layers = retained[rig] or {}
+		const layers = retained[rig] or {}
 		retained[rig] = layers
-		local names = {}
+		const names = {}
 		for row, tracks in missing do
-			local kept = layers[row.id] or {}
+			const kept = layers[row.id] or {}
 			layers[row.id] = kept
-			local known = {}
+			const known = {}
 			for _, track in kept do
 				known[track.id] = true
 			end
@@ -620,8 +620,8 @@ function Storage.prepareRead(sequence, budget)
 		return nil
 	end
 
-	local ok, value = pcall(function()
-		local value = Document.unpackArchive(Data.read(node), budget)
+	const ok, value = pcall(function()
+		const value = Document.unpackArchive(Data.read(node), budget)
 		validate(value)
 		return value
 	end)
@@ -643,7 +643,7 @@ function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 
 	local value = prepared or not unreadable[sequence] and Storage.prepareRead(sequence, budget) or nil
 	if not value then
-		local raw = unreadable[sequence]
+		const raw = unreadable[sequence]
 		if raw then
 			unreadableNodes[rig] = raw:Clone()
 		end
@@ -656,8 +656,8 @@ function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 	local raw = timeline:GetState()
 	raw._LayerLoadActive = raw._LayerLoadActive or {}
 	raw._LayerLoadActive[rig] = active
-	local Properties = require("Properties")
-	local placement = Properties.shift(sequence)
+	const Properties = require("Properties")
+	const placement = Properties.shift(sequence)
 	if placement then
 		for _, layer in raw.AnimationLayers.layers do
 			if layer.mode ~= "Override" then

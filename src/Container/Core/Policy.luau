@@ -10,7 +10,7 @@ local Physics = require("Cache")
 local Policy = {}
 local liveChannels
 local cache = setmetatable({}, { __mode = "k" })
-local POSE_IDS = { "loc_x", "loc_y", "loc_z", "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
+const POSE_IDS = { "loc_x", "loc_y", "loc_z", "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 
 function Policy.channelsEnabled()
 	if liveChannels ~= nil then
@@ -68,11 +68,11 @@ function Policy.isDisabled(key, id)
 end
 
 function Policy.poseChannels(key, pose)
-	local channels = table.clone(key.Channels or {})
-	local q = Quaternion.fromCFrame(pose)
-	local values = { pose.X, pose.Y, pose.Z, q.w, q.x, q.y, q.z }
+	const channels = table.clone(key.Channels or {})
+	const q = Quaternion.fromCFrame(pose)
+	const values = { pose.X, pose.Y, pose.Z, q.w, q.x, q.y, q.z }
 	for index, id in POSE_IDS do
-		local channel = if channels[id] then table.clone(channels[id]) else {}
+		const channel = if channels[id] then table.clone(channels[id]) else {}
 		channel.Value = values[index]
 		channels[id] = channel
 	end

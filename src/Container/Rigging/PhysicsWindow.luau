@@ -31,7 +31,7 @@ local function notify(message)
 	Notice.show("PHYSICS", message)
 end
 
-local STILL_REASONS = {
+const STILL_REASONS = {
 	removed = "Nothing moved: the physics parts were deleted while simulating. Another plugin or script may be removing new parts, or the start pose is below FallenPartsDestroyHeight.",
 	hold = 'Nothing moved: "Stay still until hit" is on and no blast reached the parts. Turn it off or add a blast.',
 	gravity = "Nothing moved: Gravity is 0 and nothing pushed the parts. Raise Gravity or add a push.",
@@ -431,7 +431,7 @@ function Window.open()
 	end
 
 	local function addSelected()
-		local before = table.clone(Scene.get().entries)
+		const before = table.clone(Scene.get().entries)
 		Scene.add(mode)
 		if mode ~= "Ragdoll" then
 			return
@@ -1036,6 +1036,11 @@ function Window.open()
 		UDim2.fromOffset(132, 28),
 		Window.play
 	)
+	local editPivots = Tool.button(frame, "EditRagdollPivots", "EDIT RAGDOLL PIVOTS", UDim2.fromOffset(12, 72), UDim2.fromOffset(220, 26), function()
+		if not busy and mode == "Ragdoll" and refs.State.PivotEditor then
+			refs.State.PivotEditor.start(true)
+		end
+	end)
 	local body = host.frame.Body
 	local function place(object, x, y, width, height)
 		object.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1077,6 +1082,8 @@ function Window.open()
 		end
 		place(target, 12, 44, usable, 22)
 		local top = buttons({frame.AddSelected, frame.ClearParticipants}, 12, 72, usable, 100, 26)
+		editPivots.Visible = mode == "Ragdoll"
+		if editPivots.Visible then top = buttons({editPivots}, 12, top, usable, 180, 26) end
 		top = buttons({guide, clearGuide, forces}, 12, top, usable, 100, 26) + 8
 		local wide = usable >= 720
 		local listWidth = wide and math.floor(usable * 0.38) or usable
@@ -1285,6 +1292,7 @@ function Window.open()
 			button:SetAttribute("Primary", primary)
 		end
 
+		editPivots.Interactable = not busy and not playing
 		fresh.Interactable = not busy
 		here.Interactable = not busy
 		for _, box in inputs do

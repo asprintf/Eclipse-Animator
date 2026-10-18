@@ -736,7 +736,7 @@ local function trackballRotation(cameraCF, delta, sensitivity)
 		snapped:Dot(cameraCF.RightVector)
 end
 
-local selectionMotorMemo = { list = {} }
+const selectionMotorMemo = { list = {} }
 
 local function selectionMotors()
 	local memo = selectionMotorMemo
@@ -2363,7 +2363,7 @@ local function rotationGrabPoint(pivot, name, radius, gap, side)
 end
 
 function Axis:GetAxisUnderMouse()
-	if not activeAxis then
+	if Preferences.get("ShowGizmos") == false or not activeAxis then
 		return nil
 	end
 
@@ -4131,6 +4131,11 @@ local function getLogicalAxisDir(partName)
 end
 
 function Axis:_spawnAxisForBone(bone)
+	if Preferences.get("ShowGizmos") == false then
+		self:ClearAxis()
+		return
+	end
+
 	if holdingAxis or blenderGrabMode or blenderRotateMode then
 		self._axisRefreshPending = true
 		return
@@ -4510,6 +4515,11 @@ function Axis:_updateAxisRender(dt)
 			self:SelectBones(selectedBones)
 			break
 		end
+	end
+
+	if Preferences.get("ShowGizmos") == false then
+		if activeAxis then self:ClearAxis() end
+		return
 	end
 
 	if

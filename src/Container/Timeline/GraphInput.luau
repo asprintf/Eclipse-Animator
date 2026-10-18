@@ -521,6 +521,14 @@ return function(Timeline)
 			end)
 			UserInputService.InputBegan:Connect(function(input)
 				if
+					input.UserInputType == Enum.UserInputType.MouseButton1
+					and not UserInputService.inWidget()
+					and not self:IsMouseOverPluginAnimator()
+				then
+					self:CancelTimelineKeyframeDrag()
+				end
+
+				if
 					input.KeyCode == Enum.KeyCode.Escape
 					and not UserInputService:GetFocusedTextBox()
 				then
@@ -549,7 +557,7 @@ return function(Timeline)
 				if input.UserInputType == Enum.UserInputType.MouseButton1 then
 					if SelectionState.selectionDragging then
 						local start = SelectionState.selectionStartMouse
-						local point = Vector2.new(input.Position.X, input.Position.Y)
+						local point = UserInputService:GetPointerPosition(input)
 						local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
 							or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
 						if ctrl and start and (point - start).Magnitude < 4 then
@@ -561,8 +569,8 @@ return function(Timeline)
 									or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 							)
 						else
-							self:UpdateSelectionBox(input.Position)
-							self:SelectKeyframesInSelectionBox(input.Position)
+							self:UpdateSelectionBox(UserInputService:GetPointerPosition(input))
+							self:SelectKeyframesInSelectionBox(UserInputService:GetPointerPosition(input))
 							SelectionState.selectionDragging = false
 							self:HideSelectionBox()
 						end
@@ -1051,8 +1059,8 @@ return function(Timeline)
 						return
 					end
 
-					self:UpdateSelectionBox(input.Position)
-					self:SelectKeyframesInSelectionBox(input.Position)
+					self:UpdateSelectionBox(UserInputService:GetPointerPosition(input))
+					self:SelectKeyframesInSelectionBox(UserInputService:GetPointerPosition(input))
 					return
 				end
 
@@ -1060,7 +1068,7 @@ return function(Timeline)
 					KeyframeDrag.draggingKeyframe
 					and input.UserInputType == Enum.UserInputType.MouseMovement
 				then
-					self:UpdateKeyframeDragAtPosition(input.Position)
+					self:UpdateKeyframeDragAtPosition(UserInputService:GetPointerPosition(input))
 				end
 			end)
 
@@ -1100,7 +1108,7 @@ return function(Timeline)
 							return
 						end
 
-						local mousePos = Vector2.new(input.Position.X, input.Position.Y)
+						local mousePos = UserInputService:GetPointerPosition(input)
 						if SelectionState.selectionDragging then
 							return
 						end
@@ -1167,7 +1175,10 @@ return function(Timeline)
 						self:StartSelectionCapture(mousePos)
 					end
 
-					scaleFrame.InputBegan:Connect(beginSelection)
+					scaleFrame.InputBegan:Connect(function(input)
+						UserInputService.trackGuiPress(input, scaleFrame)
+						beginSelection(input)
+					end)
 
 					UserInputService.InputBegan:Connect(beginSelection)
 					UserInputService.WindowFocusReleased:Connect(function()
@@ -1217,7 +1228,7 @@ return function(Timeline)
 						return
 					end
 
-					local keyArea = self.refs.KeysRoot or self.refs.TimelineContainer
+					const keyArea = self.refs.KeysRoot or self.refs.TimelineContainer
 					if
 						not isPointInsideGui(self.refs.TimelineContainer, mousePos)
 						or not isPointInsideGui(keyArea, mousePos)

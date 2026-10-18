@@ -299,13 +299,34 @@ local function expireNativeEdit()
 	end
 end
 
-function Connections.canRecordExternal(motor)
-	if UserInputService.isWindowFocused and not UserInputService.isWindowFocused() then return false end
-	if os.clock() > nativeEditUntil and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return false end
+function Connections.canRecordExternal(motor, rig)
+	if UserInputService.isWindowFocused and not UserInputService.isWindowFocused() then
+		return false
+	end
+
+	if os.clock() > nativeEditUntil and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		return false
+	end
+
 	local object = typeof(motor) == "Instance" and motor or motor.Part1
 	for _, selected in nativeEditObjects do
-		if selected.Parent and (object == selected or object:IsDescendantOf(selected) or motor.Part1 and (motor.Part1 == selected or motor.Part1:IsDescendantOf(selected))) then return true end
+		if not selected.Parent then
+			continue
+		end
+
+		if object == selected or motor.Part1 == selected then
+			return true
+		end
+
+		if rig and selected ~= rig and not selected:IsDescendantOf(rig) then
+			continue
+		end
+
+		if object:IsDescendantOf(selected) or motor.Part1 and motor.Part1:IsDescendantOf(selected) then
+			return true
+		end
 	end
+
 	return false
 end
 
@@ -393,7 +414,7 @@ function Connections.stepRecording()
 					and not compensated
 					and last
 					and motor.C0 ~= last
-					and Connections.canRecordExternal(motor)
+					and Connections.canRecordExternal(motor, rig)
 					and motor.Part1
 					and not HeadStabilizer.isCompensated(motor, motor.C0)
 					and (not LimbIK.isDriven(motor, timeline.CurrentTime) or LimbIK.isDirty(motor))
@@ -416,7 +437,7 @@ function Connections.stepRecording()
 				local c0 = adapter.C0
 				local last = State.lastCFrames[adapter]
 				local compensated = MotorMath.consumeParentCompensation(adapter, c0, last)
-				if not suppress and not compensated and last and c0 ~= last and Connections.canRecordExternal(adapter) then
+				if not suppress and not compensated and last and c0 ~= last and Connections.canRecordExternal(adapter, rig) then
 					State.Timeline:RecordChangedKeyframeForMotorAtCurrentTime(
 						motor,
 						adapter,
@@ -1249,7 +1270,7 @@ local function attach()
 	end
 
 	connect(UserInputService.InputEnded, function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 and input == viewportPress then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 and viewportPress ~= nil then
 			viewportPress = nil
 			releaseViewportPointer()
 		end
@@ -1266,6 +1287,14 @@ local function attach()
 		end
 	end)
 
+	connect(RunService.Heartbeat, function()
+		if not viewportPress then return end
+		local status = viewportPress.UserInputState
+		if status == Enum.UserInputState.End or status == Enum.UserInputState.Cancel then
+			viewportPress = nil
+			releaseViewportPointer(status == Enum.UserInputState.Cancel)
+		end
+	end)
 	connect(RunService.Heartbeat, ViewportSelection.validate)
 	connect(UserInputService.InputBegan, function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Keyboard then
@@ -1372,7 +1401,7 @@ local function attach()
 		local timeline = State.Timeline:GetState()
 		if timeline.Exporting then
 			timeline.Exporting.Cancelled = true
-			local deadline = os.clock() + 10
+			const deadline = os.clock() + 10
 			repeat
 				task.wait()
 			until not timeline.Exporting or not UI.EclipseGUI.Parent or os.clock() > deadline
@@ -1391,7 +1420,7 @@ local function attach()
 					return
 				end
 
-				local ok, problem = pcall(function()
+				const ok, problem = pcall(function()
 					clearRotationInput()
 					Project.stopAllAnimations()
 					Project.suspendPreview()

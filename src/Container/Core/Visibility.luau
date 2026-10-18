@@ -44,6 +44,12 @@ local function ownsGui(gui)
 		return true
 	end
 
+    local owner = gui:GetAttribute("EclipseToolOwner")
+    if owner then
+        for root in ownGui do
+            if root:GetAttribute("EclipseInstance") == owner then return true end
+        end
+    end
 	return gui.Name ~= "Eclipse Animator" and gui.Name ~= "Miscellaneous" and guiNames[gui.Name]
 end
 
@@ -123,7 +129,7 @@ end
 
 function Visibility.bonesHidden()
 	return State.PresentationHidden
-		and (not State.CameraPoseMode or State.CameraBonesHidden == true)
+		and (State.LimbPointSetupActive ~= nil or not State.CameraPoseMode or State.CameraBonesHidden == true)
 end
 
 local function posingRoot(root)
@@ -137,6 +143,7 @@ function Visibility.watch(root, gui)
 	if
 		not gui
 		and State.CameraPoseMode
+        and not State.LimbPointSetupActive
 		and not State.CameraBonesHidden
 		and root
 		and posingRoot(root)
@@ -180,6 +187,7 @@ function Visibility.watch(root, gui)
 end
 
 function Visibility.isPlaybackActive()
+    if State.LimbPointSetupActive then return false end
 	local UI = require("UI")
 	if not State.PresentationHidden then
 		return UI.isAnimatorActive()
@@ -244,6 +252,7 @@ local function restoreHidden()
 end
 
 function Visibility.setHidden(hidden, refresh)
+    if State.LimbPointSetupActive and hidden ~= true then return end
 	if hidden then
 		require("Connections").updateTransformVisibility(true)
 	end
@@ -449,6 +458,7 @@ function Visibility.setHUDHidden(hidden)
 end
 
 function Visibility.toggleHUD()
+    if State.LimbPointSetupActive then return end
 	if State.PresentationHidden then
 		Visibility.setHidden(false)
 	end
@@ -457,6 +467,7 @@ function Visibility.toggleHUD()
 end
 
 function Visibility.toggle()
+    if State.LimbPointSetupActive then return end
 	if State.CameraPoseMode then
 		if Visibility.beforeHide then
 			Visibility.beforeHide()
@@ -473,6 +484,7 @@ function Visibility.toggle()
 end
 
 function Visibility.input(input, heldKeys)
+	if State.LimbPointSetupActive then return true end
 	if handled[input] then
 		return true
 	end

@@ -81,7 +81,7 @@ return function(require)
 				table.insert(lines, line)
 				gap = 0
 			end
-			local class, rtl = Data.script(piece)
+			const class, rtl = Data.script(piece)
 			local label = {
 				text = piece,
 				index = wordIndex,
@@ -146,7 +146,7 @@ return function(require)
 			end
 		end
 		local base
-		local paragraphs = {}
+		const paragraphs = {}
 		for _, word in words do
 			local group = paragraphs[word.paragraph]
 			if not group then
@@ -162,20 +162,20 @@ return function(require)
 			group.mixed = group.mixed or word.rtl
 		end
 		for _, group in paragraphs do
-			local rtl = group.direction == "R"
+			const rtl = group.direction == "R"
 			if rtl or group.mixed then
-				local levels = Data.levels(group.classes, rtl)
-				local count = #group.words
+				const levels = Data.levels(group.classes, rtl)
+				const count = #group.words
 				local first = 1
 				while first <= count do
-					local row = group.words[first].line
+					const row = group.words[first].line
 					local last = first
 					while last < count and group.words[last + 1].line == row do
 						last += 1
 					end
 					local cursor = 0
 					for k, position in Data.reorder(levels, first, last) do
-						local word = group.words[position]
+						const word = group.words[position]
 						if k > 1 then
 							cursor += word.space
 								or Text:GetTextSize(" ", style.Size, word.enum, Vector2.new(10000, 10000)).X
@@ -321,9 +321,9 @@ return function(require)
 			}
 			if letters then
 				local prefix = ""
-				local _, enum = font(word.style)
+				const _, enum = font(word.style)
 				for first, last in utf8.graphemes(word.text) do
-					local character = word.rtl and word.text or word.text:sub(first, last)
+					const character = word.rtl and word.text or word.text:sub(first, last)
 					local x =
 						Text:GetTextSize(prefix, style.Size, enum, Vector2.new(10000, 10000)).X
 					prefix ..= character

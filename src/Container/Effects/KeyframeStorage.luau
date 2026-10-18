@@ -19,7 +19,7 @@ local function checkpoint()
 end
 
 local NAME = "EclipseKeyframeData"
-local retained = setmetatable({}, { __mode = "k" })
+const retained = setmetatable({}, { __mode = "k" })
 local omitted = {
 	Motor = true,
 	Part = true,
@@ -241,7 +241,7 @@ local function incomingJoints(part)
 end
 
 local function claimedIds(data)
-	local claimed = {}
+	const claimed = {}
 	for _, track in data.tracks do
 		if typeof(track.partId) == "string" then claimed[track.partId] = true end
 		if typeof(track.jointId) == "string" then claimed[track.jointId] = true end
@@ -279,12 +279,12 @@ local function bindingResolver(rig, state, sequence, claimed)
 				return object
 			end
 		end
-		local object = path and resolve(rig, path) or nil
+		const object = path and resolve(rig, path) or nil
 		if id and ids[id] == false then
 			return object and object:GetAttribute(BINDING_ID) == id and object or nil
 		end
 		if id and exact and object then
-			local current = object:GetAttribute(BINDING_ID)
+			const current = object:GetAttribute(BINDING_ID)
 			if typeof(current) == "string" and current ~= id and (not claimed or claimed[current]) then return nil end
 		end
 		return object
@@ -333,7 +333,8 @@ local function collect(rig, state, fullArchive)
 			or nil
 		local rest = (fullArchive or not next(bucket)) and state.DefaultPose[motor]
 		local control = typeof(motor) == "table" and motor.IsEclipseR6Control
-		local needed = jointPath ~= nil
+		const points = require("LimbIK").customPoints(motor)
+		local needed = points ~= nil or jointPath ~= nil
 			or fullArchive
 			or control
 			or rest
@@ -372,7 +373,7 @@ local function collect(rig, state, fullArchive)
 			end
 		end
 
-		if needed and (rest or hasMaster or next(bucket)) then
+		if needed and (points or rest or hasMaster or next(bucket)) then
 			local keys = {}
 			for frame, key in bucket do
 				table.insert(keys, { frame = frame, data = encode(key) })
@@ -383,6 +384,7 @@ local function collect(rig, state, fullArchive)
 					and {
 						kind = motor:GetAttribute("EclipseR6Control"),
 						customIK = motor.Owner:GetAttribute("EclipseAutoIK") == true or nil,
+						limbPoints = encode(require("LimbIK").customPoints(motor.Owner)),
 						customRest = encode(require("customRest").rest(motor.Owner)),
 						owner = pathOf(motor.Owner.Part1, rig),
 						rest = encode(state.DefaultPose[motor] or motor.Bone.CFrame),
@@ -401,6 +403,7 @@ local function collect(rig, state, fullArchive)
 				parented = if fullArchive then state.ParentingDefaults[motor] else nil,
 				size = fullArchive and encode(state.DefaultSize[motor.Part1]) or nil,
 				control = descriptor,
+				limbPoints = points and encode(points) or nil,
 			})
 			if not control then
 				archived[motor] = true
@@ -457,25 +460,28 @@ function Storage.write(sequence, rig, state, fullArchive, prepared)
 	end
 
 	sequence:SetAttribute("EclipseIKFeetPlanted", planted)
+	local follow = rig:GetAttribute("EclipseIKLegsFollowTorso")
+	if follow == nil then follow = require("Preferences").get("IKLegsFollowTorso") end
+	sequence:SetAttribute("EclipseIKLegsFollowTorso", follow)
 	sequence:SetAttribute("EclipseIKSettingsVersion", 2)
 	sequence:SetAttribute(
 		"EclipseR6BendPercent",
 		rig:GetAttribute("EclipseR6BendPercent") or require("Preferences").get("R6BendPercent")
 	)
 	local tracks = prepared or collect(rig, state, fullArchive)
-	local kept = retained[rig]
+	const kept = retained[rig]
 	if kept and #kept > 0 then
-		local present = {}
+		const present = {}
 		for index, track in tracks do
 			present[Storage.trackKey(track)] = index
 		end
 
 		tracks = table.clone(tracks)
 		for _, track in kept do
-			local part = type(track.path) == "table" and resolve(rig, track.path) or nil
-			local motor = part and state.MotorByPart[part]
-			local live = motor and next(state.Keyframes[motor] or {}) ~= nil
-			local index = present[Storage.trackKey(track)]
+			const part = type(track.path) == "table" and resolve(rig, track.path) or nil
+			const motor = part and state.MotorByPart[part]
+			const live = motor and next(state.Keyframes[motor] or {}) ~= nil
+			const index = present[Storage.trackKey(track)]
 			if live then
 				continue
 			end
@@ -504,7 +510,17 @@ function Storage.write(sequence, rig, state, fullArchive, prepared)
 	Physics.write(sequence, rig, state, encode, pathOf)
 end
 
-local function restoreControl(rig, track, state, archive)
+local function restorePoints(motor, encoded, rig, ratio)
+    if not encoded or typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then return end
+    const points = decode(encoded)
+    assert(typeof(points) == "table" and typeof(points.a) == "Vector3" and typeof(points.b) == "Vector3"
+        and points.a.Magnitude < math.huge and points.b.Magnitude < math.huge and (points.b - points.a).Magnitude >= 0.001, "Invalid saved IK points")
+    motor:SetAttribute("EclipseLimbIKPointA", points.a * (ratio or 1))
+    motor:SetAttribute("EclipseLimbIKPointB", points.b * (ratio or 1))
+    require("LimbIK").invalidate(rig)
+end
+
+local function restoreControl(rig, track, state, archive, ratio)
 	local descriptor = track.control
 	local last = track.path[#track.path]
 	local kind = descriptor and descriptor.kind
@@ -550,6 +566,7 @@ local function restoreControl(rig, track, state, archive)
 			require("LimbIK").invalidate(rig)
 		end
 
+		restorePoints(owner, descriptor.limbPoints, rig, ratio)
 		bone = R6Controls.ensure(owner, kind, decode(descriptor.rest))
 		local attributes = decode(descriptor.attributes) or {}
 
@@ -737,7 +754,7 @@ local function restoreQuaternionVersion(snapshot, samples)
 	end
 end
 
-local GENERATED_JOINT = {
+const GENERATED_JOINT = {
 	"EclipseConstraintProxy",
 	"EclipseConstraintBorrowedC0",
 	"EclipseCameraAttachment",
@@ -778,15 +795,15 @@ local function restRebase(rig, sequence, track, motor, live)
 		return nil
 	end
 
-	local PoseSpace = require("PoseSpace")
-	local ratio = PoseSpace.savedRatio(rig, sequence)
-	local saved = decode(track.rest)
+	const PoseSpace = require("PoseSpace")
+	const ratio = PoseSpace.savedRatio(rig, sequence)
+	const saved = decode(track.rest)
 	if typeof(saved) ~= "CFrame" or PoseSpace.scaleTranslation(saved, ratio):FuzzyEq(live, 1e-4) then
 		return nil
 	end
 
 	for _, record in track.keys or {} do
-		local flat = type(record.data) == "table" and record.data.T
+		const flat = type(record.data) == "table" and record.data.T
 		if type(flat) == "table" then
 			for index = 1, #flat, 2 do
 				if flat[index] == "BlenderCurve" or flat[index] == "BlenderSource" then
@@ -818,6 +835,8 @@ function Storage.read(
 	targetPivot,
 	rotationEvidence
 )
+	local follow = sequence:GetAttribute("EclipseIKLegsFollowTorso")
+	rig:SetAttribute("EclipseIKLegsFollowTorso", follow == true)
 	local planted = sequence:GetAttribute("EclipseIKFeetPlanted")
 	if type(planted) == "boolean" then
 		rig:SetAttribute("EclipseIKFeetPlanted", planted)
@@ -870,9 +889,9 @@ function Storage.read(
 	local legacyWorld = {}
 	local hasMaster = MasterControl.get(rig) ~= nil
 	local find, exact = bindingResolver(rig, state, sequence, claimedIds(data))
-	local unresolved = {}
-	local keep = exact or sequence:IsDescendantOf(rig)
-	local usedParts, usedMotors = {}, {}
+	const unresolved = {}
+	const keep = exact or sequence:IsDescendantOf(rig)
+	const usedParts, usedMotors = {}, {}
 	local function apply(track, part, lookup, retry)
 		if not part then
 			return false
@@ -903,8 +922,9 @@ function Storage.read(
 			return false
 		end
 
+		restorePoints(motor, track.limbPoints, rig, require("PoseSpace").savedRatio(rig, sequence))
 		usedParts[part], usedMotors[motor] = true, true
-		local rebase = restRebase(rig, sequence, track, motor, state.DefaultPose[motor])
+		const rebase = restRebase(rig, sequence, track, motor, state.DefaultPose[motor])
 		if exact and not rebase and track.jointC1 and typeof(motor) == "Instance" and motor:IsA("Motor6D") then
 			require("RigPose").applyLoadedC1(
 				motor,
@@ -946,13 +966,14 @@ function Storage.read(
 				* require("PoseSpace").savedRatio(rig, sequence)
 		end
 
-		local snapshot = {}
+		local snapshot, explicitVersions = {}, {}
 		for _, record in track.keys do
 			if budget then
 				budget()
 			end
 
 			local key = decode(record.data, budget)
+			explicitVersions[key] = key.QuaternionInterpolationVersion ~= nil
 			require("Target").retargetKey(key, rig, sequence)
 			key._EclipseRawStored = true
 			key.Frame, key.Time = record.frame, record.frame / state.FPS
@@ -978,6 +999,58 @@ function Storage.read(
 				and rotationEvidence[motor]
 				and rotationEvidence[motor].samples
 		)
+		local build = tonumber(sequence:GetAttribute("EclipseBuild"))
+		if build and build <= 10959 and (data.quaternionInterpolation or 0) <= 2 then
+			local samples = rotationEvidence and rotationEvidence[motor] and rotationEvidence[motor].samples
+			local ordered = {}
+			for _, key in snapshot do table.insert(ordered, key) end
+			table.sort(ordered, function(a, b) return a.Time < b.Time end)
+			local modernError, legacyError, count = 0, 0, 0
+			local Interp = require("Interp")
+			local modernBucket, legacyBucket = {}, {}
+			for frame, key in snapshot do
+				modernBucket[frame], legacyBucket[frame] = table.clone(key), table.clone(key)
+				if key.QuaternionInterpolationVersion == 2 then legacyBucket[frame].QuaternionInterpolationVersion = 4 end
+			end
+			local loopEndTime
+			if sequence.Loop then
+				loopEndTime = 0
+				for _, frame in sequence:GetKeyframes() do loopEndTime = math.max(loopEndTime, frame.Time) end
+			end
+			local function errorSquared(a, b)
+				return (a.RightVector - b.RightVector).Magnitude ^ 2
+					+ (a.UpVector - b.UpVector).Magnitude ^ 2
+					+ (a.LookVector - b.LookVector).Magnitude ^ 2
+			end
+			for _, sample in samples or {} do
+				checkpoint()
+				for index = 1, #ordered - 1 do
+					local left, right = ordered[index], ordered[index + 1]
+					if sample.time > left.Time + 1e-5 and sample.time < right.Time - 1e-5
+						and left.QuaternionInterpolationVersion == 2 and Interp.usesAutomaticBezier(left, right) then
+						local modern = timeline:EvaluateMotorC0(motor, sample.time, modernBucket, loopEndTime)
+						local legacy = timeline:EvaluateMotorC0(motor, sample.time, legacyBucket, loopEndTime)
+						if modern and legacy then
+							modernError += errorSquared(modern, sample.c0)
+							legacyError += errorSquared(legacy, sample.c0)
+							count += 1
+						end
+						break
+					end
+				end
+			end
+			local legacyWins = count >= 2 and legacyError < modernError * 0.5
+				and legacyError < count * 1e-6
+				and modernError - legacyError > count * 1e-6
+			local modernWins = count >= 2 and modernError < legacyError * 0.5
+				and legacyError - modernError > count * 1e-6
+			for _, key in snapshot do
+				if key.QuaternionInterpolationVersion == 2
+					and (legacyWins or not explicitVersions[key] and not modernWins) then
+					key.QuaternionInterpolationVersion = 4
+				end
+			end
+		end
 		timeline:_restoreMotorBucket(motor, snapshot, state._ImportingKeyframes, budget)
 		return true
 	end
@@ -992,11 +1065,11 @@ function Storage.read(
 		return type(path) == "table" and resolve(rig, path) or nil
 	end
 
-	local deferred = {}
+	const deferred = {}
 	for _, track in data.tracks do
 		local part = find(track.path, track.partId)
 		if track.control or not part then
-			local restored, control = pcall(restoreControl, rig, track, state, data)
+			const restored, control = pcall(restoreControl, rig, track, state, data, require("PoseSpace").savedRatio(rig, sequence))
 			if restored then
 				part = control or part
 			else
@@ -1004,7 +1077,7 @@ function Storage.read(
 			end
 		end
 
-		local ok, applied = pcall(apply, track, part, find, false)
+		const ok, applied = pcall(apply, track, part, find, false)
 		if not ok then
 			warn("[Eclipse] A saved track could not be read and is kept unchanged: " .. tostring(applied))
 			retain(track)
@@ -1014,7 +1087,7 @@ function Storage.read(
 	end
 
 	for _, track in deferred do
-		local part = byPath(track.path)
+		const part = byPath(track.path)
 		local ok, applied = false, false
 		if part then
 			ok, applied = pcall(apply, track, part, byPath, true)
@@ -1045,23 +1118,23 @@ function Storage.read(
 	end
 
 	if #unresolved > 0 then
-		local kept = retained[rig] or {}
+		const kept = retained[rig] or {}
 		retained[rig] = kept
-		local names = {}
-		local known = {}
+		const names = {}
+		const known = {}
 		for _, track in kept do
 			known[Storage.trackKey(track)] = true
 		end
 
 		for _, track in unresolved do
-			local key = Storage.trackKey(track)
+			const key = Storage.trackKey(track)
 			if known[key] then
 				continue
 			end
 
 			known[key] = true
 			table.insert(kept, track)
-			local last = track.path and track.path[#track.path]
+			const last = track.path and track.path[#track.path]
 			table.insert(names, tostring(last and last.name or "unknown"))
 		end
 

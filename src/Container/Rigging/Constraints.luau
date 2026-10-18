@@ -632,11 +632,11 @@ function Constraints.apply(ctx, node, world, c)
 			return world
 		end
 
-		local center = M.position(target)
-		local offset = position - center
-		local current = offset.Magnitude
-		local limit = (tonumber(c.distance) or 0) * (ctx.sourceScale or 1)
-		local mode = c.limit_mode or "LIMITDIST_INSIDE"
+		const center = M.position(target)
+		const offset = position - center
+		const current = offset.Magnitude
+		const limit = (tonumber(c.distance) or 0) * (ctx.sourceScale or 1)
+		const mode = c.limit_mode or "LIMITDIST_INSIDE"
 		if
 			limit > 0
 			and current > 1e-9
@@ -649,14 +649,14 @@ function Constraints.apply(ctx, node, world, c)
 			result = M.withPosition(owner, center + offset * (limit / current))
 		end
 	elseif kind == "MAINTAIN_VOLUME" then
-		local free = AXIS[(c.free_axis or "SAMEVOL_Y"):sub(-1)] or 2
-		local mode = c.mode or "STRICT"
-		local total = if mode == "STRICT"
+		const free = AXIS[(c.free_axis or "SAMEVOL_Y"):sub(-1)] or 2
+		const mode = c.mode or "STRICT"
+		const total = if mode == "STRICT"
 			then scale.X * scale.Y * scale.Z
 			elseif mode == "UNIFORM" then component(scale, free) ^ 3
 			else component(scale, free)
 		if math.abs(total) > 1e-12 then
-			local factor = math.sqrt(math.abs((tonumber(c.volume) or 1) / total))
+			const factor = math.sqrt(math.abs((tonumber(c.volume) or 1) / total))
 			result = table.clone(owner)
 			for column = 1, 3 do
 				if column ~= free then

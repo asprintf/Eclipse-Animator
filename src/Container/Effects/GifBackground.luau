@@ -8,6 +8,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local KoiImages = require("KoiImages")
 local Sequence = require("Sequence")
+local LocalGif = require("LocalGif")
 local Gif = {}
 local playbackMode = 1
 
@@ -103,7 +104,7 @@ local function frameLabel(image, state, id)
 	label.ZIndex = image.ZIndex + 1
 	label.ImageTransparency = WARM_TRANSPARENCY
 	label.Visible = true
-	label.Image = KoiImages.resolve(id)
+	LocalGif.apply(label, LocalGif.is(id) and id or KoiImages.resolve(id))
 	KoiImages.crop(label, id, image)
 	local corner = image:FindFirstChildOfClass("UICorner")
 	if corner then
@@ -142,6 +143,15 @@ local function syncFrames(image, state)
 	end
 end
 
+local function queueSync(image, state)
+	if state.syncQueued then return end
+	state.syncQueued = true
+	task.defer(function()
+		state.syncQueued = false
+		if targets[image] == state then syncFrames(image, state) end
+	end)
+end
+
 local function transparency(image, state, value)
 	state.writingOpacity = true
 	image.ImageTransparency = value
@@ -150,13 +160,31 @@ local function transparency(image, state, value)
 end
 
 local function ready(id)
+	if LocalGif.is(id) then return LocalGif.ready(id) end
 	if loaded[id] then
 		return true
 	end
 
 	local ok, status =
 		pcall(ContentProvider.GetAssetFetchStatus, ContentProvider, KoiImages.resolve(id))
-	return ok and status == Enum.AssetFetchStatus.Success
+	if ok and status == Enum.AssetFetchStatus.Success then
+		loaded[id] = true
+		return true
+	end
+	return false
+end
+
+local function unavailable(stream)
+	if stream.count == 0 or stream.unavailableNotified or stream.noticePending or stream.presented then return end
+	stream.noticePending = task.delay(15, function()
+		stream.noticePending = nil
+		if stream.count == 0 or stream.presented or not next(stream.active) then return end
+		for _, frame in stream.frames do
+			if ready(frame.image) then return end
+		end
+		stream.unavailableNotified = true
+		require("Notification").show("GIF ACCESS", "You will not see these gifs unless you're in your own place, share access, or make them open use!", 5)
+	end)
 end
 
 local function requestFrame(image, state, index, now)
@@ -168,20 +196,19 @@ local function requestFrame(image, state, index, now)
 		return
 	end
 
-	if
-		not ready(state.stream.frames[index].image)
-		and now < (state.retryAt[state.stream.frames[index].image] or 0)
-	then
-		return
-	end
-
 	local id = state.stream.frames[index].image
-	if not ready(id) and not state.loading[id] and now >= (state.retryAt[id] or 0) then
+	if state.loading[id] or now < (state.retryAt[id] or 0) then return end
+	local available = ready(id)
+	if not available and not state.loading[id] then
 		local worker
 		worker = task.defer(function()
 			local image = Instance.new("ImageLabel")
 			image.Image = KoiImages.resolve(id)
 			state.loadObjects[image] = true
+			local timeout = task.delay(15, function()
+				if state.loading[id] == worker then unavailable(state.stream) end
+			end)
+			state.stream.timeouts[id] = timeout
 			pcall(function()
 				ContentProvider:PreloadAsync({ image }, function(_, status)
 					if status == Enum.AssetFetchStatus.Success then
@@ -189,6 +216,10 @@ local function requestFrame(image, state, index, now)
 					end
 				end)
 			end)
+			pcall(task.cancel, timeout)
+			state.stream.timeouts[id] = nil
+			if image.IsLoaded then loaded[id] = true end
+			if not ready(id) then unavailable(state.stream) end
 			state.loadObjects[image] = nil
 			image:Destroy()
 			state.loading[id] = nil
@@ -197,7 +228,7 @@ local function requestFrame(image, state, index, now)
 		state.loading[id] = worker
 	end
 
-	if not ready(id) then
+	if not available then
 		return
 	end
 
@@ -208,7 +239,8 @@ local function requestFrame(image, state, index, now)
 	state.pending = index
 	state.requestedAt = now
 	state.pendingImage = label
-	state.readyAfter = presentationTick + 2
+	state.readyAfter = presentationTick + (LocalGif.is(id) and 0 or 2)
+	if state.stream.localGif then state.nextAt = now end
 end
 
 local function present(image, state, now)
@@ -217,7 +249,8 @@ local function present(image, state, now)
 	end
 
 	local target = state.pendingImage
-	if not target or presentationTick < (state.readyAfter or 0) or not target.IsLoaded then
+	if not target or presentationTick < (state.readyAfter or 0) or not (LocalGif.is(state.stream.frames[state.pending].image) or target.IsLoaded) then
+		if now - state.requestedAt >= 15 then unavailable(state.stream) end
 		return
 	end
 
@@ -227,6 +260,11 @@ local function present(image, state, now)
 		state.front.Visible = false
 	end
 
+	state.stream.presented = true
+	if state.stream.noticePending then
+		pcall(task.cancel, state.stream.noticePending)
+		state.stream.noticePending = nil
+	end
 	state.front = target
 	transparency(image, state, 1)
 	state.index = state.pending
@@ -241,6 +279,13 @@ function Gif.step(now)
 	now = now or os.clock()
 	for stream in activeStreams do
 		for image, state in stream.active do
+			if stream.localGif then
+				local index = frameAt(stream, now)
+				requestFrame(image, state, index, now)
+				present(image, state, now)
+				if #stream.frames == 1 and state.index then stream.active[image] = nil end
+				continue
+			end
 			present(image, state, now)
 			if not state.pending then
 				local index = (state.cursor or state.index or 0) % #stream.frames + 1
@@ -331,19 +376,9 @@ local function unbind(image)
 
 	targets[image] = nil
 	image:SetAttribute("EclipseGifManaged", nil)
-	for _, worker in state.loading do
-		pcall(task.cancel, worker)
-	end
-
-	table.clear(state.loading)
-	for image in state.loadObjects do
-		image:Destroy()
-	end
-
-	table.clear(state.loadObjects)
 	if state.index then
 		local id = state.stream.frames[state.index].image
-		image.Image = KoiImages.resolve(id)
+		pcall(LocalGif.apply, image, LocalGif.is(id) and id or KoiImages.resolve(id))
 		KoiImages.crop(image, id)
 	end
 
@@ -369,6 +404,19 @@ local function unbind(image)
 	end
 
 	if stream.count == 0 then
+		if stream.noticePending then pcall(task.cancel, stream.noticePending) stream.noticePending = nil end
+		for _, timeout in stream.timeouts do pcall(task.cancel, timeout) end
+		table.clear(stream.timeouts)
+		for _, worker in state.loading do
+			pcall(task.cancel, worker)
+		end
+	
+		table.clear(state.loading)
+		for image in state.loadObjects do
+			image:Destroy()
+		end
+	
+		table.clear(state.loadObjects)
 		streams[state.signature] = nil
 	end
 
@@ -413,6 +461,10 @@ function Gif.bind(image, rawFrames)
 			active = {},
 			count = 0,
 			boundaries = {},
+			loading = {},
+			timeouts = {},
+			loadObjects = {},
+			retryAt = {},
 			duration = 0,
 		}
 		for index, frame in frames do
@@ -420,6 +472,8 @@ function Gif.bind(image, rawFrames)
 			stream.boundaries[index] = stream.duration
 		end
 
+		stream.localGif = true
+		for _, frame in frames do if not LocalGif.is(frame.image) then stream.localGif = false break end end
 		streams[signature] = stream
 	end
 
@@ -429,9 +483,9 @@ function Gif.bind(image, rawFrames)
 		ancestors = {},
 		connections = {},
 		opacity = image.ImageTransparency,
-		loading = {},
-		loadObjects = {},
-		retryAt = {},
+		loading = stream.loading,
+		loadObjects = stream.loadObjects,
+		retryAt = stream.retryAt,
 		images = {},
 	}
 	targets[image] = state
@@ -495,7 +549,7 @@ function Gif.bind(image, rawFrames)
 		table.insert(
 			state.connections,
 			image:GetPropertyChangedSignal(key):Connect(function()
-				syncFrames(image, state)
+				queueSync(image, state)
 			end)
 		)
 	end
@@ -503,7 +557,7 @@ function Gif.bind(image, rawFrames)
 	table.insert(
 		state.connections,
 		image.AncestryChanged:Connect(function()
-			syncFrames(image, state)
+			queueSync(image, state)
 			ancestry()
 		end)
 	)
@@ -567,7 +621,7 @@ end
 
 function Gif.needsLoad(frames)
 	for _, id in uniqueImages(frames) do
-		if not loaded[id] then
+		if not loaded[id] and not LocalGif.ready(id) then
 			return true
 		end
 	end
@@ -583,6 +637,13 @@ function Gif.preload(frames, progress, cancelled)
 	local done = 0
 	local pending = {}
 	for _, id in ids do
+		if LocalGif.is(id) then
+			local label = Instance.new("ImageLabel")
+			local ok = pcall(LocalGif.apply, label, id)
+			label:Destroy()
+			if not ok then return false, "failed", id end
+			loaded[id] = true
+		end
 		if loaded[id] then
 			done += 1
 		else
@@ -726,6 +787,7 @@ function Gif.preload(frames, progress, cancelled)
 end
 
 function Gif.loadMessage(reason, id)
+	if LocalGif.is(id) then return "This local GIF could not be loaded. Import its GIF file again." end
 	if reason == "cancelled" then
 		return "Image loading was canceled. Your frames are still here."
 	end
@@ -784,6 +846,7 @@ function Gif.destroy()
 
 	table.clear(streams)
 	table.clear(loaded)
+	LocalGif.clear()
 end
 
 return Gif

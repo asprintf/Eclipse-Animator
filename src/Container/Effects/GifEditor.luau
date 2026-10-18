@@ -5,6 +5,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Chrome = require("Chrome")
 local ImageUpload = require("Upload")
+local LocalGif = require("LocalGif")
 local Theme = require("Theme")
 local Sequence = require("Sequence")
 local WindowFX = require("WindowFX")
@@ -221,11 +222,12 @@ rebuild = function(frames)
 		local thumbnail = make("ImageLabel", card, "Preview", {
 			Position = UDim2.fromOffset(36, 6),
 			Size = UDim2.fromOffset(26, 22),
-			Image = Sequence.asset(frame.image) or "",
+			Image = LocalGif.is(frame.image) and "" or Sequence.asset(frame.image) or "",
 			ScaleType = Enum.ScaleType.Crop,
 			BackgroundTransparency = 1,
 			ZIndex = 82,
 		})
+		if LocalGif.is(frame.image) then pcall(LocalGif.apply, thumbnail, frame.image) end
 		round(thumbnail, 3)
 		local label = text(
 			card,
@@ -285,7 +287,7 @@ rebuild = function(frames)
 			upload.Text = ""
 			if asset then
 				id.Text = asset
-				thumbnail.Image = asset
+				LocalGif.apply(thumbnail, asset)
 			end
 
 			info()
@@ -295,7 +297,7 @@ rebuild = function(frames)
 			local asset = Sequence.asset(id.Text)
 			if asset then
 				id.Text = asset
-				thumbnail.Image = asset
+				LocalGif.apply(thumbnail, asset)
 			end
 
 			current.status.Text = asset and "" or "Enter an image ID or rbxasset:// path."
@@ -422,50 +424,6 @@ function Editor.apply()
 	end
 
 	local current = session
-	local requested = snapshot(collect())
-	current.uploading = true
-	local Gif = require("GifBackground")
-	local completed, ok, reason, id = pcall(Gif.preload, frames, function(done, total)
-		if session == current and not current.closing then
-			current.status.Text = "Checking images " .. done .. " / " .. total .. "..."
-		end
-	end, function()
-		return session ~= current or current.closing
-	end)
-	current.uploading = false
-	if session ~= current or current.closing then
-		return false
-	end
-
-	if not completed or not ok then
-		local message = "Image loading failed. Your frames have been kept. Press Apply to retry."
-		if completed then
-			local described, text = pcall(Gif.loadMessage, reason, id)
-			if described then
-				message = text
-			end
-		end
-
-		if session ~= current or current.closing then
-			return false
-		end
-
-		current.status.Text = message
-		require("Notification").show("GIF IMAGES", message, 6)
-		return false
-	end
-
-	if current.presetRevision ~= Theme.getPresetRevision() then
-		current.status.Text = "The preset changed. Reopen GIF to edit the current preset."
-		return false
-	end
-
-	if snapshot(collect()) ~= requested then
-		current.status.Text =
-			"Your frames changed while loading. Press Apply to check the updated images."
-		return false
-	end
-
 	local appliedOk, applied = pcall(current.apply, frames)
 	if not appliedOk or applied == false then
 		current.status.Text = "The background could not be applied. Your frames have been kept."
@@ -475,6 +433,7 @@ function Editor.apply()
 	if session == current then
 		Editor.close(true)
 	end
+	require("Notification").show("SHARING", 'Want to share this to friends? Make sure to make every image "Open Use"!', 5)
 
 	return true
 end
@@ -540,7 +499,7 @@ function Editor.open(root, value, onApply)
 	local duration =
 		field(window, "Duration", "", UDim2.fromOffset(118, 65), UDim2.fromOffset(122, 26))
 	local summary =
-		text(window, "Summary", "", UDim2.fromOffset(254, 65), UDim2.new(1, -268, 0, 26), 14)
+		text(window, "Summary", "", UDim2.fromOffset(254, 38), UDim2.new(1, -268, 0, 20), 12)
 	summary.TextXAlignment = Enum.TextXAlignment.Right
 	summary.TextTransparency = 0.3
 	local divider = make("Frame", window, "Divider", {

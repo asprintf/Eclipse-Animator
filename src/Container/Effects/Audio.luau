@@ -5,6 +5,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local StudioAudio = require("StudioAudio")
 local AssetService = game:GetService("AssetService")
+local Timing = require("EclipseSoundTiming")
 local Audio = {}
 local playing
 
@@ -16,6 +17,7 @@ function Audio.stop(owner)
 	local previous = playing
 	playing = nil
 	if previous then
+		if previous.connection then previous.connection:Disconnect() end
 		previous.sound:Stop()
 		previous.sound:Destroy()
 		if previous.changed then
@@ -66,6 +68,20 @@ function Audio.toggle(id, changed, options, owner)
 		return
 	end
 
+	local data = options or { Volume = 0.5, Speed = 1 }
+	local offset, gain = Timing.sample(data, 0, sound.TimeLength)
+	if offset == nil then Audio.stop(owner) return end
+	sound.TimePosition = offset
+	sound.Volume = (data.Volume or 0.5) * gain
+	local elapsed = 0
+	session.connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+		if playing ~= session then return end
+		elapsed += dt
+		local position, volume = Timing.sample(data, elapsed, sound.TimeLength)
+		if position == nil then Audio.stop(owner) return end
+		sound.Volume = (data.Volume or 0.5) * volume
+		if math.abs(sound.TimePosition - position) > 0.12 then sound.TimePosition = position end
+	end)
 	sound.Playing = true
 end
 

@@ -397,7 +397,7 @@ return function(require)
 		end
 		local strong, digit, rtl = nil, false, false
 		for _, code in utf8.codes(value) do
-			local kind = classify(code)
+			const kind = classify(code)
 			rtl = rtl or kind == "R"
 			digit = digit or kind == "N"
 			if not strong and (kind == "R" or kind == "L") then
@@ -407,8 +407,8 @@ return function(require)
 		return strong or digit and "N" or "O", rtl
 	end
 	function Data.levels(classes, rtl)
-		local base = rtl and "R" or "L"
-		local types = {}
+		const base = rtl and "R" or "L"
+		const types = {}
 		local strong = base
 		for i, class in classes do
 			if i > 1 then
@@ -421,7 +421,7 @@ return function(require)
 			end
 			table.insert(types, class)
 		end
-		local count = #types
+		const count = #types
 		local i = 1
 		while i <= count do
 			if types[i] == "O" then
@@ -429,9 +429,9 @@ return function(require)
 				while j < count and types[j + 1] == "O" do
 					j += 1
 				end
-				local left = (i > 1 and types[i - 1] or base) == "L" and "L" or "R"
-				local right = (j < count and types[j + 1] or base) == "L" and "L" or "R"
-				local kind = left == right and left or base
+				const left = (i > 1 and types[i - 1] or base) == "L" and "L" or "R"
+				const right = (j < count and types[j + 1] or base) == "L" and "L" or "R"
+				const kind = left == right and left or base
 				for k = i, j do
 					types[k] = kind
 				end
@@ -440,20 +440,20 @@ return function(require)
 				i += 1
 			end
 		end
-		local levels = table.create(count)
+		const levels = table.create(count)
 		for k, kind in types do
 			levels[k] = kind == "D" and 2 or kind == "R" and 1 or rtl and 2 or 0
 		end
 		return levels
 	end
 	function Data.reorder(levels, first, last)
-		local order = {}
+		const order = {}
 		local high = 0
 		for k = first * 2 - 1, last * 2 - 1 do
 			table.insert(order, k)
 			high = math.max(high, levels[k] or 0)
 		end
-		local count = #order
+		const count = #order
 		for level = high, 1, -1 do
 			local k = 1
 			while k <= count do
@@ -471,7 +471,7 @@ return function(require)
 				end
 			end
 		end
-		local words = {}
+		const words = {}
 		for _, k in order do
 			if k % 2 == 1 then
 				table.insert(words, (k + 1) // 2)

@@ -328,7 +328,7 @@ function Preview.toggleGridSettings()
 	local view = Tool.new(
 		refs,
 		"EclipseGridSettings",
-		"GRID SETTINGS",
+		"CAMERA GRID SETTINGS",
 		Vector2.new(430, 324),
 		true,
 
@@ -345,7 +345,7 @@ function Preview.toggleGridSettings()
 	local apply
 
 	local function report(message)
-		require("Notification").show("GRID SETTINGS", message)
+		require("Notification").show("CAMERA GRID SETTINGS", message)
 	end
 
 	local kind, kindLabel
@@ -1341,6 +1341,7 @@ function Preview.exitFull(fromVisibility)
 end
 
 function Preview.toggleFull()
+	if require("State").LimbPointSetupActive then return end
 	if refs and refs.State.BlenderNavigation then
 		local nav = refs.State.BlenderNavigation
 		if nav.prepareCameraView then
@@ -1392,6 +1393,7 @@ function Preview.toggleFull()
 end
 
 function Preview.cycleFull()
+	if require("State").LimbPointSetupActive then return end
 	if not full then
 		return Preview.toggleFull()
 	end
@@ -1992,12 +1994,12 @@ function Preview.init(options)
 	end
 
 	viewRotate = ViewRotate.new(refs)
-	local unsubscribeMask = Preferences.subscribe(function(key)
+	const unsubscribeMask = Preferences.subscribe(function(key)
 		if key ~= "CameraPreviewMaskOpacity" or not previewMatte then
 			return
 		end
 
-		local transparency = maskTransparency()
+		const transparency = maskTransparency()
 		for _, matte in previewMatte do
 			FX.setRestingProperty(matte, "BackgroundTransparency", transparency)
 		end

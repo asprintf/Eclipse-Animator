@@ -73,6 +73,26 @@ function PivotSpace.jointOffset(motor)
 	return motor.C1:PointToObjectSpace(pivot)
 end
 
+PivotSpace.ragdoll = {}
+
+function PivotSpace.ragdoll.get(motor)
+	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then return nil end
+	local value = (shared(motor) or motor):GetAttribute("EclipseRagdollPivot")
+	return typeof(value) == "Vector3" and value or nil
+end
+
+function PivotSpace.ragdoll.set(motor, value)
+	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then return end
+	motor:SetAttribute("EclipseRagdollPivot", value)
+	local original = shared(motor)
+	if original then original:SetAttribute("EclipseRagdollPivot", value) end
+end
+
+function PivotSpace.ragdoll.offset(motor)
+	local value = PivotSpace.ragdoll.get(motor) or PivotSpace.get(motor)
+	return value and CFrame.new(value) * motor.C1.Rotation or motor.C1
+end
+
 local function rigMotors(rig)
 	local map = {}
 	for _, item in require("RigTraversal").descendants(rig) do
@@ -90,6 +110,12 @@ function PivotSpace.write(sequence, rig)
 		return
 	end
 
+	local ragdoll = {}
+	for key, motor in rigMotors(rig) do
+		local value = motor and PivotSpace.ragdoll.get(motor)
+		if value then ragdoll[key] = {value.X, value.Y, value.Z} end
+	end
+	sequence:SetAttribute("EclipseRagdollPivots", next(ragdoll) and HttpService:JSONEncode(ragdoll) or nil)
 	local saved = {}
 	local any = false
 	for key, motor in rigMotors(rig) do
@@ -104,6 +130,22 @@ function PivotSpace.write(sequence, rig)
 end
 
 function PivotSpace.read(sequence, rig)
+	if sequence and rig then
+		local encoded = sequence:GetAttribute("EclipseRagdollPivots")
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, encoded or "{}")
+		if ok and type(data) == "table" then
+			for key, motor in rigMotors(rig) do
+				if motor then
+					local value = data[key]
+					local valid = type(value) == "table" and #value == 3
+					if valid then
+						for _, n in value do valid = valid and type(n) == "number" and n == n and math.abs(n) < math.huge end
+					end
+					PivotSpace.ragdoll.set(motor, valid and Vector3.new(value[1],value[2],value[3]) or nil)
+				end
+			end
+		end
+	end
 	local encoded = sequence and rig and sequence:GetAttribute(SEQUENCE_ATTRIBUTE)
 	if type(encoded) ~= "string" then
 		return false

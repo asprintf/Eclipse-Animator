@@ -55,7 +55,7 @@ return function(Timeline)
 
 	function Timeline:GetPoseTime(time)
 		local skip = TimelineState.SkipFrames or 0
-		if skip <= 0 and not TimelineState.Playing then
+		if skip <= 0 then
 			return time
 		end
 
@@ -397,6 +397,7 @@ return function(Timeline)
 	end
 
 	function Timeline:StartPlayback(restartAtEnd)
+        if MainState.LimbPointSetupActive then return false end
 		if MainState.LoadingProject and MainState.ProjectLoadThread ~= coroutine.running() then
 			return false
 		end
@@ -414,6 +415,7 @@ return function(Timeline)
 			return false
 		end
 
+        self:SetDraggingPlayhead(false)
 		if self.refs.BeforePlayback then
 			self.refs.BeforePlayback()
 		end
@@ -572,7 +574,8 @@ return function(Timeline)
 		local frame = math.floor(time * TimelineState.FPS + 1e-6)
 		local frameChanged = frame ~= TimelineState.LastPlaybackFrame
 		if
-			frameChanged
+			time ~= previousTime
+			or frameChanged
 			or not TimelineState.Playing
 			or EventPlayback.didFire
 		then
@@ -646,7 +649,8 @@ return function(Timeline)
 		TimelineState.Playing = playing == true
 		local poseFrame = math.floor(time * TimelineState.FPS + 1e-6)
 		if
-			poseFrame ~= TimelineState.LastPlaybackFrame
+			time ~= previous
+			or poseFrame ~= TimelineState.LastPlaybackFrame
 			or commandChanged
 			or EventPlayback.didFire
 		then

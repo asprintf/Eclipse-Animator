@@ -92,7 +92,7 @@ function PoseSpace.getImportPivot(rig, sequence)
 		local saved = require("Document").unpack(require("ChunkStore").read(properties))
 		for _, track in saved.tracks or {} do
 			if track.id == "CFrame" and track.enabled ~= false and next(track.keys or {}) ~= nil then
-				local placement = Properties.placement(rig, track)
+				const placement = Properties.placement(rig, track)
 				return placement and placement.target * placement.source:ToObjectSpace(origin) or origin
 			end
 		end
@@ -209,22 +209,22 @@ function PoseSpace.rebaseKey(key, source, target, timeline, ratio)
 		return
 	end
 
-	local delta = target * source:Inverse()
-	local before = timeline:DecomposeC0(key.C0)
+	const delta = target * source:Inverse()
+	const before = timeline:DecomposeC0(key.C0)
 	for _, field in { "C0", "ChannelPoseC0", "IKBaseC0" } do
 		if typeof(key[field]) == "CFrame" then
 			key[field] = target * PoseSpace.scaleTranslation(source:ToObjectSpace(key[field]), ratio)
 		end
 	end
 
-	local after = timeline:DecomposeC0(key.C0)
-	local seen = {}
+	const after = timeline:DecomposeC0(key.C0)
+	const seen = {}
 	for _, collection in { key.Channels or {}, key.GraphCurves or {} } do
 		for id, point in collection do
 			if before[id] and after[id] and type(point) == "table" and not seen[point] then
 				seen[point] = true
-				local factor = id:sub(1, 4) == "loc_" and ratio or 1
-				local shift = after[id] - before[id] * factor
+				const factor = id:sub(1, 4) == "loc_" and ratio or 1
+				const shift = after[id] - before[id] * factor
 				if type(point.Value) == "number" then
 					point.Value = point.Value * factor + shift
 				end

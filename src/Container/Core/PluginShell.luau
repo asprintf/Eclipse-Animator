@@ -10,13 +10,13 @@ local WindowFX = require("WindowFX")
 
 local Visibility = require("Visibility")
 local State = require("State")
-local PluginShell = {}
+local PluginShell = { ReleaseVersion = "v1.0969" }
 
 local attached = false
 local attachedSource, mainGui, helpersGui
 local attachedPlugin
 local ownedToolbar
-local ownedButtons = {}
+const ownedButtons = {}
 local ownedConnections = {}
 local function connect(signal, callback)
 	local connection = signal:Connect(callback)
@@ -24,7 +24,7 @@ local function connect(signal, callback)
 	return connection
 end
 
-function PluginShell.destroy()
+function PluginShell.destroy(keepToolbar)
 	for _, connection in ownedConnections do
 		connection:Disconnect()
 	end
@@ -34,6 +34,7 @@ function PluginShell.destroy()
 	if plugin then
 		pcall(function() plugin:Deactivate() end)
 	end
+	if keepToolbar then return end
 	for _, button in ownedButtons do
 		pcall(button.Destroy, button)
 	end
@@ -53,7 +54,7 @@ function PluginShell.getUI(source)
 	return mainGui, helpersGui
 end
 
-local function attach(plugin: any, eclipseScript: Instance)
+local function attach(plugin: any, eclipseScript: Instance, launcher)
 	if attached then
 		return
 	end
@@ -80,7 +81,9 @@ local function attach(plugin: any, eclipseScript: Instance)
 
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental" or "Animator"
-	local build = "v1.0962-10-17-2026"
+	local build = PluginShell.ReleaseVersion .. "-10-18-2026"
+	eclipseScript:SetAttribute("EclipseReleaseVersion", PluginShell.ReleaseVersion)
+	eclipseScript:SetAttribute("EclipseBuildVersion", PluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, EclipseUI, MiscUI
 	for _, gui in { EclipseUI, MiscUI } do
 		gui:SetAttribute("EclipseInstance", token)
@@ -96,16 +99,16 @@ local function attach(plugin: any, eclipseScript: Instance)
 	MiscUI.Parent = CoreGui
 	Visibility.init(plugin, EclipseUI, MiscUI)
 
-	local toolbar = plugin:CreateToolbar("Eclipse " .. edition)
+	local toolbar = launcher and launcher.toolbar or plugin:CreateToolbar("Eclipse " .. edition)
 	ownedToolbar = toolbar
 
-	local button = toolbar:CreateButton(
+	local button = launcher and launcher.buttons[1] or toolbar:CreateButton(
 		"Eclipse " .. edition,
 		"Open Eclipse " .. edition .. " · " .. build,
 		"rbxassetid://126656292244944"
 	)
 
-	local miscButton = toolbar:CreateButton(
+	local miscButton = launcher and launcher.buttons[2] or toolbar:CreateButton(
 		"Rig Tools",
 		"Open " .. edition .. " Rig Tools · " .. build,
 		"rbxassetid://93890335549588"
@@ -169,7 +172,13 @@ local function attach(plugin: any, eclipseScript: Instance)
 		return nil
 	end
 
-	connect(button.Click, function()
+	local function launch(index, control, callback)
+		if launcher then launcher.handlers[index] = callback end
+		connect(control.Click, function()
+			if not launcher or launcher.ready then callback() end
+		end)
+	end
+	launch(1, button, function()
 		if State.PresentationHidden then
 			Visibility.setHidden(false)
 			return
@@ -196,7 +205,7 @@ local function attach(plugin: any, eclipseScript: Instance)
 		EclipseUI.Enabled = true
 	end)
 
-	connect(miscButton.Click, function()
+	launch(2, miscButton, function()
 		if State.PresentationHidden then
 			Visibility.setHidden(false)
 			return

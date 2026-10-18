@@ -10,6 +10,7 @@ local Input = require("UserInputService")
 local Shortcuts = require("Shortcuts")
 local Edit = require("BlenderEdit")
 local PivotSpace = require("PivotSpace")
+local pivotStore = PivotSpace
 local CameraRig = require("CameraRig")
 local Tool = require("Tool")
 local Notification = require("Notification")
@@ -264,7 +265,7 @@ local function buildVisual()
 	end
 
 	session.joint = {
-		point = session.poleEditing and session.original or session.motor.C1.Position,
+		point = session.poleEditing and session.original or (session.ragdoll and PivotSpace.get(session.motor)) or session.motor.C1.Position,
 		name = session.attachmentPart and "Center" or "Joint",
 		adornment = adorn("SphereHandleAdornment", folder, part, JOINT_COLOR, 7),
 	}
@@ -790,7 +791,7 @@ local function snapshot()
 	local pivots = {}
 	for _, motor in session.motors do
 		if motor ~= session.motor then
-			pivots[motor] = PivotSpace.get(motor) or false
+			pivots[motor] = pivotStore.get(motor) or false
 		end
 	end
 
@@ -801,8 +802,8 @@ local function restoreSnapshot(state)
 	local changed = false
 	for motor, value in state.pivots do
 		local target = value or nil
-		if motor.Parent and PivotSpace.get(motor) ~= target then
-			PivotSpace.set(motor, target)
+		if motor.Parent and pivotStore.get(motor) ~= target then
+			pivotStore.set(motor, target)
 			changed = true
 		end
 	end
@@ -1003,7 +1004,7 @@ local function captureRig()
 		end
 
 		table.insert(joints, key)
-		local value = if motor == session.motor then sessionValue() else PivotSpace.get(motor)
+		local value = if motor == session.motor then sessionValue() else pivotStore.get(motor)
 		if value then
 			pivots[key] = { value.X, value.Y, value.Z }
 			total += 1
@@ -1105,7 +1106,7 @@ function Editor.loadSet(set)
 			session.current = target or motor.C1.Position
 			session.snapped = nil
 		elseif motor.Parent then
-			PivotSpace.set(motor, target)
+			pivotStore.set(motor, target)
 			changed = true
 		end
 	end
@@ -1344,7 +1345,7 @@ local function buildPanel()
 	local window = Tool.new(
 		{ ScreenGui = refs.ScreenGui, Plugin = refs.Plugin },
 		"EclipsePivotPanel",
-		"EDIT PIVOT · " .. string.upper(session.motor.Part1.Name),
+		(session.ragdoll and "RAGDOLL PIVOT · " or "EDIT PIVOT · ") .. string.upper(session.motor.Part1.Name),
 		Vector2.new(PANEL_WIDTH, panelHeight()),
 		false,
 
@@ -1368,7 +1369,7 @@ local function buildPanel()
 			UDim2.fromOffset(64, 28),
 			resetToJoint
 		)
-		if not session.attachmentPart then
+		if not session.attachmentPart and not session.ragdoll then
 			Tool.button(frame, "ToggleSets", "SETS", UDim2.fromOffset(82, y), UDim2.fromOffset(78, 28), function()
 				Editor.toggleSets()
 			end)
@@ -1446,7 +1447,7 @@ function Editor.isActive()
 end
 
 function Editor.toggleSets(open)
-	if not session or session.poleOnly then
+	if not session or session.poleOnly or session.ragdoll then
 		return
 	end
 
@@ -1457,7 +1458,7 @@ end
 local function finishPole(saved, cancel)
 	local control = saved.poleControl
 	local before = saved.poleDisplayOffset
-	local attribute = saved.poleAttribute
+	const attribute = saved.poleAttribute
 	local after = control:GetAttribute(attribute)
 
 	local function apply(value)
@@ -1516,13 +1517,14 @@ function Editor.finish(cancel)
 	end
 
 	local rig = saved.rig
+	local store = saved.store or PivotSpace
 	local before, after = {}, {}
 	local changed, selfChanged = false, false
 	for _, motor in saved.motors do
 		local start = saved.start[motor]
 		before[motor] = start or false
-		local final = if motor == saved.motor then saved.current else PivotSpace.get(motor)
-		if motor == saved.motor and (final - motor.C1.Position).Magnitude < 1e-4 then
+		local final = if motor == saved.motor then saved.current else store.get(motor)
+		if motor == saved.motor and (final - (saved.ragdoll and PivotSpace.get(motor) or motor.C1.Position)).Magnitude < 1e-4 then
 			final = nil
 		end
 
@@ -1539,7 +1541,7 @@ function Editor.finish(cancel)
 	local function apply(values)
 		for motor, value in values do
 			if motor.Parent then
-				PivotSpace.set(motor, value or nil)
+				store.set(motor, value or nil)
 			end
 		end
 
@@ -1556,8 +1558,12 @@ function Editor.finish(cancel)
 		apply(before)
 	end, function()
 		apply(after)
-	end, "Pivot " .. saved.motor.Part1.Name)
+	end, (saved.ragdoll and "Ragdoll pivot " or "Pivot ") .. saved.motor.Part1.Name)
 	local motor = saved.motor
+	if saved.ragdoll then
+		Notification.show("RAGDOLL PIVOT", motor.Part1.Name .. " will use this pivot in the next simulation.")
+		return true
+	end
 	if not selfChanged then
 		Notification.show("PIVOTS UPDATED", "The loaded set is on " .. rig.Name .. " now.")
 	elseif saved.attachmentPart then
@@ -1733,7 +1739,7 @@ function Editor.setPolePosition(world)
 	return true
 end
 
-function Editor.start()
+function Editor.start(ragdoll)
 	if session or not refs or os.clock() - closedAt < 0.2 then
 		return false
 	end
@@ -1743,6 +1749,7 @@ function Editor.start()
 		return false
 	end
 
+	pivotStore = ragdoll and PivotSpace.ragdoll or PivotSpace
 	local motor = state.Axis and state.Axis:GetPrimaryMotor()
 	local selectedItem = state.Rig and state.Rig._lastClickedItem
 	if selectedItem and state.Rig._selectedItems[selectedItem] and selectedItem.itemKind == "cameraattach" then
@@ -1771,7 +1778,7 @@ function Editor.start()
 	local LimbIK = require("LimbIK")
 	local entry = rig and LimbIK.getRig(rig)
 	local chain = entry and entry.members[motor]
-	local poleChain = chain
+	local poleChain = not ragdoll and chain
 			and (chain.kind == "R15" or chain.kind == "R6" and chain.limb == "Leg")
 			and chain
 		or nil
@@ -1806,13 +1813,13 @@ function Editor.start()
 		return false
 	end
 
-	if PivotSpace.blocked(motor, state.Timeline:GetState().CurrentTime) then
+	if not ragdoll and PivotSpace.blocked(motor, state.Timeline:GetState().CurrentTime) then
 		return refuseIK()
 	end
 
 	refs.Finalize()
 	openedAt = os.clock()
-	local original = PivotSpace.get(motor)
+	local original = pivotStore.get(motor)
 	local motors = attachment and { motor } or motorList(rig)
 	if not table.find(motors, motor) then
 		table.insert(motors, motor)
@@ -1820,18 +1827,20 @@ function Editor.start()
 
 	local start = {}
 	for _, item in motors do
-		start[item] = PivotSpace.get(item)
+		start[item] = pivotStore.get(item)
 	end
 
 	session = {
 		motor = motor,
+		ragdoll = ragdoll == true,
+		store = pivotStore,
 		attachmentPart = attachmentPart,
 		poleChain = poleChain,
 		rig = rig,
 		motors = motors,
 		start = start,
 		original = original,
-		current = original or motor.C1.Position,
+		current = original or (ragdoll and PivotSpace.get(motor)) or motor.C1.Position,
 		undo = {},
 		redo = {},
 	}

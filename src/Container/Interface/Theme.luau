@@ -546,6 +546,8 @@ local function backgroundLayout(value)
 		fit = value.fit == "Fit" and "Fit" or value.fit == "Stretch" and "Stretch" or "Crop",
 		x = finite(value.x, 0, -1, 1),
 		y = finite(value.y, 0, -1, 1),
+		parallax = value.parallax == true,
+		smoothness = finite(value.smoothness, 65, 0, 100),
 	}
 end
 
@@ -563,7 +565,8 @@ local function applyBackgroundImage(inst, values)
 	end
 
 	local viewport = folder and folder:FindFirstChild("Viewport")
-	local img = viewport and viewport:FindFirstChild("EclipseThemeBackground")
+	local motion = viewport and viewport:FindFirstChild("Motion")
+	local img = (motion or viewport) and (motion or viewport):FindFirstChild("EclipseThemeBackground")
 	local frames = v and v.mode ~= "image" and GifBackground.effectiveFrames(v.frames) or nil
 	if v and (frames or (v.image and v.image ~= "")) then
 		if not folder then
@@ -589,6 +592,17 @@ local function applyBackgroundImage(inst, values)
 			viewport.Parent = folder
 		end
 
+		if not motion then
+			motion = Instance.new("Frame")
+			motion.Name = "Motion"
+			motion.BackgroundTransparency = 1
+			motion.BorderSizePixel = 0
+			motion.ZIndex = -5
+			motion.Size = UDim2.fromScale(1, 1)
+			motion.Parent = viewport
+		end
+		if img and img.Parent ~= motion then img.Parent = motion end
+
 		if not img then
 			img = Instance.new("ImageLabel")
 			img.Name = "EclipseThemeBackground"
@@ -600,10 +614,11 @@ local function applyBackgroundImage(inst, values)
 			local corner = Instance.new("UICorner")
 			corner.CornerRadius = UDim.new(0, 6)
 			corner.Parent = img
-			img.Parent = viewport
+			img.Parent = motion
 		end
 
 		local layout = backgroundLayout(v.layout)
+		require("BackgroundParallax").bind(motion, viewport, layout)
 		img.AnchorPoint = Vector2.new(0.5, 0.5)
 		img.ScaleType = Enum.ScaleType[layout.fit]
 		local margin = math.abs(1 - layout.scale) * 0.5
@@ -613,7 +628,11 @@ local function applyBackgroundImage(inst, values)
 		if not frames then
 			img.ImageRectOffset = Vector2.zero
 			img.ImageRectSize = Vector2.zero
-			img.Image = v.image
+			if require("LocalGif").is(v.image) then
+				if not pcall(require("LocalGif").apply, img, v.image) then img.Image = "" end
+			else
+				img.Image = v.image
+			end
 		end
 		GifBackground.setTransparency(img, v.t or 0)
 	elseif folder then
@@ -891,77 +910,11 @@ local function cancelLoad()
 end
 
 local function prepareImage(value, title, request, progress)
-	if not value or not value.frames then
-		return true
-	end
-
-	local frames = value.mode == "image"
-			and { { image = value.image or value.frames[1].image, delay = 100 } }
-		or GifBackground.effectiveFrames(value.frames)
-	if not frames then
+	if value and value.frames and not GifSequence.normalize(value.frames) then
 		return false
 	end
-
-	if not GifBackground.needsLoad(frames) then
-		reportProgress(progress, 1, 1, "complete")
-		return true
-	end
-
-	activeProgress = progress
-	reportProgress(progress, 0, #frames, "loading")
-
-	local function cancelled()
-		return request ~= requestRevision
-	end
-
-	local completed, ok, reason, id, details = pcall(GifBackground.preload, frames, function(
-		done,
-		total
-	)
-		if not cancelled() then
-			reportProgress(progress, done, total, "loading")
-		end
-	end, cancelled)
-	if cancelled() then
-		return false
-	end
-
-	activeProgress = nil
-	if completed and reason == "cancelled" then
-		reportProgress(progress, 0, 1, "cancelled")
-		return false
-	end
-
-	local partial = completed
-		and not ok
-		and reason ~= "cancelled"
-		and details
-		and details.loaded > 0
-	reportProgress(
-		progress,
-		ok and completed and 1 or partial and details.loaded or 0,
-		partial and details.total or 1,
-		ok and completed and "complete" or partial and "partial" or "failed"
-	)
-	if not completed or not ok then
-		if reason == "cancelled" then
-			return false
-		end
-
-		local message = "GIF image loading failed. Your saved preset has been kept."
-		if partial then
-			return true
-		elseif completed then
-			local described, text = pcall(GifBackground.loadMessage, reason, id)
-			if described then
-				message = text
-			end
-		end
-
-		require("Notification").show(title or "GIF BACKGROUND", message, 8)
-	end
-
-	return completed and (ok or partial) or false
+	reportProgress(progress, 1, 1, "complete")
+	return true
 end
 
 function Theme.cancelLoad()
@@ -1011,16 +964,16 @@ local restingCache
 
 function Theme.restingTransparency(key)
 	if not restingCache then
-		local tallies = {}
+		const tallies = {}
 		for _, root in allRoots() do
 			for _, inst in root:GetDescendants() do
-				local tagged = inst:IsA("GuiObject") and inst:GetAttribute("ThemeBg")
+				const tagged = inst:IsA("GuiObject") and inst:GetAttribute("ThemeBg")
 				if tagged then
-					local original = getOriginal(inst, "BackgroundTransparency")
-					local value = math.round(
+					const original = getOriginal(inst, "BackgroundTransparency")
+					const value = math.round(
 						(typeof(original) == "number" and original or inst.BackgroundTransparency) * 100
 					) / 100
-					local counts = tallies[tagged] or {}
+					const counts = tallies[tagged] or {}
 					tallies[tagged] = counts
 					counts[value] = (counts[value] or 0) + 1
 				end
@@ -1562,7 +1515,7 @@ function Theme.init(refs)
 	local pendingRevision = presetRevision
 
 	local function restore(value)
-		local ok, issue = pcall(Theme.load, value, nil, nil, true)
+		const ok, issue = pcall(Theme.load, value, nil, nil, true)
 		if ok then
 			return
 		end
@@ -1666,6 +1619,7 @@ function Theme.init(refs)
 		opening:Disconnect()
 		preference()
 		GifBackground.destroy()
+		require("BackgroundParallax").destroy()
 	end)
 	task.defer(opened)
 end

@@ -14,6 +14,7 @@ return function(require)
 	local Geometry = require("./Geometry")
 	local Preload = require("./Preload")
 	local Paths = require("../Helpers/EmitData")
+	local SoundTiming = require("../Shared/EclipseSoundTiming")
 	local Player = {}
 	Player.__index = Player
 	local function onRender(callback)
@@ -185,6 +186,18 @@ return function(require)
   self.shakeProjectionBase=nil;self.shakeProjectionApplied=nil
   self.shakeCamera=nil;self.shakeApplied=nil;self.shakeBase=nil
  end
+	function Player:_skinPose()
+		for _, joint in self.skinJoints or {} do
+			if not joint.Parent then continue end
+			if joint:IsA("AnimationConstraint") then
+				local a, b = joint.Attachment0, joint.Attachment1
+				if a and b then joint.Transform = a.WorldCFrame:ToObjectSpace(b.WorldCFrame) end
+			elseif joint.Part0 and joint.Part1 then
+				joint.Transform = (joint.Part0.CFrame * joint.C0):ToObjectSpace(joint.Part1.CFrame * joint.C1)
+			end
+		end
+	end
+
 	function Player:_pose(frame)
 		local displayFrame = frame
 		local skip = self.data.SkipFrames or 0
@@ -225,6 +238,7 @@ return function(require)
 				self.applied[track] = true
 			end
 		end
+		self:_skinPose()
 		local shakeCamera=camera or workspace.CurrentCamera
   local delta=self.data.CameraMode=='Game'and self.shake.View or self.shake.CFrame
   if shakeCamera and delta~=CFrame.identity then
@@ -287,15 +301,15 @@ return function(require)
 		for _, entry in self.sounds do
 			local elapsed = self.Time - entry.start
 			local sound = entry.sound
-			local offset = elapsed * entry.speed
-			local present = elapsed >= 0 and sound.TimeLength > 0 and (sound.Looped or offset < sound.TimeLength)
-            if sound.Looped and sound.TimeLength > 0 then offset %= sound.TimeLength end
+			local offset, gain = SoundTiming.sample(entry.data, elapsed, sound.TimeLength)
+			local present = offset ~= nil
 			if not present then
 				sound:Stop()
 			else
 				if math.abs(sound.TimePosition - offset) > 0.12 or not sound.Playing then
 					sound.TimePosition = offset
 				end
+				sound.Volume = (entry.data.Volume or 0.5) * gain
 				sound.PlaybackSpeed = entry.speed
 				if playing then
 					if not sound.Playing then
@@ -387,6 +401,8 @@ return function(require)
 		end
 		self.subtitles = Subtitles.new(self.gui)
  self.drawings = Drawings.new(self.scene)
+		self.skinJoints = {}
+		self.skinConnections = {}
 		for _, object in self.scene:GetDescendants() do
 			local id = object:GetAttribute("EclipseExportId")
 			if id then
@@ -398,6 +414,18 @@ return function(require)
 				object.Anchored = true
 				object.CanCollide = false
 				object.CanTouch = false
+			elseif object:IsA("AnimationConstraint") and (object.Enabled or object:GetAttribute("EclipseConstraintEnabled")) then
+				object.IsKinematic = false
+				object.Enabled = true
+				table.insert(self.skinConnections, object:GetPropertyChangedSignal("IsKinematic"):Connect(function()
+					if object.IsKinematic then object.IsKinematic = false end
+				end))
+				table.insert(self.skinJoints, object)
+			elseif object:IsA("Motor6D") and object.Enabled and not object:GetAttribute("EclipseConstraintProxy") then
+				object.C0 = object:GetAttribute("EclipseRigRestC0") or object:GetAttribute("EclipseAnimatorDefaultC0") or object.C0
+				table.insert(self.skinJoints, object)
+			elseif object:IsA("RigidConstraint") and object.Enabled then
+				object.Enabled = true
 			elseif
 				object:IsA("JointInstance")
 				or object:IsA("Constraint")
@@ -560,7 +588,7 @@ return function(require)
 				sound.Parent = self.audioRoot
 				table.insert(
 					self.sounds,
-					{ sound = sound, start = event.Frame / data.FPS, speed = row.Speed or 1 }
+					{ sound = sound, start = event.Frame / data.FPS, speed = row.Speed or 1, data = row }
 				)
 			end
 		end
@@ -580,6 +608,8 @@ return function(require)
 		self:_visuals(0)
 	end
 	function Player:_release(keepAudio)
+		for _, connection in self.skinConnections or {} do connection:Disconnect() end
+		self.skinConnections, self.skinJoints = {}, {}
   self:_clearShake()
 		local errors = {}
 		local function safely(fn)
@@ -769,7 +799,7 @@ return function(require)
 						for _, entry in self.sounds do
 							finish = math.max(
 								finish,
-								entry.start + entry.sound.TimeLength / math.max(0.01, entry.speed)
+								entry.start + SoundTiming.duration(entry.data, entry.sound.TimeLength, true)
 							)
 						end
 						finish = math.min(finish, self.Duration)

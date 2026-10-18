@@ -611,6 +611,20 @@ function Dropdown.build(template, name, config)
 				local layoutDef = table.clone(def)
 				layoutDef.compact = config.compact or config.menubar ~= nil
 				applyRowLayout(button, layoutDef)
+				if def.settingsAction then
+					button.Size = UDim2.new(1, -28, 1, 0)
+					const gear = Instance.new("ImageButton")
+					gear.Name = "SettingsButton"
+					gear.Image = "rbxassetid://76704076101809"
+					gear.BackgroundTransparency = 1
+					gear.AnchorPoint = Vector2.new(1, 0.5)
+					gear.Position = UDim2.new(1, -4, 0.5, 0)
+					gear.Size = UDim2.fromOffset(20, 20)
+					gear.ZIndex = button.ZIndex + 2
+					gear:SetAttribute("ThemeImg", "Txt")
+					gear:SetAttribute("SettingsAction", def.settingsAction)
+					gear.Parent = row
+				end
 			end
 
 			row.Parent = content

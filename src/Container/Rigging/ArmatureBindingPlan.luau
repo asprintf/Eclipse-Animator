@@ -272,7 +272,7 @@ function Plan.build(data, rig)
 		end
 	end
 
-	local follow, objects = Binding.followers(data)
+	const follow, objects = Binding.followers(data)
 	local unmatched = {}
 	for name, group in byName do
 		if sourceByName[name] then
@@ -287,14 +287,14 @@ function Plan.build(data, rig)
 			continue
 		end
 
-		local boneId = follow(name)
-		local source = boneId and entries[boneId] and entries[boneId].data
+		const boneId = follow(name)
+		const source = boneId and entries[boneId] and entries[boneId].data
 		if not source then
 			continue
 		end
 
 		for _, target in group.targets do
-			local carrier = target:IsA("JointInstance") and target.Part0
+			const carrier = target:IsA("JointInstance") and target.Part0
 			if not (carrier and follow(carrier.Name) == boneId) then
 				restWorld(target)
 				attach(source, target)

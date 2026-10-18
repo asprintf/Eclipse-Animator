@@ -298,7 +298,10 @@ function Scene.capture(state)
 			planted = Preferences.get("IKFeetPlanted")
 		end
 
+		local follow = rig:GetAttribute("EclipseIKLegsFollowTorso")
+		if follow == nil then follow = Preferences.get("IKLegsFollowTorso") end
 		local entry = {
+			legsFollowTorso = follow,
 			individualParts = rig:GetAttribute("EclipseIndividualParts"),
 			feetPlanted = planted,
 			id = rigId(rig, state),
@@ -732,6 +735,7 @@ function Scene.prepare(state, value)
 				rig:SetAttribute("EclipseOrthographic", entry.cameraOrthographic == true)
 			end
 
+			rig:SetAttribute("EclipseIKLegsFollowTorso", entry.legsFollowTorso == true)
 			if type(entry.feetPlanted) == "boolean" then
 				rig:SetAttribute("EclipseIKFeetPlanted", entry.feetPlanted)
 			end

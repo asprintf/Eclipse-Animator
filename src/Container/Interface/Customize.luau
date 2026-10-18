@@ -812,7 +812,7 @@ local function openBackgroundLayout()
 		windowRefs,
 		"EclipseBackgroundLayout",
 		"BACKGROUND LAYOUT",
-		Vector2.new(300, 214),
+		Vector2.new(300, 278),
 		false,
 
 		function()
@@ -824,12 +824,14 @@ local function openBackgroundLayout()
 	)
 	layoutTool = tool
 	local panel, boxes = tool.frame, {}
-	local fitLabel
+	local fitLabel, parallaxLabel, smoothnessBox
 	local fitNames = { Crop = "FILL", Fit = "FIT", Stretch = "STRETCH" }
 
 	local function refresh()
 		local layout = Theme.getBackgroundLayout()
 		if fitLabel then fitLabel.Text = "MODE: " .. fitNames[layout.fit] end
+		if parallaxLabel then parallaxLabel.Text = "MOUSE PARALLAX: " .. (layout.parallax and "ON" or "OFF") end
+		if smoothnessBox then smoothnessBox.Text = tostring(math.round(layout.smoothness)) end
 		for key, box in boxes do
 			box.Text = tostring(math.round(layout[key] * 100))
 		end
@@ -875,7 +877,27 @@ local function openBackgroundLayout()
 		refresh()
 	end)
 	fitLabel = label
-	Tool.button(panel, "Reset", "RESET", UDim2.fromOffset(12, 174), UDim2.fromOffset(132, 28), function()
+	local _, toggleLabel = Tool.button(panel, "Parallax", "MOUSE PARALLAX: OFF", UDim2.fromOffset(12, 172), UDim2.fromOffset(276, 28), function()
+		if tool.closed then return end
+		local layout = Theme.getBackgroundLayout()
+		layout.parallax = not layout.parallax
+		Theme.setBackgroundLayout(layout)
+		refresh()
+	end)
+	parallaxLabel = toggleLabel
+	Tool.label(panel, "SmoothnessLabel", "Smoothness (%)", UDim2.fromOffset(12, 206), UDim2.fromOffset(166, 24))
+	smoothnessBox = Tool.field(panel, "Smoothness", "65", UDim2.fromOffset(184, 206), UDim2.fromOffset(104, 24))
+	require("NumericInput").connect(smoothnessBox, {step = 1, min = 0, max = 100}, function()
+		if tool.closed then return end
+		local n = tonumber(smoothnessBox.Text)
+		if n then
+			local layout = Theme.getBackgroundLayout()
+			layout.smoothness = n
+			Theme.setBackgroundLayout(layout)
+		end
+		refresh()
+	end)
+	Tool.button(panel, "Reset", "RESET", UDim2.fromOffset(12, 238), UDim2.fromOffset(132, 28), function()
 		if tool.closed then
 			return
 		end
@@ -884,7 +906,7 @@ local function openBackgroundLayout()
 		refresh()
 	end
 )
-	Tool.button(panel, "Done", "DONE", UDim2.fromOffset(156, 174), UDim2.fromOffset(132, 28), function()
+	Tool.button(panel, "Done", "DONE", UDim2.fromOffset(156, 238), UDim2.fromOffset(132, 28), function()
 		tool:close()
 	end
 )
@@ -1821,12 +1843,12 @@ function Customize.open()
 	window.Visible = true
 end
 
-function Customize.close()
+function Customize.close(immediate)
 	if layoutTool then
 		layoutTool:close()
 	end
 
-	if not window or not window.Visible or closing then
+	if not window or not window.Visible or (closing and not immediate) then
 		return
 	end
 
@@ -1835,6 +1857,14 @@ function Customize.close()
 	if modal then
 		modal:Destroy()
 		modal = nil
+	end
+
+	if immediate then
+		WindowFX.clear(window)
+		window.Visible = false
+		closing = false
+		if picker then WindowFX.clear(picker) picker.Visible = false end
+		return
 	end
 
 	WindowFX.shrink(window, function()
@@ -1859,6 +1889,14 @@ function Customize.init(refs)
 	initialized = true
 	loadUserPresets()
 	buildWindow()
+	local alert = require("UI").AlertFrame
+	local function dismissForConfirmation()
+		if screenGui:GetAttribute("EclipseConfirmationOpen") or (alert and alert.Visible) then
+			Customize.close(true)
+		end
+	end
+	screenGui:GetAttributeChangedSignal("EclipseConfirmationOpen"):Connect(dismissForConfirmation)
+	if alert then alert:GetPropertyChangedSignal("Visible"):Connect(dismissForConfirmation) end
 end
 
 return Customize

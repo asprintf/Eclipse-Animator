@@ -26,7 +26,7 @@ local sources = {
 	["Subsystems/SubtitleRenderer"] = source(script.EclipseExportSubsystemsSubtitleRenderer),
 }
 
-for _, name in { "EclipseRGB", "EclipseOklab", "EclipsePromise", "EclipseShake", "EclipseDrawing" } do
+for _, name in { "EclipseRGB", "EclipseOklab", "EclipsePromise", "EclipseShake", "EclipseDrawing", "EclipseSoundTiming" } do
 	local library = script:FindFirstAncestor("Container").Shared[name]
 	sources["Shared/" .. name] = "return function(require)\n" .. library.Source .. "\nend\n"
 end

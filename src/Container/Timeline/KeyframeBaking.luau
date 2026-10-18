@@ -189,6 +189,7 @@ return function(Timeline)
 
 	function Timeline:SetDraggingPlayhead(state)
 		PlayheadDrag.draggingPlayhead = state and true or false
+        if not state then PlayheadDrag.playheadMouseOffsetX = 0 end
 	end
 
 	local SNAP_PIXEL_THRESHOLD = 8
@@ -261,7 +262,7 @@ return function(Timeline)
 			return
 		end
 
-		if self:IsExportLocked() then
+        if self:IsExportLocked() or not UserInputService.isPointerHeld() then
 			self:SetDraggingPlayhead(false)
 			return
 		end
@@ -306,7 +307,12 @@ return function(Timeline)
 			return
 		end
 
-		dragButton.MouseButton1Down:Connect(function()
+		dragButton.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+
+			UserInputService.trackGuiPress(input, dragButton)
 			if self:IsExportLocked() then
 				return
 			end
@@ -1315,7 +1321,10 @@ return function(Timeline)
 		end
 
 		for _, target in propertyRigs do
-			require("NativeJoints").flush(target)
+			require("NativeJoints").flush(target, function(part)
+				local motor = TimelineState.MotorByPart[part]
+				return motor and Parenting.worldOf(motor, TimelineState.MotorByPart) or part.CFrame
+			end)
 		end
 
 		require("Target").appliedChildren(descendants, time, evaluator)

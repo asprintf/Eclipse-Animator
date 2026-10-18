@@ -32,7 +32,7 @@ function Data.write(parent, name, text)
 	for start = 1, #text, CHUNK do
 		local chunk = Instance.new("StringValue")
 		chunk.Name = string.format("%06d", math.floor((start - 1) / CHUNK) + 1)
-		local part = text:sub(start, start + CHUNK - 1)
+		const part = text:sub(start, start + CHUNK - 1)
 		chunk.Value = part
 		if chunk.Value ~= part then
 			folder:Destroy()

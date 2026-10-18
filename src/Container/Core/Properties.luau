@@ -92,14 +92,14 @@ local function write(object, key, value)
 end
 
 local EffectObjects = require("Objects")
-local EmitKeys = require("EmitKeys")
+const EmitKeys = require("EmitKeys")
 local nodes = setmetatable({}, { __mode = "k" })
 local folders = setmetatable({}, { __mode = "k" })
 local owners = setmetatable({}, { __mode = "k" })
 local meshes = setmetatable({}, { __mode = "k" })
-local hooks = setmetatable({}, { __mode = "k" })
-local shifts = setmetatable({}, { __mode = "k" })
-local placed = setmetatable({}, { __mode = "k" })
+const hooks = setmetatable({}, { __mode = "k" })
+const shifts = setmetatable({}, { __mode = "k" })
+const placed = setmetatable({}, { __mode = "k" })
 local schemas = {
 	{ "Model", { "CFrame", "Scale", "Transparency", "Color", "Reflectance" } },
 	{
@@ -355,14 +355,14 @@ function Tracks.readValue(rig, id)
 	end
 
 	if EmitKeys.supports(rig, id) then
-		local folder = Tracks.folder(rig, false)
-		local node = folder and folder:FindFirstChild(id)
-		local current = node and node:GetAttribute("Current")
+		const folder = Tracks.folder(rig, false)
+		const node = folder and folder:FindFirstChild(id)
+		const current = node and node:GetAttribute("Current")
 		if current ~= nil then
 			return current
 		end
 
-		local saved = node and node:GetAttribute("Default")
+		const saved = node and node:GetAttribute("Default")
 		return saved and Document.unpack(saved) or EmitKeys.default(rig)
 	end
 
@@ -400,7 +400,7 @@ function Tracks.readValue(rig, id)
 	end
 
 	if (rig:IsA("Model") and rig.Parent ~= game) and id == "CFrame" then
-		return rig:GetPivot()
+		return require("RigPose").modelFrame(rig) or rig:GetPivot()
 	end
 
 	return rig[id == "ApplyTexture" and "TextureID" or id]
@@ -507,6 +507,9 @@ function Tracks.propertyOnly(object)
 end
 
 function Tracks.catalog(rig)
+	if rig and rig:IsA("NumberValue") and rig:GetAttribute("EclipseMovementGrid") == true then
+		return { { id = "Value", label = "Speed", kind = "number" } }
+	end
 	if EffectObjects.is(rig) then
 		return EffectObjects.catalog(rig)
 	end
@@ -620,6 +623,21 @@ function Tracks.inheritedTransform(rig)
 	for _, owner in State.getAllRigs and State.getAllRigs() or {} do
 		if owner ~= rig and owner:IsA("Model") and rig:IsDescendantOf(owner) then
 			return true
+		end
+	end
+
+	local root = rig:IsA("BasePart") and rig or rig.PrimaryPart or require("MasterControl").root(rig)
+	if root then
+		local tree = require("RigTraversal")
+		local passive = tree.passiveMotors(rig)
+		for _, joint in root:GetJoints() do
+			if not joint:IsA("Motor6D") or not joint.Enabled then continue end
+			local parent = joint.Part1 == root and joint.Part0 or (passive[joint] or tree.outsideDriver(rig, joint)) and joint.Part1
+			if parent and parent ~= root and not parent:IsDescendantOf(rig) then
+				for _, owner in State.getAllRigs and State.getAllRigs() or {} do
+					if owner ~= rig and (parent == owner or parent:IsDescendantOf(owner)) then return true end
+				end
+			end
 		end
 	end
 
@@ -893,6 +911,7 @@ function Tracks.setValue(motor, value)
 			end
 		end
 	elseif (rig:IsA("Model") and rig.Parent ~= game) and id == "CFrame" then
+		value = require("RigPose").modelPivot(rig, value)
 		if rig:GetPivot() ~= value then
 			if EventDependencies.isPosing() then
 				EventDependencies.poseModel(rig, "pivot", value)
@@ -909,9 +928,9 @@ function Tracks.setValue(motor, value)
 end
 
 local defaultCache = setmetatable({}, { __mode = "k" })
-local inertRows = setmetatable({}, { __mode = "k" })
-local unreadable = setmetatable({}, { __mode = "k" })
-local UNREADABLE = "EclipsePropertiesUnreadable"
+const inertRows = setmetatable({}, { __mode = "k" })
+const unreadable = setmetatable({}, { __mode = "k" })
+const UNREADABLE = "EclipsePropertiesUnreadable"
 
 local function sameInert(previous, current)
 	if type(previous) ~= "table" or #previous ~= #current then
@@ -1670,6 +1689,7 @@ function Tracks.snapshot(rig, raw, withKeys)
 		version = 1,
 		tracks = rows,
 		inert = inertRows[rig],
+		movementGrid = rig:GetAttribute("EclipseMovementGrid") == true and rig:GetAttribute("EclipseGridSettings") or nil,
 		individualParts = rig:GetAttribute("EclipseIndividualParts"),
 		partChoices = require("PartRig").choice(rig),
 		camera = Camera.isRig(rig) and {
@@ -1680,13 +1700,13 @@ function Tracks.snapshot(rig, raw, withKeys)
 end
 
 local function clockRow(row)
-	local copy = table.clone(row)
+	const copy = table.clone(row)
 	copy.default = assert(clockValue(copy.default), "Invalid saved time of day")
 	if copy.keys then
-		local keys = {}
+		const keys = {}
 		for frame, key in copy.keys do
-			local entry = table.clone(key)
-			local value = entry.PropertyValue ~= nil
+			const entry = table.clone(key)
+			const value = entry.PropertyValue ~= nil
 					and assert(clockValue(entry.PropertyValue), "Invalid saved time key")
 				or entry.C0.X
 			entry.PropertyValue = value
@@ -1711,12 +1731,12 @@ local function usableRow(rig, row)
 		row = clockRow(row)
 	end
 
-	local definition = Tracks.definition(rig, row.id)
+	const definition = Tracks.definition(rig, row.id)
 	if not definition or row.keys ~= nil and type(row.keys) ~= "table" then
 		return nil
 	end
 
-	local probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
+	const probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
 	if not Tracks.validate(probe, row.default) then
 		return nil
 	end
@@ -1731,8 +1751,12 @@ local function usableRow(rig, row)
 end
 
 function Tracks.restore(rig, data, timeline, sanitize)
-	local tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
+	const tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
 	data = type(data) == "table" and data or {}
+	if data.movementGrid and rig:IsA("NumberValue") then
+		rig:SetAttribute("EclipseMovementGrid", true)
+		rig:SetAttribute("EclipseGridSettings", data.movementGrid)
+	end
 	rig:SetAttribute("EclipseIndividualParts", data.individualParts)
 	require("PartRig").restoreChoice(rig, data.partChoices)
 	local raw = timeline:GetState()
@@ -1743,16 +1767,16 @@ function Tracks.restore(rig, data, timeline, sanitize)
 		end
 	end
 
-	local sources = table.clone(tracks)
+	const sources = table.clone(tracks)
 	if type(data.inert) == "table" then
 		for _, row in data.inert do
 			table.insert(sources, row)
 		end
 	end
 
-	local inert, restored = {}, {}
+	const inert, restored = {}, {}
 	for _, source in sources do
-		local usable, row = pcall(usableRow, rig, source)
+		const usable, row = pcall(usableRow, rig, source)
 		if not usable or not row or restored[row.id] then
 			table.insert(inert, source)
 			continue
@@ -1813,7 +1837,7 @@ function Tracks.write(sequence, rig, raw)
 		old:Destroy()
 	end
 
-	local previous = sequence:FindFirstChild(UNREADABLE)
+	const previous = sequence:FindFirstChild(UNREADABLE)
 	if previous and previous ~= unreadable[rig] then
 		previous:Destroy()
 	end
@@ -1822,8 +1846,8 @@ function Tracks.write(sequence, rig, raw)
 		Chunks.write(sequence, "EclipseProperties", Document.pack(Tracks.snapshot(rig, raw, true)))
 	end
 
-	local kept = unreadable[rig]
-	local copy = kept and kept:Clone()
+	const kept = unreadable[rig]
+	const copy = kept and kept:Clone()
 	if copy then
 		copy.Name = UNREADABLE
 		copy.Parent = sequence
@@ -1853,7 +1877,7 @@ function Tracks.placement(rig, row)
 		return nil
 	end
 
-	local home = require("RigPose").settledHome(rig)
+	const home = require("RigPose").settledHome(rig)
 	if typeof(home) ~= "CFrame" or home:FuzzyEq(row.default, 1e-4) then
 		return nil
 	end
@@ -1900,11 +1924,11 @@ end
 
 function Tracks.read(sequence, rig, timeline, sanitize)
 	local folder = sequence:FindFirstChild("EclipseProperties")
-	local kept = sequence:FindFirstChild(UNREADABLE)
+	const kept = sequence:FindFirstChild(UNREADABLE)
 	unreadable[rig] = kept and kept:Clone() or nil
 	local data = { version = 1, tracks = {} }
 	if folder then
-		local ok, decoded = pcall(function()
+		const ok, decoded = pcall(function()
 			return Document.unpack(Chunks.read(folder))
 		end)
 		if ok and type(decoded) == "table" and decoded.version == 1 and type(decoded.tracks) == "table" then
@@ -1918,6 +1942,8 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 			)
 		end
 	end
+
+	if not folder then data.tracks = require("FacialAnimation").read(sequence, rig, timeline:GetState().FPS) end
 
 	local sourceScale = sequence:GetAttribute("EclipseAuthoredScale")
 	if
@@ -1958,7 +1984,7 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		end
 	end
 	for _, row in data.tracks do
-		local placement = Tracks.placement(rig, row)
+		const placement = Tracks.placement(rig, row)
 		if placement then
 			for _, key in type(row.keys) == "table" and row.keys or {} do
 				Tracks.shiftKey(key, placement, timeline)

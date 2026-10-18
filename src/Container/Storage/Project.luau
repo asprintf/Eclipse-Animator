@@ -52,7 +52,7 @@ local function clearRetainedData()
 end
 
 local function notifyUnmatched(kind)
-	local count = KeyframeStorage.retainedCount() + require("RigIO").retainedCount()
+	const count = KeyframeStorage.retainedCount() + require("RigIO").retainedCount()
 	if count > 0 then
 		Notification.show(
 			"OPENED WITH UNMATCHED TRACKS",
@@ -73,10 +73,10 @@ local previewConnections = {}
 local previewSettled = {}
 
 local function releaseSettled(rig)
-	local snapshot = previewSettled[rig]
+	const snapshot = previewSettled[rig]
 	previewSettled[rig] = nil
 	if snapshot then
-		local restored, problem = pcall(require("Recovery").restoreSnapshot, snapshot)
+		const restored, problem = pcall(require("Recovery").restoreSnapshot, snapshot)
 		if not restored then
 			warn("[Eclipse] Could not put the rig back after preview: " .. tostring(problem))
 		end
@@ -243,7 +243,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 	end
 
 	releaseSettled(rig)
-	local settled, snapshot = pcall(require("Recovery").settleRig, rig)
+	const settled, snapshot = pcall(require("Recovery").settleRig, rig)
 	if settled then
 		previewSettled[rig] = snapshot
 	else
@@ -506,7 +506,7 @@ local function keepUnkeyedPlacement(rig, pivot)
 		return
 	end
 
-	local raw = State.Timeline:GetState()
+	const raw = State.Timeline:GetState()
 	for _, motor in Properties.list(rig, true) do
 		if motor.PropertyId == "CFrame" and not next(raw.Keyframes[motor] or {}) then
 			motor.Part1:SetAttribute("Default", require("Document").pack(pivot))
@@ -638,7 +638,8 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 					if
 						archivedMotors[motor]
 						and preparedKeys
-						and not preparedKeys.quaternionInterpolation
+						and (not preparedKeys.quaternionInterpolation
+							or (tonumber(keyframeSequence:GetAttribute("EclipseBuild")) or math.huge) <= 10959)
 						and not keyframeSequence:GetAttribute("EclipseCameraExportVersion")
 					then
 						local evidence = rotationEvidence[motor]
@@ -929,7 +930,7 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 
 	ArmatureAnimation.read(keyframeSequence, rig, State.Timeline, sanitizeName, budget)
 	if not (options and options.KeepPropertyTracks) then
-		local placement = rig:IsA("Model") and rig:GetPivot()
+		const placement = rig:IsA("Model") and rig:GetPivot()
 		Properties.read(keyframeSequence, rig, State.Timeline, sanitizeName)
 		keepUnkeyedPlacement(rig, placement)
 	end
@@ -1210,7 +1211,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 		State.LiveSession.leave()
 	end
 
-	local claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
+	const claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
 		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
 	end
@@ -1574,7 +1575,6 @@ local function restoreRigToDefaultPose(rig)
 	end
 
 	Properties.restoreDefaults(rig)
-	require("RigPose").restoreHome(rig)
 
 	if rig then
 		Parenting.restoreDefaults(rig)
@@ -1680,6 +1680,7 @@ local function restoreRigToDefaultPose(rig)
 
 	require("Recovery").restoreArmature(rig)
 	require("RigPose").assemble(rig)
+	require("RigPose").restoreHome(rig)
 	require("PartRig").flush(rig, true)
 	for _, motor in restoredJoints do
 		motor:SetAttribute("EclipseAnimatorDefaultC0", nil)
@@ -1848,11 +1849,12 @@ local function updateUI()
 	end
 end
 
-local function clearCurrentRig()
+local function clearCurrentRig(keepRigSelection)
 	if State.LoadingProject and State.ProjectLoadThread ~= coroutine.running() then
 		return
 	end
 
+	const returnRig = keepRigSelection and State.currentRig and require("rig").original(State.currentRig)
 	Project.finishLiveRecording(false)
 
 	if State.Timeline then
@@ -1970,6 +1972,12 @@ local function clearCurrentRig()
 
 	UI.PluginActiveBool.Value = false
 	History.clear()
+	if returnRig and returnRig.Parent and not CameraRig.isRig(returnRig) then
+		State.ignoreSelectionChanged = true
+		Selection:Set({ returnRig })
+		State.ignoreSelectionChanged = false
+		Project.updateUI()
+	end
 end
 
 local function setProjectName(name)
@@ -3503,7 +3511,7 @@ local function captureRigMembership(rig)
 end
 
 local function setRigList(rigs)
-	local ordered = {}
+	const ordered = {}
 	for _, rig in rigs do
 		if rig.Parent then
 			table.insert(ordered, rig)
@@ -3707,7 +3715,7 @@ local function addRigToTimeline(rig, options)
 	Project.finalizeCurrentManipulation()
 	local before = Organization.snapshot()
 	CameraRig.resume(rig)
-	local claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
+	const claimed, claimError = pcall(require("TrackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
 		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
 	end

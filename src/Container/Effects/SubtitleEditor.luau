@@ -84,10 +84,10 @@ function Window.open(track, id)
 		if view == current then
 			view = nil
 		end
-	end
+	end, { Scrollable = true, Resizable = true, MinimumSize = Vector2.new(320, 240) }
 )
 	view = current
-	local frame = current.frame
+	local frame = current.content or current.frame
 	local pageName, target = "Content", 0
 	local popup, inputEdit, pickerEdit, replay
 	local syncing, pageSignature, previewClock = false, "", 0

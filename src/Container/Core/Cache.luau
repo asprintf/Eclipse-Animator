@@ -232,7 +232,7 @@ function Cache.write(sequence, rig, state, encode, pathOf)
 
 		for _, entry in clip.inert or {} do
 			if entry.rig == rig then
-				local copy = table.clone(entry.track)
+				const copy = table.clone(entry.track)
 				copy.reference = nil
 				table.insert(tracks, copy)
 			end

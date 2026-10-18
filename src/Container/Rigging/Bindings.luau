@@ -1105,6 +1105,22 @@ return {
 		Dispatch = true,
 	},
 	{
+		Action = "MovementGrid",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "Movement Grid",
+		Dispatch = true,
+	},
+	{
+		Action = "MovementGridSettings",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "Movement Grid Settings",
+		Dispatch = true,
+	},
+	{
 		Action = "GridSettings",
 		Key = false,
 		Modifiers = {},

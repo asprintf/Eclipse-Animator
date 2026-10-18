@@ -548,7 +548,7 @@ function Rigging.open(model)
 			end
 		end
 
-		count.Text = accessories and (total .. " to add • existing tracks are kept")
+		count.Text = accessories and (total .. " to add")
 			or (total .. " / " .. #parts .. " selected")
 		confirm.Interactable = total > 0 or not accessories and next(joints) ~= nil
 	end

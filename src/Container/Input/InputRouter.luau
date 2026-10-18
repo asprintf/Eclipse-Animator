@@ -1611,6 +1611,7 @@ function Navigation.init(options)
 	end
 
 	connect(Input.InputBegan, function(input, processed)
+		if require("State").LimbPointSetupActive then return end
 		if
 			axisTween
 			and (

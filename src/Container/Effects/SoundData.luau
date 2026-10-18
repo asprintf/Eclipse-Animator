@@ -5,6 +5,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Data = {}
 local LocalAudio = require("LocalAudio")
+local Timing = require("EclipseSoundTiming")
 
 local function number(value, fallback, minimum, maximum)
 	value = tonumber(value)
@@ -38,7 +39,7 @@ function Data.playback(sound)
 end
 
 function Data.new()
-	return { AudioId = "", Volume = 0.5, Speed = 1, Duration = 0, Looped = false }
+	return { AudioId = "", Volume = 0.5, Speed = 1, Duration = 0, Looped = false, StartOffset = 0, PlayDuration = 0, FadeIn = 0, FadeOut = 0 }
 end
 
 function Data.copy(sounds)
@@ -50,6 +51,10 @@ function Data.copy(sounds)
 				LocalName = LocalAudio.is(sound.AudioId) and tostring(
 					sound.LocalName or "Local audio"
 				) or nil,
+				StartOffset = Timing.seconds(sound.StartOffset),
+				PlayDuration = Timing.seconds(sound.PlayDuration),
+				FadeIn = Timing.seconds(sound.FadeIn),
+				FadeOut = Timing.seconds(sound.FadeOut),
 				Volume = Data.volume(sound.Volume),
 				Speed = Data.speed(sound.Speed),
 				Duration = number(sound.Duration, 0, 0, 86400),
@@ -81,6 +86,10 @@ function Data.write(parent, sounds)
 		item.Name = string.format("%06d", index)
 		item:SetAttribute("AudioId", sound.AudioId)
 		item:SetAttribute("LocalName", sound.LocalName)
+		item:SetAttribute("StartOffset", sound.StartOffset)
+		item:SetAttribute("PlayDuration", sound.PlayDuration)
+		item:SetAttribute("FadeIn", sound.FadeIn)
+		item:SetAttribute("FadeOut", sound.FadeOut)
 		item:SetAttribute("Volume", sound.Volume)
 		item:SetAttribute("Speed", sound.Speed)
 		item:SetAttribute("Duration", sound.Duration)
@@ -102,6 +111,10 @@ function Data.read(parent)
 		table.insert(result, {
 			AudioId = item:GetAttribute("AudioId") or "",
 			LocalName = item:GetAttribute("LocalName"),
+			StartOffset = Timing.seconds(item:GetAttribute("StartOffset")),
+			PlayDuration = Timing.seconds(item:GetAttribute("PlayDuration")),
+			FadeIn = Timing.seconds(item:GetAttribute("FadeIn")),
+			FadeOut = Timing.seconds(item:GetAttribute("FadeOut")),
 			Volume = Data.volume(item:GetAttribute("Volume")),
 			Speed = Data.speed(item:GetAttribute("Speed")),
 			Duration = number(item:GetAttribute("Duration"), 0, 0, 86400),
@@ -118,7 +131,7 @@ function Data.frames(sounds, fps)
 		if Data.asset(sound.AudioId) or LocalAudio.is(sound.AudioId) then
 			frames = math.max(
 				frames,
-				math.ceil(number(sound.Duration, 0, 0, 86400) / Data.speed(sound.Speed) * fps)
+				math.ceil(Timing.duration(sound, nil, true) * fps)
 			)
 		end
 	end

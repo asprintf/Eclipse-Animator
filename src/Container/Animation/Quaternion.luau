@@ -167,7 +167,7 @@ local function advance(q, v)
 end
 
 local function limited(v, limit)
-	local length = v.Magnitude
+	const length = v.Magnitude
 	if length ~= length or length == math.huge then
 		return Vector3.zero
 	end
@@ -222,7 +222,7 @@ function Quaternion.automaticBezier(segment, before, previous, following, after)
 			segment.nextRight,
 			segment.nextHandle
 		)
-	local reach = math.min(rotationVector(previous, following).Magnitude * 0.5, math.pi * 0.5)
+	const reach = math.min(rotationVector(previous, following).Magnitude * 0.5, math.pi * 0.5)
 	local a = advance(previous, limited(out * segment.prevRight, reach))
 	local b = advance(following, limited(-incoming * segment.nextLeft, reach))
 	local u = segment.u

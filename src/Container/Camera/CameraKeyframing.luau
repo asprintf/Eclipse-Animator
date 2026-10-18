@@ -287,7 +287,7 @@ return function(Timeline)
 		end
 
 		local decomposed = decomposeC0(keyData.C0)
-		local whole = keyData.WholePoseScale or {}
+		const whole = keyData.WholePoseScale or {}
 		keyData.Channels = {}
 		for _, id in ipairs(CHANNEL_IDS) do
 			if not KeyframePolicy.channelAvailable(keyData.Motor, id) then
@@ -475,7 +475,7 @@ return function(Timeline)
 		end
 	end
 
-	local snapshotRuntimeFields = { Button = true }
+	const snapshotRuntimeFields = { Button = true }
 
 	local function copySnapshotField(value, budget, seen)
 		if type(value) ~= "table" then
@@ -491,7 +491,7 @@ return function(Timeline)
 			budget()
 		end
 
-		local out = {}
+		const out = {}
 		seen[value] = out
 		for key, item in value do
 			out[key] = copySnapshotField(item, budget, seen)
@@ -2161,103 +2161,7 @@ return function(Timeline)
 	end
 
 	function Timeline:ResetDeletedFirstTransformKey(motor, key, selected)
-		if
-			not key
-			or key.Frame ~= 0
-			or not KeyframePolicy.channelsEnabled()
-			or Properties.is(motor)
-			or CameraRig.isFov(motor)
-		then
-			return nil
-		end
-
-		local rest = TimelineState.DefaultPose[motor]
-		if not rest then
-			return nil
-		end
-
-		local copy = table.clone(key)
-		copy.Channels = GraphCurves.clone(key.Channels or {})
-		copy.GraphCurves = GraphCurves.clone(key.GraphCurves)
-		copy.WholePoseScale = GraphCurves.clone(key.WholePoseScale)
-		local defaults = decomposeC0(rest)
-		local order = GraphCurves.rotationOrder(TimelineState.Keyframes[motor])
-		local ex, ey, ez = GraphCurves.euler(rest, order)
-		local x, y, z = math.rad(ex), math.rad(ey), math.rad(ez)
-		defaults.rot_x, defaults.rot_y, defaults.rot_z = math.deg(x), math.deg(y), math.deg(z)
-		for id, value in defaults do
-			if
-				(not selected or selected[id])
-				and KeyframePolicy.channelAvailable(motor, id)
-				and (
-					id:sub(1, 4) ~= "rot_"
-					or (key.Channels and key.Channels[id])
-					or (key.GraphCurves and key.GraphCurves[id])
-				)
-			then
-				copy.Channels[id] = { Value = value }
-				if copy.GraphCurves and copy.GraphCurves[id] then
-					local point = GraphCurves.newPoint(copy, id)
-					point.Value = value
-					point.RotationOrder = id:sub(1, 4) == "rot_" and order or nil
-					copy.GraphCurves[id] = point
-				end
-
-				if copy.WholePoseScale and id:sub(1, 6) == "scale_" then
-					copy.WholePoseScale[id] = value
-				end
-			end
-		end
-
-		if not selected then
-			copy.C0, copy.ChannelPoseC0, copy.Position, copy.Rotation =
-				rest, rest, rest.Position, rest.Rotation
-			copy.WholePoseScale = { scale_x = 1, scale_y = 1, scale_z = 1 }
-			copy.Parented = TimelineState.ParentingDefaults[motor] ~= false
-			copy.WorldCFrame = not copy.Parented and TimelineState.DefaultWorldPose[motor] or nil
-			copy.MasterWorld = nil
-			copy.PhysicsLead, copy.PhysicsTail = nil, nil
-
-			for _, field in
-				{
-					"CamTargetParent",
-					"CamTargetAnchor",
-					"CamAttachTarget",
-					"CamTargetEnabled",
-					"CamTrackTo",
-					"IK",
-					"IKTarget",
-					"IKPole",
-					"IKBaseC0",
-					"IKBaseWorld",
-					"IKAnchor",
-					"IKRigWorld",
-					"IKRoot",
-					"IKPoleFollowsTarget",
-					"IKRestoreParented",
-					"HeadFollow",
-					"HS",
-					"HSRestoreParented",
-					"HSRotation",
-					"HSLocalRotation",
-					"PathTangentIn",
-					"PathTangentOut",
-					"BlenderCurve",
-					"BlenderSource",
-				}
-			do
-				copy[field] = nil
-			end
-		else
-			local cf = self:_reconstructC0FromKeyData(copy)
-			if cf then
-				copy.C0, copy.ChannelPoseC0, copy.Position, copy.Rotation =
-					cf, cf, cf.Position, cf.Rotation
-			end
-		end
-
-		copy.Disabled, copy.GraphOnly = nil, nil
-		return copy
+		return nil
 	end
 
 	local function resolveLegacyPoses(bucket)
@@ -2267,9 +2171,9 @@ return function(Timeline)
 				continue
 			end
 
-			local pose = typeof(key.C0) == "CFrame" and key.C0 or nil
+			const pose = typeof(key.C0) == "CFrame" and key.C0 or nil
 			if key.ChannelPoseC0 ~= nil then
-				local legacy = key.ChannelPoseC0
+				const legacy = key.ChannelPoseC0
 				key.ChannelPoseC0 = nil
 				dirty = true
 				if pose and legacy ~= pose then
@@ -2277,7 +2181,7 @@ return function(Timeline)
 				end
 
 				for id, value in key.WholePoseScale or {} do
-					local channel = key.Channels and key.Channels[id]
+					const channel = key.Channels and key.Channels[id]
 					if channel and typeof(value) == "number" then
 						channel.Value = value
 					end
@@ -2289,7 +2193,7 @@ return function(Timeline)
 			elseif key.WholePoseScale and key.Channels then
 				local moved
 				for id, value in key.WholePoseScale do
-					local channel = key.Channels[id]
+					const channel = key.Channels[id]
 					if
 						channel
 						and typeof(channel.Value) == "number"
@@ -2323,7 +2227,7 @@ return function(Timeline)
 	function Timeline:EnsureTransformChannelStarts(onlyMotor, evaluationState)
 		local TimelineState = evaluationState or TimelineState
 		local Layers = require("Layers")
-		local authoring = evaluationState == nil and KeyframePolicy.channelsEnabled()
+		const authoring = evaluationState == nil and onlyMotor ~= nil and KeyframePolicy.channelsEnabled()
 		local changed = 0
 		local poses = onlyMotor and { [onlyMotor] = TimelineState.DefaultPose[onlyMotor] }
 			or TimelineState.DefaultPose
@@ -2348,7 +2252,7 @@ return function(Timeline)
 				continue
 			end
 
-			local attachment = require("Target").isAttachment(motor)
+			const attachment = require("Target").isAttachment(motor)
 			local bucket = evaluationState and evaluationState.Keyframes[motor]
 				or (attachment or authoring) and self:GetMotorKeyframeBucket(motor)
 				or TimelineState.Keyframes[motor]
@@ -2392,7 +2296,7 @@ return function(Timeline)
 				changed += 1
 			end
 
-			if not authoring then
+			if not authoring or next(bucket) then
 				continue
 			end
 
@@ -2588,7 +2492,7 @@ return function(Timeline)
 		end
 
 		local frameNumber = options and options.Frame or self:TimeToFrame(TimelineState.CurrentTime)
-		local existing = TimelineState.Keyframes[motor]
+		const existing = TimelineState.Keyframes[motor]
 		if
 			frameNumber ~= 0
 			and not (existing and existing[0])

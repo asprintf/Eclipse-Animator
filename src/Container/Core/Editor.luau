@@ -206,6 +206,7 @@ function Editor.open(timeline, track, id, anchor)
 		or SoundData.has(event.Sounds) and "Sound"
 		or "Event"
 	local sessionSound
+	local layoutSound = function() end
 
 	local function speedValue()
 		return selectedTab == "Sound" and sessionSound and sessionSound.speed()
@@ -413,7 +414,7 @@ function Editor.open(timeline, track, id, anchor)
 	)
 	round(tabBar, 5)
 	outline(tabBar, 0.35)
-	local tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
+	const tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
 	for index, tabTitle in tabTitles do
 		local tab = button(
 			tabBar,
@@ -450,6 +451,7 @@ function Editor.open(timeline, track, id, anchor)
 				tabs[key].BackgroundTransparency = key == tabTitle and 0 or 1
 			end
 
+			layoutSound()
 			sessionSound.setVisible(tabTitle == "Sound")
 			durationLabel.Visible = tabTitle == "Code End"
 			duration.Parent.Visible = tabTitle == "Code End"
@@ -797,6 +799,18 @@ function Editor.open(timeline, track, id, anchor)
 	done.MouseButton1Click:Connect(function()
 		Editor.close(timeline)
 	end)
+	local footerPositions = {}
+	for _, object in window:GetChildren() do
+		if object:IsA("GuiObject") and object.Position.Y.Offset >= SPEED_Y then footerPositions[object] = object.Position end
+	end
+	layoutSound = function()
+		local extra = selectedTab == "Sound" and 100 or 0
+		window.Size = UDim2.fromOffset(WIDTH, HEIGHT + extra)
+		pages.Sound.Size = UDim2.new(1, -20, 0, 108 + extra)
+		for object, position in footerPositions do object.Position = position + UDim2.fromOffset(0, extra) end
+		if window.Parent then place(session, restingPosition(window)) end
+	end
+	layoutSound()
 	window.Parent = parent
 	if parent:IsA("LayerCollector") then
 		table.insert(

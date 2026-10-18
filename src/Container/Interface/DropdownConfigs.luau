@@ -210,6 +210,15 @@ local Dropdowns = {
 				checkable = true,
 				apply = { field = "EasingDirection", value = "InOut" },
 			},
+			{
+				id = "EaseOutandIn",
+				text = "Ease Out and In",
+				icon = "rbxassetid://112546020840718",
+				iconRotation = 180,
+				iconSize = { 0.12, 0.75 },
+				checkable = true,
+				apply = { field = "EasingDirection", value = "OutIn" },
+			},
 		},
 	},
 }
@@ -493,13 +502,7 @@ Dropdowns.MenuRig = {
 			iconSize = { 0.12, 0.8 },
 			compactIconSize = 20,
 		},
-		{
-			id = "AutoIK",
-			text = "Auto IK (Custom)",
-			icon = "rbxassetid://75402336829835",
-			fallbackVectorIcon = "AutoIK",
-			iconSize = { 0.8, 0.8 },
-		},
+		{ id = "RigIKTools", text = "IK", submenu = true, icon = "rbxassetid://75402336829835", fallbackVectorIcon = "AutoIK", iconSize = {0.8, 0.8} },
 		{
 			id = "SmartBone",
 			text = "Bone Dynamics",
@@ -519,6 +522,41 @@ Dropdowns.MenuRig = {
 			icon = "rbxassetid://80181670424755",
 			iconSize = { 0.12, 0.8 },
 		},
+		{ id = "RigArmatureTools", text = "Armature", submenu = true, icon = "rbxassetid://116985864465063", iconSize = {0.12, 0.8} },
+
+
+		"divider",
+		{
+			id = "ClearTransform",
+			text = "Clear Transform",
+			vectorIcon = "ClearTransform",
+			iconSize = { 0.12, 0.8 },
+		},
+		{
+			id = "AnimationCleanup",
+			text = "Animation Cleanup",
+			icon = "rbxassetid://132257477539936",
+			iconSize = { 0.12, 0.8 },
+		},
+	},
+}
+
+Dropdowns.MenuRigIK = {
+    width = 178, menubar = "RIG_IK",
+    rows = {
+        { id = "LimbIKSetup", text = "Set Up IK", icon = "rbxassetid://75402336829835", fallbackVectorIcon = "AutoIK", iconSize = {0.8, 0.8} },
+		{
+			id = "AutoIK",
+			text = "Auto IK (Custom)",
+			icon = "rbxassetid://75402336829835",
+			fallbackVectorIcon = "AutoIK",
+			iconSize = { 0.8, 0.8 },
+		},
+    },
+}
+Dropdowns.MenuRigArmature = {
+    width = 180, menubar = "RIG_ARMATURE",
+    rows = {
 		{
 			id = "AddArmature",
 			text = "Add Armature",
@@ -537,20 +575,7 @@ Dropdowns.MenuRig = {
 			icon = "rbxassetid://119513105993521",
 			iconSize = { 0.12, 0.8 },
 		},
-		"divider",
-		{
-			id = "ClearTransform",
-			text = "Clear Transform",
-			vectorIcon = "ClearTransform",
-			iconSize = { 0.12, 0.8 },
-		},
-		{
-			id = "AnimationCleanup",
-			text = "Animation Cleanup",
-			icon = "rbxassetid://132257477539936",
-			iconSize = { 0.12, 0.8 },
-		},
-	},
+    },
 }
 
 Dropdowns.MenuView = {
@@ -568,19 +593,24 @@ Dropdowns.MenuView = {
 		},
 		{
 			id = "Grid",
-			text = "Grid",
+			text = "Camera Grid",
 			keybind = "L",
 			checkable = true,
 			leftCheck = true,
 			icon = "rbxassetid://137816284187553",
 			iconSize = { 0.16, 1 },
+			settingsAction = "GridSettings",
 		},
 		{
-			id = "GridSettings",
-			text = "Grid Settings",
-			icon = "rbxassetid://76704076101809",
-			iconColor = Color3.new(1, 1, 1),
+			id = "MovementGrid",
+			text = "Movement Grid",
+			checkable = true,
+			leftCheck = true,
+			icon = "rbxassetid://137816284187553",
+			iconSize = { 0.16, 1 },
+			settingsAction = "MovementGridSettings",
 		},
+		"divider",
 		{ id = "GreenScreen", text = "Green Screen", checkable = true, leftCheck = true, icon = "rbxassetid://116082217161585", iconSize = { 0.12, 0.75 }, iconColor = Color3.new(1, 1, 1) },
 		{
 			id = "EclipseVideo",

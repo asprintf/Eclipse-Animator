@@ -42,7 +42,7 @@ function Video.open()
 	local frame = Instance.new("Frame")
 
 	frame.Name = "EclipseVideo"
-	frame.Size = UDim2.fromOffset(346, 182)
+	frame.Size = UDim2.fromOffset(346, 200)
 	frame.Position = UDim2.fromScale(0.5, 0.5)
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.ZIndex = 210
@@ -80,11 +80,11 @@ function Video.open()
 		frame,
 		"Sync",
 		"SYNC ON",
-		UDim2.fromOffset(14, 112),
+		UDim2.fromOffset(14, 130),
 		UDim2.new(1, -28, 0, 30),
 		213
 	)
-	local download = label("Download", 150)
+	local download = label("Download", 168)
 	download.Text = "Companion download: Community Server\nFind its link on our Creator Store page."
 	download.TextSize = 11
 	download.TextWrapped = true
@@ -98,12 +98,13 @@ function Video.open()
 		end
 
 		local current = Bridge.status()
-		status.Text = current.connected and "Eclipse Connected" or "Eclipse Not Connected"
-		file.Text = current.error or (current.file ~= "" and current.file or "No video selected")
+		status.Text = not current.enabled and "Eclipse Video Sync Off" or current.connected and "Eclipse Connected" or "Eclipse Not Connected"
+		file.Text = not current.enabled and "Connect to resume syncing with Eclipse Video."
+            or current.error or (current.file ~= "" and current.file or "No video selected")
 		file.TextWrapped = current.error ~= nil
 		file.TextTruncate = current.error and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
-		file.Size = UDim2.new(1, -28, 0, current.error and 38 or 24)
-		title.Text = current.enabled and "SYNC ON" or "SYNC OFF"
+		file.Size = UDim2.new(1, -28, 0, current.error and 54 or 24)
+		title.Text = not current.enabled and "CONNECT" or current.connected and "SYNC ON" or "RETRY CONNECTION"
 		local synced = current.connected and not wasConnected and current.enabled
 		wasConnected = current.connected
 		if synced then
@@ -112,7 +113,13 @@ function Video.open()
 	end
 
 	sync.Activated:Connect(function()
-		local enabled = not Bridge.status().enabled
+        local current = Bridge.status()
+        if not current.connected or not current.enabled then
+            Bridge.retry()
+            refresh()
+            return
+        end
+		local enabled = not current.enabled
 		Bridge.setEnabled(enabled)
 		if enabled and Bridge.status().connected then
 			Video.close()
