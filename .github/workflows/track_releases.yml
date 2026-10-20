@@ -25,28 +25,23 @@ jobs:
         run: |
           python3 tools/track_releases.py --update
 
-      - name: Alert if asset is inaccessible or moderated
-        if: steps.check.outputs.api_alert == 'true'
+      - name: Commit updated release ledger
+        if: steps.check.outputs.has_update == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CODE: ${{ steps.check.outputs.api_error_code }}
-          MSG: ${{ steps.check.outputs.api_error_message }}
+          TAG: ${{ steps.check.outputs.tag }}
         run: |
-          gh issue create \
-            --title "⚠️ [CRITICAL] Eclipse Animator Asset Inaccessible (HTTP ${CODE})" \
-            --body "### Asset Inaccessible Alert 🚨
-
-          The automated release tracker received an error from Roblox Creator Store:
-          
-          > **HTTP ${CODE}**: ${MSG}
-          
-          The asset may have been moderated, taken down, or changed privacy settings. Please check Creator Store:
-          https://create.roblox.com/store/asset/86116556258301"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add releases.json
+          git commit -m "Record upstream release ${TAG}"
+          git pull --rebase origin main
+          git push origin main
 
       - name: Notify on new version release
         if: steps.check.outputs.is_new_version == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.check.outputs.tag }}
           VERSION: ${{ steps.check.outputs.version }}
           UPDATED: ${{ steps.check.outputs.updated }}
@@ -69,14 +64,26 @@ jobs:
           4. Run \`lune run tools/unpack.luau\`.
           5. Verify with \`rojo build default.project.json -o \"Eclipse Animator.rbxm\"\`."
 
-      - name: Commit updated release ledger
-        if: steps.check.outputs.has_update == 'true'
+      - name: Alert if asset is inaccessible or moderated
+        if: steps.check.outputs.api_alert == 'true'
         env:
-          TAG: ${{ steps.check.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CODE: ${{ steps.check.outputs.api_error_code }}
+          MSG: ${{ steps.check.outputs.api_error_message }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add releases.json
-          git commit -m "Record upstream release ${TAG}"
-          git pull --rebase origin main
-          git push origin main
+          open_alerts=$(gh issue list --state open --search 'in:title "Asset Inaccessible"' --json number --jq 'length')
+          if [ "$open_alerts" != "0" ]; then
+            echo "Open alert already exists; skipping."
+            exit 0
+          fi
+          gh issue create \
+            --title "⚠️ [CRITICAL] Eclipse Animator Asset Inaccessible (HTTP ${CODE})" \
+            --body "### Asset Inaccessible Alert 🚨
+
+          The automated release tracker received an error from Roblox Creator Store:
+
+          > **HTTP ${CODE}**: ${MSG}
+
+          The asset may have been moderated, taken down, or changed privacy settings. Please check Creator Store:
+          https://create.roblox.com/store/asset/86116556258301"
