@@ -102,7 +102,15 @@ function LimbIK.customPoints(motor)
 
 	local pointA = motor:GetAttribute("EclipseLimbIKPointA")
 	local pointB = motor:GetAttribute("EclipseLimbIKPointB")
-	if typeof(pointA) ~= "Vector3" or typeof(pointB) ~= "Vector3" or not ((pointB - pointA).Magnitude >= 1e-3 and pointA.Magnitude < math.huge and pointB.Magnitude < math.huge) then
+	if
+		typeof(pointA) ~= "Vector3"
+		or typeof(pointB) ~= "Vector3"
+		or not (
+			(pointB - pointA).Magnitude >= 1e-3
+			and pointA.Magnitude < math.huge
+			and pointB.Magnitude < math.huge
+		)
+	then
 		return nil
 	end
 
@@ -405,8 +413,16 @@ end
 
 local switchIndices = setmetatable({}, { __mode = "k" })
 
-local function switchesFor(motor, source)
-	local bucket = require("Policy").activeBucket(source or TimelineState.Keyframes[motor])
+local function switchesFor(motor, source, time)
+	local bucket = require("Policy").activeBucket(
+		source
+			or require("Layers").metadataBucket(
+				TimelineState,
+				motor,
+				time or TimelineState.CurrentTime,
+				"IK"
+			)
+	)
 	local revision = require("cache").revision()
 	local cached = not source and switchIndices[motor]
 	if cached and cached.bucket == bucket and cached.revision == revision then
@@ -418,15 +434,36 @@ local function switchesFor(motor, source)
 			table.insert(keys, key)
 		end
 	end
-	table.sort(keys, function(a, b) return a.Time < b.Time end)
+	table.sort(keys, function(a, b)
+		return a.Time < b.Time
+	end)
 	if not source then
 		switchIndices[motor] = { bucket = bucket, revision = revision, keys = keys }
 	end
 	return keys
 end
 
+local function physicsOwnsChain(motor, time, source)
+	local Cache = require("Cache")
+	if Cache.contains(source, time) or Cache.contains(TimelineState.Keyframes[motor], time) then
+		return true
+	end
+	local chain = memberChains[motor]
+	for _, member in chain and chain.motors or {} do
+		if Cache.contains(TimelineState.Keyframes[member], time) then
+			return true
+		end
+	end
+	return false
+end
+
 function LimbIK.isEnabled(motor, time, source)
-	local switches = switchesFor(motor, source)
+	 
+	 
+	if physicsOwnsChain(motor, time, source) then
+		return false, {}
+	end
+	local switches = switchesFor(motor, source, time)
 	local low, high, found = 1, #switches, 0
 	while low <= high do
 		local middle = (low + high) // 2
@@ -504,11 +541,14 @@ end
 local CUSTOM_RELEASE_EXPONENT = 3
 
 function LimbIK.transition(motor, time)
+	if physicsOwnsChain(motor, time) then
+		return nil
+	end
 	if not Preferences.get("SmoothIKTransitions") then
 		return nil
 	end
 
-	local switches = switchesFor(motor)
+	local switches = switchesFor(motor, nil, time)
 
 	local low, high, index = 1, #switches, 0
 	while low <= high do
@@ -788,8 +828,12 @@ end
 local function footRollOffset(chain, display, pitch)
 	local foot = chain.owner.Part1
 	if foot and foot:IsA("BasePart") then
-		return Vector3.new(0, chain.tip and 0 or -foot.Size.Y * 0.5 - chain.owner.C1.Position.Y,
-			display and foot.Size.Z * 0.6 + 0.2 or (pitch >= 0 and foot.Size.Z * 0.5 or -foot.Size.Z * 0.5))
+		return Vector3.new(
+			0,
+			chain.tip and 0 or -foot.Size.Y * 0.5 - chain.owner.C1.Position.Y,
+			display and foot.Size.Z * 0.6 + 0.2
+				or (pitch >= 0 and foot.Size.Z * 0.5 or -foot.Size.Z * 0.5)
+		)
 	end
 	if display then
 		local length = (chain.owner.C0.Position - chain.owner.C1.Position).Magnitude
@@ -799,8 +843,12 @@ local function footRollOffset(chain, display, pitch)
 end
 
 function LimbIK.poleOffset(chain)
-	if chain.poleOffset ~= nil then return chain.poleOffset end
-	if chain.kind == "Torso" then return nil end
+	if chain.poleOffset ~= nil then
+		return chain.poleOffset
+	end
+	if chain.kind == "Torso" then
+		return nil
+	end
 	local control = LimbIK.controlMotor(chain, "pole")
 	local offset = control and control:GetAttribute("EclipsePoleDisplayOffset")
 	local pivot = control and control:GetAttribute("EclipsePolePivotOffset")
@@ -808,6 +856,18 @@ function LimbIK.poleOffset(chain)
 		offset = (typeof(offset) == "Vector3" and offset or Vector3.zero) + pivot
 	end
 	return offset
+end
+
+ 
+function LimbIK.poleSolveOffset(chain)
+	if chain.poleSolveOffset ~= nil then
+		return chain.poleSolveOffset
+	end
+	if chain.kind == "Torso" then
+		return nil
+	end
+	local control = LimbIK.controlMotor(chain, "pole")
+	return control and control:GetAttribute("EclipsePoleDisplayOffset")
 end
 
 function LimbIK.baseControlFrame(chain, kind, state)
@@ -843,9 +903,7 @@ function LimbIK.baseControlFrame(chain, kind, state)
 			and (parent and Parenting.worldOf(parent, chain.entry.map) or control.Part0.CFrame)
 		local rest = control and (TimelineState.DefaultPose[control] or control.Bone.CFrame)
 		local delta = anchor and (anchor * rest):ToObjectSpace(roll) or CFrame.identity
-		return state.target
-			* CFrame.new(footRollOffset(chain, true))
-			* delta.Rotation
+		return state.target * CFrame.new(footRollOffset(chain, true)) * delta.Rotation
 	end
 
 	if kind == "pole" and state.pole then
@@ -866,7 +924,9 @@ local function grabAnchor(chain, control)
 end
 
 function LimbIK.canGrab(chain, kind)
-	return chain.kind ~= "Torso" and GRAB_KINDS[kind] == true and LimbIK.controlMotor(chain, kind) ~= nil
+	return chain.kind ~= "Torso"
+		and GRAB_KINDS[kind] == true
+		and LimbIK.controlMotor(chain, kind) ~= nil
 end
 
 local function grabOffset(chain, kind)
@@ -1131,7 +1191,9 @@ function LimbIK.capturePose(chain)
 		const upper = chain.motors[1]
 		local rest = r15Rest(chain)
 		local rotation, reference = r15ArmRotation(rest, r15ArmAngle(rest, direction.Magnitude))
-		bend = jointWorld(upper, chain.entry.map):VectorToWorldSpace(rotation:VectorToObjectSpace(reference))
+		bend = jointWorld(upper, chain.entry.map):VectorToWorldSpace(
+			rotation:VectorToObjectSpace(reference)
+		)
 	end
 	if direction.Magnitude > 1e-6 then
 		bend -= direction.Unit * bend:Dot(direction.Unit)
@@ -1164,9 +1226,13 @@ function LimbIK.keyAnchor(key)
 end
 
 function LimbIK.legsFollowTorso(chain)
-	if chain.limb ~= "Leg" then return false end
+	if chain.limb ~= "Leg" then
+		return false
+	end
 	local value = chain.entry.rig:GetAttribute("EclipseIKLegsFollowTorso")
-	if value == nil then value = Preferences.get("IKLegsFollowTorso") end
+	if value == nil then
+		value = Preferences.get("IKLegsFollowTorso")
+	end
 	return value == true
 end
 
@@ -1217,44 +1283,112 @@ local function keyRigFrame(chain, key, worldAt)
 	return frame
 end
 
-local function sampleTargets(chain, time, worldAt, source, forceFollow)
-	local motor = chain.owner
-	local previous, following
-	local leftBoundary, rightBoundary = -math.huge, math.huge
-	for _, key in source or TimelineState.Keyframes[motor] or {} do
+ 
+ 
+local targetIndexes = setmetatable({}, { __mode = "k" })
+
+local sampleBuckets = setmetatable({}, { __mode = "k" })
+
+local function targetIndex(bucket)
+	if not bucket then
+		return nil
+	end
+	local revision = require("cache").revision()
+	local entry = targetIndexes[bucket]
+	if entry and entry.revision == revision then
+		return entry
+	end
+	entry = { revision = revision, boundaries = {}, targets = {} }
+	for _, key in bucket do
 		if key.GraphOnly or key.Disabled then
 			continue
 		end
-
+		local time = key.Time
+		if type(time) ~= "number" or time ~= time or math.abs(time) == math.huge then
+			entry.invalid = true
+			continue
+		end
 		if key.IK == false then
-			if key.Time <= time then
-				leftBoundary = math.max(leftBoundary, key.Time)
-			else
-				rightBoundary = math.min(rightBoundary, key.Time)
+			table.insert(entry.boundaries, { time = time, key = key })
+		end
+		if key.IK == true and key.IKTarget and key.IKPole then
+			table.insert(entry.targets, { time = time, key = key })
+		end
+	end
+	for _, rows in { entry.boundaries, entry.targets } do
+		table.sort(rows, function(a, b)
+			return a.time < b.time
+		end)
+		for i = 2, #rows do
+			if rows[i].time == rows[i - 1].time then
+				entry.invalid = true
+				break
 			end
 		end
 	end
+	targetIndexes[bucket] = entry
+	return entry
+end
 
-	local candidates = {}
-	for frame, key in source or TimelineState.Keyframes[motor] or {} do
-		if key.GraphOnly or key.Disabled then
-			continue
+local function sampleTargets(chain, time, worldAt, source, forceFollow)
+	local motor = chain.owner
+	local previous, following, before, after
+	local leftBoundary, rightBoundary = -math.huge, math.huge
+	local bucket = source or TimelineState.Keyframes[motor]
+	local index = targetIndex(bucket)
+	local indexed = index and not index.invalid
+	local candidates
+	if indexed then
+		local p, n = Interp.search(index.boundaries, time)
+		leftBoundary = index.boundaries[p] and index.boundaries[p].time or -math.huge
+		 
+		if index.boundaries[n] and index.boundaries[n].time == time then
+			n += 1
 		end
-
-		if
-			key.IK == true
-			and key.IKTarget
-			and key.IKPole
-			and key.Time > leftBoundary
-			and key.Time < rightBoundary
-		then
-			candidates[frame] = key
-			if key.Time <= time and (not previous or key.Time > previous.Time) then
-				previous = key
+		rightBoundary = index.boundaries[n] and index.boundaries[n].time or math.huge
+		local function at(i)
+			local row = index.targets[i]
+			return row and row.time > leftBoundary and row.time < rightBoundary and row.key or nil
+		end
+		p, n = Interp.search(index.targets, time)
+		previous, following = at(p), at(n)
+		before, after = at(p - 1), at(n + 1)
+	else
+		for _, key in source or TimelineState.Keyframes[motor] or {} do
+			if key.GraphOnly or key.Disabled then
+				continue
 			end
 
-			if key.Time >= time and (not following or key.Time < following.Time) then
-				following = key
+			if key.IK == false then
+				if key.Time <= time then
+					leftBoundary = math.max(leftBoundary, key.Time)
+				else
+					rightBoundary = math.min(rightBoundary, key.Time)
+				end
+			end
+		end
+
+		candidates = {}
+		for frame, key in source or TimelineState.Keyframes[motor] or {} do
+			if key.GraphOnly or key.Disabled then
+				continue
+			end
+
+			if
+				key.IK == true
+				and key.IKTarget
+				and key.IKPole
+				and key.Time > leftBoundary
+				and key.Time < rightBoundary
+			then
+				candidates[frame] = key
+				if key.Time <= time and (not previous or key.Time > previous.Time) then
+					previous = key
+				end
+
+				if key.Time >= time and (not following or key.Time < following.Time) then
+					following = key
+				end
 			end
 		end
 	end
@@ -1268,7 +1402,9 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 		follows = forceFollow
 	end
 
-	local parented = not LimbIK.legsFollowTorso(chain) and (chain.kind ~= "R6" or chain.points ~= nil) and not LimbIK.feetPlanted(chain)
+	local parented = not LimbIK.legsFollowTorso(chain)
+		and (chain.kind ~= "R6" or chain.points ~= nil)
+		and not LimbIK.feetPlanted(chain)
 	local anchor = LimbIK.anchor(chain)
 	local rigFrame = LimbIK.rigFrame(chain)
 
@@ -1335,38 +1471,74 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 		return target, pole, a.IKBaseC0, baseWorld, parented, rootControl, follows
 	end
 
-	local bucket = {}
-	local a, z = convert(previous), following and convert(following)
-	bucket[a.Time] = a
-	if z then
-		bucket[z.Time] = z
-	end
+	if not indexed then
+		for _, key in candidates do
+			if key.GraphOnly or key.Disabled then
+				continue
+			end
 
-	local before, after
-	for _, key in candidates do
-		if key.GraphOnly or key.Disabled then
-			continue
-		end
+			if key.Time <= leftBoundary or key.Time >= rightBoundary then
+				continue
+			end
 
-		if key.Time <= leftBoundary or key.Time >= rightBoundary then
-			continue
-		end
+			if key.Time < previous.Time and (not before or key.Time > before.Time) then
+				before = key
+			end
 
-		if key.Time < previous.Time and (not before or key.Time > before.Time) then
-			before = key
-		end
-
-		if following and key.Time > following.Time and (not after or key.Time < after.Time) then
-			after = key
+			if following and key.Time > following.Time and (not after or key.Time < after.Time) then
+				after = key
+			end
 		end
 	end
 
-	if before then
-		bucket[before.Time] = convert(before)
-	end
+	local revision = require("cache").revision()
+	local reusable = previous.IKAnchor ~= nil
+		and following.IKAnchor ~= nil
+		and (not before or before.IKAnchor ~= nil)
+		and (not after or after.IKAnchor ~= nil)
+	local memo = reusable and sampleBuckets[chain]
+	local bucket, a, z
+	if
+		memo
+		and memo.revision == revision
+		and memo.previous == previous
+		and memo.following == following
+		and memo.before == before
+		and memo.after == after
+		and memo.parented == parented
+		and memo.follows == follows
+	then
+		bucket, a, z = memo.bucket, memo.a, memo.z
+	else
+		bucket = {}
+		a, z = convert(previous), following and convert(following)
+		bucket[a.Time] = a
+		if z then
+			bucket[z.Time] = z
+		end
 
-	if after then
-		bucket[after.Time] = convert(after)
+		if before then
+			bucket[before.Time] = convert(before)
+		end
+
+		if after then
+			bucket[after.Time] = convert(after)
+		end
+
+		if reusable then
+			sampleBuckets[chain] = {
+				revision = revision,
+				previous = previous,
+				following = following,
+				before = before,
+				after = after,
+				parented = parented,
+				follows = follows,
+				bucket = bucket,
+				a = a,
+				z = z,
+			}
+		end
 	end
 
 	local target, pole, baseC0, baseWorld = a.IKTarget, a.IKPole, a.IKBaseC0, a.IKBaseWorld
@@ -1425,8 +1597,12 @@ end
 function LimbIK.state(chain, time, resample, worldAt)
 	if time == nil then
 		time = TimelineState.CurrentTime
-		if TimelineState.Playing then
-			time = math.floor(time * TimelineState.FPS + 1e-6) / TimelineState.FPS
+		local skip = TimelineState.SkipFrames or 0
+		if skip > 0 then
+			local step = skip + 1
+			time = math.floor((math.max(0, time) * TimelineState.FPS + 1e-7) / step)
+				* step
+				/ TimelineState.FPS
 		end
 	end
 
@@ -1728,7 +1904,8 @@ r15ArmAngle = function(rest, distance)
 	local length = math.clamp(distance, math.max(minimum, 1e-6), math.max(maximum, 1e-6))
 	local angle = 0
 	if radius > 1e-8 then
-		angle = math.atan2(sine, cosine) + math.acos(math.clamp((length * length - center) / (2 * radius), -1, 1))
+		angle = math.atan2(sine, cosine)
+			+ math.acos(math.clamp((length * length - center) / (2 * radius), -1, 1))
 	end
 	return angle, length
 end
@@ -1746,11 +1923,9 @@ r15ArmRotation = function(rest, angle)
 	for i = 1, 16 do
 		local tip = link.Position
 			+ link:VectorToWorldSpace(
-				(
-					if rest.armHingeLocal
-						then CFrame.fromAxisAngle(rest.armHingeLocal, angle * i / 16)
-						else CFrame.Angles(angle * i / 16, 0, 0)
-				):VectorToWorldSpace(vector)
+				(if rest.armHingeLocal
+					then CFrame.fromAxisAngle(rest.armHingeLocal, angle * i / 16)
+					else CFrame.Angles(angle * i / 16, 0, 0)):VectorToWorldSpace(vector)
 			)
 		rotation = Solver.rotationBetween(rotation:VectorToWorldSpace(tip), direction) * rotation
 	end
@@ -1784,7 +1959,9 @@ local function chainRest(chain)
 	const poses, c1s = table.create(count), table.create(count)
 	for i, motor in motors do
 		const saved = chain.custom and chain.owner:GetAttribute("EclipseAutoIKRest" .. i)
-		poses[i] = if typeof(saved) == "CFrame" then saved else TimelineState.DefaultPose[motor] or motor.C0
+		poses[i] = if typeof(saved) == "CFrame"
+			then saved
+			else TimelineState.DefaultPose[motor] or motor.C0
 		c1s[i] = motor.C1
 	end
 
@@ -1835,7 +2012,8 @@ local function chainRest(chain)
 
 	bend = bend.Unit
 	const normal = axis:Cross(bend).Unit
-	const lengths, shape, offsets = table.create(count - 1), table.create(count), table.create(count - 1)
+	const lengths, shape, offsets =
+		table.create(count - 1), table.create(count), table.create(count - 1)
 	local total, straight = 0, true
 	for i = 1, count do
 		const point = joints[i].Position - origin
@@ -1864,7 +2042,8 @@ local function chainRest(chain)
 		end
 	end
 
-	const value = { lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total }
+	const value =
+		{ lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total }
 	chain._chainRest = { poses = poses, c1s = c1s, limb = chain.limb, value = value }
 	return value
 end
@@ -1942,7 +2121,9 @@ local function solveChain(chain, target, pole, state, map)
 			direction = axis
 		end
 
-		const frame = CFrame.new(world[i]) * r15Basis(direction, normal:Cross(direction)) * rest.offsets[i]
+		const frame = CFrame.new(world[i])
+			* r15Basis(direction, normal:Cross(direction))
+			* rest.offsets[i]
 		MotorMath.solveMotorC0ForWorldCFrame(motors[i], frame * motors[i].C1:Inverse(), map)
 	end
 
@@ -1998,7 +2179,11 @@ local function solveR15(chain, target, pole, state, map)
 		local lowerFrame = upperFrame * link * elbow
 		MotorMath.solveMotorC0ForWorldCFrame(upper, upperFrame * upper.C1:Inverse(), map)
 		MotorMath.solveMotorC0ForWorldCFrame(lower, lowerFrame * lower.C1:Inverse(), map)
-		MotorMath.solveMotorC0ForWorldCFrame(tip, CFrame.new(origin.Position + axis * length) * goal.Rotation * tip.C1:Inverse(), map)
+		MotorMath.solveMotorC0ForWorldCFrame(
+			tip,
+			CFrame.new(origin.Position + axis * length) * goal.Rotation * tip.C1:Inverse(),
+			map
+		)
 		return
 	end
 
@@ -2090,7 +2275,11 @@ local function solveUnblended(chain, target, pole, state, evaluateC0)
 			rotation = Solver.rotationBetween(reference, aim) * target.Rotation
 		end
 
-		MotorMath.solveMotorC0ForWorldCFrame(upper, CFrame.new(target.Position) * rotation * CFrame.new(-pointB), map)
+		MotorMath.solveMotorC0ForWorldCFrame(
+			upper,
+			CFrame.new(target.Position) * rotation * CFrame.new(-pointB),
+			map
+		)
 		MotorMath.restoreTrackParentLockedDescendants(locked)
 		return true
 	end
@@ -2173,7 +2362,7 @@ local function solveUnblended(chain, target, pole, state, evaluateC0)
 end
 
 function LimbIK.solve(chain, target, pole, state, evaluateC0)
-	local offset = LimbIK.poleOffset(chain)
+	local offset = LimbIK.poleSolveOffset(chain)
 	if pole and typeof(offset) == "Vector3" then
 		pole = pole * CFrame.new(offset)
 	end
@@ -2236,16 +2425,20 @@ function LimbIK.apply(rig, time, resample, evaluateC0, worldAt)
 			* entry.torso.owner.C1:Inverse()
 	end
 
+	local solved = false
 	for _, chain in entry.chains do
 		local state = LimbIK.state(chain, time, resample, worldAt)
 		if state and not chain.owner:GetAttribute("EclipseDisabled") then
+			solved = true
 			LimbIK.solve(chain, state.target, state.pole, state, evaluateC0 and function(motor)
 				return evaluateC0(motor, time)
 			end)
 		end
 	end
 
-	HeadStabilizer.apply(rig, time, resample, entry.motors, entry.map)
+	if solved then
+		HeadStabilizer.apply(rig, time, resample, entry.motors, entry.map)
+	end
 end
 
 function LimbIK.setControl(chain, kind, value)
@@ -2907,6 +3100,7 @@ function LimbIK.evaluate(rig, time, evaluateC0, requestedMotor)
 		LimbIK.solve(
 			{
 				poleOffset = LimbIK.poleOffset(chain) or false,
+				poleSolveOffset = LimbIK.poleSolveOffset(chain) or false,
 				owner = proxies[chain.owner],
 				motors = sampleChain.motors,
 				kind = chain.kind,

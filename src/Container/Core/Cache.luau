@@ -380,7 +380,11 @@ function Cache.read(
 			end
 
 			if not motor then
-				warn("[Eclipse] A physics track of " .. rig.Name .. " couldn't be matched; it is kept unchanged in the save.")
+				warn(
+					"[Eclipse] A physics track of "
+						.. rig.Name
+						.. " couldn't be matched; it is kept unchanged in the save."
+				)
 				clip.inert = clip.inert or {}
 				table.insert(clip.inert, { rig = rig, track = track })
 				continue

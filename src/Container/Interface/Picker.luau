@@ -736,6 +736,7 @@ local function buildPicker()
 
 		for _, el in ipairs(gradRow) do
 			el.Visible = isGrad
+				and not (options.temporal and (el == rotLabel or el == rotBox.Parent))
 		end
 
 		if options.drawing then
@@ -939,18 +940,22 @@ local function buildPicker()
 		refreshPicker()
 	end)
 	for i, box in ipairs(rgbBoxes) do
-		require("NumericInput").connect(box, { step = 1, min = 0, max = 255, integer = true }, function()
-			local n = tonumber(box.Text)
-			if n then
-				local c = curColor()
-				local rgb = { math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255) }
-				rgb[i] = math.clamp(math.round(n), 0, 255)
-				setCurColor(Color3.fromRGB(rgb[1], rgb[2], rgb[3]))
-			end
+		require("NumericInput").connect(
+			box,
+			{ step = 1, min = 0, max = 255, integer = true },
+			function()
+				local n = tonumber(box.Text)
+				if n then
+					local c = curColor()
+					local rgb =
+						{ math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255) }
+					rgb[i] = math.clamp(math.round(n), 0, 255)
+					setCurColor(Color3.fromRGB(rgb[1], rgb[2], rgb[3]))
+				end
 
-			refreshPicker()
-		end
-)
+				refreshPicker()
+			end
+		)
 	end
 
 	require("NumericInput").connect(rotBox, { step = 1 }, function()

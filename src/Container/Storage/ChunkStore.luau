@@ -5,38 +5,220 @@ local require = require(script:FindFirstAncestor("Container").Require)
 
 local Data = {}
 local CHUNK = 150000
+local COMPRESSED = "buffer-json-chunks-v1"
+local function unpackChunk(chunk)
+	if chunk:GetAttribute("Encoding") ~= COMPRESSED then
+		return chunk.Value
+	end
+	local decoded = game:GetService("HttpService"):JSONDecode(chunk.Value)
+	assert(
+		typeof(decoded) == "buffer" and buffer.len(decoded) <= CHUNK,
+		"Invalid compressed animation chunk"
+	)
+	local text = buffer.tostring(decoded)
+	assert(#text == chunk:GetAttribute("Bytes"), "Incomplete compressed animation chunk")
+	return text
+end
 
 function Data.read(value)
 	if value:IsA("StringValue") then
 		return value.Value
 	end
 
-	local chunks = value:GetChildren()
+	local chunks = {}
+	for _, chunk in value:GetChildren() do
+		if chunk:IsA("StringValue") then
+			table.insert(chunks, chunk)
+		end
+	end
+
 	table.sort(chunks, function(a, b)
 		return a.Name < b.Name
 	end)
+	local expected = value:GetAttribute("ChunkCount")
+	assert(expected == nil or expected == #chunks, "Animation archive has missing chunks")
 	local text = table.create(#chunks)
+	local bytes = 0
 	for i, chunk in chunks do
-		assert(chunk:IsA("StringValue"), "Invalid armature data chunk")
-		text[i] = chunk.Value
+		if expected ~= nil or value:GetAttribute("Encoding") == "json-chunks-v1" then
+			assert(
+				chunk.Name == string.format("%06d", i),
+				"Animation archive chunks are out of sequence"
+			)
+		end
+		text[i] = unpackChunk(chunk)
+		bytes += #text[i]
+		local step = require("State").ProjectWorkStep
+		if step then
+			step()
+		end
 	end
+	local expectedBytes = value:GetAttribute("Bytes")
+	assert(expectedBytes == nil or expectedBytes == bytes, "Animation archive is incomplete")
 
 	return table.concat(text)
+end
+
+function Data.salvageArchive(text, budget)
+	local Http = game:GetService("HttpService")
+	local result = { version = 2, tracks = {}, salvaged = true, lost = 0 }
+	if type(text) ~= "string" then
+		return result
+	end
+
+	local listStart, listEnd = text:find('"tracks"%s*:%s*%[')
+	local head = listStart and text:sub(1, listStart) or text:sub(1, 256)
+	local version = tonumber(head:match('"version"%s*:%s*(%d+)'))
+	if version then
+		result.version = version
+	end
+
+	local quaternion = tonumber(head:match('"quaternionInterpolation"%s*:%s*(%d+)'))
+	if quaternion then
+		result.quaternionInterpolation = quaternion
+	end
+
+	if not listEnd then
+		result.lost = 1
+		return result
+	end
+
+	local at, length = listEnd + 1, #text
+	local tokens = 0
+
+	local function closing(start)
+		local stack = { 125 }
+		local position = start + 1
+		while #stack > 0 do
+			local stop = text:find('[%[%]{}"]', position)
+			if not stop then
+				return nil
+			end
+
+			local char = text:byte(stop)
+			position = stop + 1
+			if char == 34 then
+				while true do
+					local ending = text:find('["\\]', position)
+					if not ending then
+						return nil
+					end
+
+					if text:byte(ending) == 34 then
+						position = ending + 1
+						break
+					end
+
+					position = ending + 2
+				end
+			elseif char == 91 then
+				table.insert(stack, 93)
+			elseif char == 123 then
+				table.insert(stack, 125)
+			elseif char ~= table.remove(stack) then
+				return nil
+			end
+
+			tokens += 1
+			if budget and tokens % 256 == 0 then
+				budget()
+			end
+		end
+
+		return position - 1
+	end
+
+	while at <= length do
+		local _, last = text:find("^[%s,]*", at)
+		at = (last or at - 1) + 1
+		local byte = text:byte(at)
+		if byte == nil or byte == 93 then
+			break
+		end
+
+		if byte ~= 123 then
+			local resume = text:find("{", at, true)
+			result.lost += 1
+			if not resume then
+				break
+			end
+
+			at = resume
+			continue
+		end
+
+		local stop = closing(at)
+		if not stop then
+			result.lost += 1
+			break
+		end
+
+		local ok, track = pcall(Http.JSONDecode, Http, text:sub(at, stop))
+		if ok and type(track) == "table" and type(track.path) == "table" then
+			if type(track.keys) ~= "table" then
+				track.keys = {}
+			end
+
+			table.insert(result.tracks, track)
+		else
+			result.lost += 1
+		end
+
+		if budget then
+			budget()
+		end
+
+		at = stop + 1
+	end
+
+	return result
+end
+
+function Data.decodeArchive(text, budget, skipTrackKeys)
+	local ok, data = pcall(Data.decodeJson, text, budget, skipTrackKeys)
+	if ok and type(data) == "table" and type(data.tracks) == "table" then
+		return data
+	end
+
+	local problem = ok and "Animation archive has no track list" or tostring(data)
+	local salvaged, result = pcall(Data.salvageArchive, text, budget)
+	if not salvaged or type(result) ~= "table" then
+		result = { version = 2, tracks = {}, salvaged = true, lost = 1 }
+	end
+
+	result.problem = problem
+	return result
 end
 
 function Data.write(parent, name, text)
 	local folder = Instance.new("Folder")
 	folder.Name = name
 	folder:SetAttribute("Encoding", "json-chunks-v1")
+	folder:SetAttribute("ChunkCount", math.ceil(#text / CHUNK))
+	folder:SetAttribute("Bytes", #text)
 	local written = 0
 	for start = 1, #text, CHUNK do
 		local chunk = Instance.new("StringValue")
 		chunk.Name = string.format("%06d", math.floor((start - 1) / CHUNK) + 1)
 		const part = text:sub(start, start + CHUNK - 1)
-		chunk.Value = part
-		if chunk.Value ~= part then
+		local encoded = part
+		 
+		if #part >= 1024 then
+			local packed = game:GetService("HttpService"):JSONEncode(buffer.fromstring(part))
+			if #packed < #part then
+				encoded = packed
+				chunk:SetAttribute("Encoding", COMPRESSED)
+				chunk:SetAttribute("Bytes", #part)
+			end
+		end
+		chunk.Value = encoded
+		local verified, restored = pcall(unpackChunk, chunk)
+		if not verified or restored ~= part then
 			folder:Destroy()
-			error("Saved data for " .. name .. " could not be verified; the previous save was kept.", 0)
+			error(
+				"Saved data for " .. name .. " could not be verified; the previous save was kept.",
+				0
+			)
 		end
 
 		written += #part
@@ -58,7 +240,7 @@ end
 
 function Data.decodeJson(text, budget, skipTrackKeys)
 	local Http = game:GetService("HttpService")
-	assert(type(text) == "string" and #text <= 64000000, "Invalid animation archive")
+	assert(type(text) == "string" and #text <= 512 * 1024 * 1024, "Invalid animation archive")
 
 	if not skipTrackKeys and #text <= 8 * 1024 * 1024 then
 		if budget then

@@ -117,11 +117,17 @@ function Pose.captureHome(rig)
 	const anchor = require("MasterControl").root(rig)
 	const frames = {}
 	for _, part in RigTraversal.rigDescendants(rig) do
-		if part:IsA("BasePart") then frames[part] = part.CFrame end
+		if part:IsA("BasePart") then
+			frames[part] = part.CFrame
+		end
 	end
 	homes[rig] = {
-		pivot = rig:GetPivot(), scale = rig:GetScale(), settled = settled(rig),
-		anchor = anchor, anchorFrame = anchor and anchor.CFrame, frames = frames,
+		pivot = rig:GetPivot(),
+		scale = rig:GetScale(),
+		settled = settled(rig),
+		anchor = anchor,
+		anchorFrame = anchor and anchor.CFrame,
+		frames = frames,
 	}
 	require("Properties").captureDefaults(rig)
 	Pose.captureBonds(rig)
@@ -129,7 +135,9 @@ end
 
 local function homeAnchor(rig)
 	const home = rig and homes[rig]
-	if not home or not home.anchor or not home.anchor:IsDescendantOf(rig) then return nil end
+	if not home or not home.anchor or not home.anchor:IsDescendantOf(rig) then
+		return nil
+	end
 	const offset = home.pivot:ToObjectSpace(home.anchorFrame)
 	const scaled = CFrame.new(offset.Position * (rig:GetScale() / home.scale)) * offset.Rotation
 	return home.anchor, scaled
@@ -142,7 +150,8 @@ end
 
 function Pose.modelPivot(rig, value)
 	const anchor, offset = homeAnchor(rig)
-	return anchor and (value * offset * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize() or value
+	return anchor and (value * offset * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize()
+		or value
 end
 
 function Pose.homePartFrame(rig, part)
@@ -185,7 +194,9 @@ function Pose.restoreHome(rig)
 	const anchor = home.anchor
 	if anchor and anchor:IsDescendantOf(rig) and home.anchorFrame then
 		if not anchor.CFrame:FuzzyEq(home.anchorFrame, 1e-6) then
-			rig:PivotTo((home.anchorFrame * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize())
+			rig:PivotTo(
+				(home.anchorFrame * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize()
+			)
 		end
 	elseif placed and not rig:GetPivot():FuzzyEq(home.pivot, 1e-6) then
 		rig:PivotTo(home.pivot)
@@ -866,7 +877,8 @@ local function stampKind(object)
 	if object:IsA("BasePart") then
 		return PART_STAMPS, "EclipseAnimatorDefaultSize"
 	elseif object:IsA("Motor6D") then
-		return JOINT_STAMPS, not object:GetAttribute("EclipseConstraintProxy") and "EclipseAnimatorDefaultC0"
+		return JOINT_STAMPS,
+			not object:GetAttribute("EclipseConstraintProxy") and "EclipseAnimatorDefaultC0"
 	elseif object:IsA("Bone") then
 		return JOINT_STAMPS, "EclipseAnimatorDefaultC0"
 	elseif object:IsA("JointInstance") then
@@ -959,7 +971,9 @@ function Pose.recoverStamps(scope, state, budget)
 	end
 
 	for _, item in objects do
-		if budget then budget() end
+		if budget then
+			budget()
+		end
 		if item:GetAttribute("EclipseArmatureSkinningHelper") then
 			continue
 		end
@@ -998,7 +1012,9 @@ function Pose.recoverStamps(scope, state, budget)
 	end
 
 	for model in models do
-		if budget then budget() end
+		if budget then
+			budget()
+		end
 		Pose.assemble(model)
 	end
 end

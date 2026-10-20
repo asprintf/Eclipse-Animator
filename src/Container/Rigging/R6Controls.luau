@@ -443,7 +443,10 @@ function R6Controls.findNamed(parent, name, index)
 		end
 
 		const kind = R6Controls.isControl(child) and child:GetAttribute("EclipseR6Control")
-		if (kind and (CONTROL_NAMES[kind] or kind) or R6Controls.baseName(parent.Name, child.Name)) == base then
+		if
+			(kind and (CONTROL_NAMES[kind] or kind) or R6Controls.baseName(parent.Name, child.Name))
+			== base
+		then
 			count += 1
 			if count == wanted then
 				return child

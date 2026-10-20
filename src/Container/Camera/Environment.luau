@@ -47,7 +47,8 @@ local function sunLight()
 		math.clamp(tint.R * strength + MOONLIGHT.R * night + shift.R, 0, 1),
 		math.clamp(tint.G * strength + MOONLIGHT.G * night + shift.G, 0, 1),
 		math.clamp(tint.B * strength + MOONLIGHT.B * night + shift.B, 0, 1)
-	), day > 0 and -sun or -Lighting:GetMoonDirection()
+	),
+		day > 0 and -sun or -Lighting:GetMoonDirection()
 end
 
 local function createSky(viewport)
@@ -155,8 +156,8 @@ local function configure(o, textured)
 		o.CanQuery = false
 		o.Locked = true
 		if o:IsA("MeshPart") and textured then
-            o.RenderFidelity = Enum.RenderFidelity.Precise
-        elseif o:IsA("MeshPart") and not textured then
+			o.RenderFidelity = Enum.RenderFidelity.Precise
+		elseif o:IsA("MeshPart") and not textured then
 			o.TextureContent = Content.none
 			o.RenderFidelity = Enum.RenderFidelity.Performance
 		end
@@ -230,7 +231,7 @@ function Scene.attach(viewport, sourceRoot, options)
 
 	local records, cells, large, changed, moving = {}, {}, {}, {}, {}
 	local copies, original, watchers, written = {}, {}, {}, {}
-	local dirty, partCopies, boneCopies, subjectCopies = {}, {}, {}, {}
+	local dirty, partCopies, boneCopies = {}, {}, {}
 	local discovery, queued = {}, {}
 	const boneHolders = setmetatable({}, { __mode = "k" })
 	local discoveryJob
@@ -351,7 +352,6 @@ function Scene.attach(viewport, sourceRoot, options)
 				dirty[s] = nil
 				partCopies[s] = nil
 				boneCopies[s] = nil
-				subjectCopies[s] = nil
 			end
 		end
 
@@ -370,7 +370,6 @@ function Scene.attach(viewport, sourceRoot, options)
 		dirty[o] = nil
 		partCopies[o] = nil
 		boneCopies[o] = nil
-		subjectCopies[o] = nil
 		c:Destroy()
 	end
 
@@ -473,10 +472,6 @@ function Scene.attach(viewport, sourceRoot, options)
 		copies[source] = c
 		original[c] = source
 		dirty[source] = c
-		if textured(source) then
-			subjectCopies[source] = c
-		end
-
 		if source:IsA("BasePart") then
 			partCopies[source] = c
 		elseif source:IsA("Bone") then
@@ -487,7 +482,11 @@ function Scene.attach(viewport, sourceRoot, options)
 		session.copied += 1
 		builds += 1
 		watchers[source] = source.Changed:Connect(function(p)
-			if source:IsA("FaceControls") and p ~= "Parent" then pcall(function() c[p] = source[p] end) end
+			if source:IsA("FaceControls") and p ~= "Parent" then
+				pcall(function()
+					c[p] = source[p]
+				end)
+			end
 			if p == "Parent" then
 				forceRefresh = true
 			end
@@ -636,7 +635,11 @@ function Scene.attach(viewport, sourceRoot, options)
 				while live and #stack > 0 do
 					local o = table.remove(stack)
 					if allowed(o) then
-						if o:IsA("BasePart") and visible(o) and (subjectsOnly or subjectCount < SUBJECT_LIMIT) then
+						if
+							o:IsA("BasePart")
+							and visible(o)
+							and (subjectsOnly or subjectCount < SUBJECT_LIMIT)
+						then
 							if not wanted[o] then
 								wanted[o] = true
 								subjectCount += 1
@@ -705,7 +708,9 @@ function Scene.attach(viewport, sourceRoot, options)
 		local heap = {}
 
 		local function offer(part)
-			if subjectsOnly then return end
+			if subjectsOnly then
+				return
+			end
 			if seen[part] then
 				return
 			end
@@ -814,23 +819,22 @@ function Scene.attach(viewport, sourceRoot, options)
 		end
 
 		if not subjectsOnly then
-		seed(0, cf.Position, RANGE)
-		for i, p in focus do
-			seed(i, p, CONTACT)
-		end
-
-		region(cf.Position, RANGE)
-		for _, p in focus do
-			region(p, CONTACT)
-		end
-
-		for part in large do
-			offer(part)
-			if not budget() then
-				return
+			seed(0, cf.Position, RANGE)
+			for i, p in focus do
+				seed(i, p, CONTACT)
 			end
-		end
 
+			region(cf.Position, RANGE)
+			for _, p in focus do
+				region(p, CONTACT)
+			end
+
+			for part in large do
+				offer(part)
+				if not budget() then
+					return
+				end
+			end
 		end
 		for _, item in heap do
 			wanted[item.part] = true
@@ -924,12 +928,16 @@ function Scene.attach(viewport, sourceRoot, options)
 	local added = sourceRoot.DescendantAdded:Connect(function(o)
 		table.clear(boneHolders)
 		if allowed(o) then
-			if not subjectsOnly then enqueue(o) end
+			if not subjectsOnly then
+				enqueue(o)
+			end
 			forceRefresh = true
 		end
 	end)
 	local removing = sourceRoot.DescendantRemoving:Connect(remove)
-	if not subjectsOnly then enqueue(sourceRoot) end
+	if not subjectsOnly then
+		enqueue(sourceRoot)
+	end
 	local resized = viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		forceRefresh = true
 	end)
@@ -939,7 +947,8 @@ function Scene.attach(viewport, sourceRoot, options)
 	end)
 	viewport.LightColor = Color3.new(1, 1, 1)
 	const sky = not subjectsOnly and createSky(viewport) or nil
-	local skyDirty, skyWatched, skyChanged, skyTurn, skyView, reflection = sky ~= nil, nil, nil, CFrame.identity, nil, nil
+	local skyDirty, skyWatched, skyChanged, skyTurn, skyView, reflection =
+		sky ~= nil, nil, nil, CFrame.identity, nil, nil
 
 	local function markSky(child)
 		if child:IsA("Sky") then
@@ -1009,7 +1018,8 @@ function Scene.attach(viewport, sourceRoot, options)
 			math.rad(turn.Y),
 			math.rad(turn.Z),
 			Enum.RotationOrder.ZXY
-		):Inverse()
+		)
+			:Inverse()
 		skyView = nil
 	end
 
@@ -1054,35 +1064,19 @@ function Scene.attach(viewport, sourceRoot, options)
 			end
 		end
 
-		local rootsChanged = false
 		for root in nextRoots do
 			if not subjectRoots[root] then
 				forceRefresh = true
-				rootsChanged = true
 			end
 		end
 
 		for root in subjectRoots do
 			if not nextRoots[root] then
 				forceRefresh = true
-				rootsChanged = true
 			end
 		end
 
 		subjectRoots = nextRoots
-		if rootsChanged then
-			table.clear(subjectCopies)
-			for source, c in copies do
-				if textured(source) then
-					subjectCopies[source] = c
-				end
-			end
-		end
-
-		for source, c in subjectCopies do
-			dirty[source] = c
-		end
-
 		if viewport.CurrentCamera ~= camera then
 			viewport.CurrentCamera = camera
 		end
@@ -1166,7 +1160,8 @@ function Scene.attach(viewport, sourceRoot, options)
 					write(
 						c,
 						"RenderFidelity",
-						keepTexture and Enum.RenderFidelity.Precise or Enum.RenderFidelity.Performance
+						keepTexture and Enum.RenderFidelity.Precise
+							or Enum.RenderFidelity.Performance
 					)
 				end
 			elseif source:IsA("Bone") then
@@ -1202,7 +1197,10 @@ function Scene.attach(viewport, sourceRoot, options)
 			elseif source:IsA("Decal") then
 				for _, p in
 					{
-						"Texture",
+						"ColorMapContent",
+						"Rotation",
+						"UVOffset",
+						"UVScale",
 						"Color3",
 						"Transparency",
 						"LocalTransparencyModifier",
@@ -1400,7 +1398,6 @@ function Scene.attach(viewport, sourceRoot, options)
 		table.clear(dirty)
 		table.clear(partCopies)
 		table.clear(boneCopies)
-		table.clear(subjectCopies)
 		table.clear(boneHolders)
 		if viewport.CurrentCamera == camera then
 			viewport.CurrentCamera = nil

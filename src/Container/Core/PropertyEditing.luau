@@ -260,7 +260,9 @@ end
 
 function Scale.select(motor, group)
 	if group and #group > 1 then
-		if selecting then return end
+		if selecting then
+			return
+		end
 		PropertyGizmo.finish(true)
 		selected, active = motor, false
 		PropertyGizmo.select(motor, group)

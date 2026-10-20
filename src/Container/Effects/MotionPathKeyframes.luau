@@ -397,7 +397,9 @@ return function(Timeline)
 	end
 
 	function Timeline:StartPlayback(restartAtEnd)
-        if MainState.LimbPointSetupActive then return false end
+		if MainState.LimbPointSetupActive then
+			return false
+		end
 		if MainState.LoadingProject and MainState.ProjectLoadThread ~= coroutine.running() then
 			return false
 		end
@@ -415,7 +417,7 @@ return function(Timeline)
 			return false
 		end
 
-        self:SetDraggingPlayhead(false)
+		self:SetDraggingPlayhead(false)
 		if self.refs.BeforePlayback then
 			self.refs.BeforePlayback()
 		end
@@ -435,6 +437,42 @@ return function(Timeline)
 		self._videoSampleAt = nil
 		TimelineState.Playing = true
 		local ok, result = xpcall(function()
+			local revision = require("cache").revision()
+			local tracks = TimelineState.Keyframes
+			local function current()
+				return self._playbackPreparation == token
+					and TimelineState.Playing
+					and TimelineState.CurrentTime == time
+					and TimelineState.Keyframes == tracks
+					and require("cache").revision() == revision
+			end
+			local slice = os.clock()
+			local function checkpoint()
+				if not current() then
+					return false
+				end
+				if os.clock() - slice >= 0.002 then
+					task.wait()
+					slice = os.clock()
+				end
+				return current()
+			end
+			local finish = self:IsLooping() and self:GetPlaybackEndTime() or nil
+			for _, bucket in tracks do
+				if
+					not require("Interp").prepare(
+						require("Policy").activeBucket(bucket),
+						finish,
+						checkpoint
+					)
+				then
+					if self._playbackPreparation == token then
+						self._playbackPreparation = nil
+						TimelineState.Playing = false
+					end
+					return false
+				end
+			end
 			local rig = self.refs.GetCurrentRig and self.refs.GetCurrentRig()
 			if rig then
 				self:ApplyPoseAtTime(rig, time)
@@ -618,10 +656,18 @@ return function(Timeline)
 		local previous = TimelineState.CurrentTime
 		playing = playing == true and (looping == true or frame < finish)
 		if TimelineState.Playing and not playing and not commandChanged and time >= previous then
-			EventPlayback.advance(self, previous, time - previous, finish / TimelineState.FPS, false, (startFrame or 0) / TimelineState.FPS)
+			EventPlayback.advance(
+				self,
+				previous,
+				time - previous,
+				finish / TimelineState.FPS,
+				false,
+				(startFrame or 0) / TimelineState.FPS
+			)
 		end
 		if commandChanged or TimelineState.Playing and not playing then
-			EventPlayback.stop()
+			EventPlayback.pause()
+			EventPlayback.preview(self, time, false)
 			if playing then
 				EventPlayback.advance(
 					self,

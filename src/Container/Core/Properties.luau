@@ -1,3 +1,4 @@
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -9,6 +10,101 @@ local Interp = require("Interp")
 local Camera = require("CameraRig")
 local Paths = require("Paths")
 local Tracks = {}
+local meshTexturePrefix = "MeshTexture:"
+local textureTargets = setmetatable({}, { __mode = "k" })
+local textureDefinitions = {}
+
+local function textureProperty(object)
+	if object:IsA("MeshPart") then
+		return "TextureID"
+	elseif object:IsA("SpecialMesh") then
+		return "TextureId"
+	end
+end
+
+local function textureDefinition(id)
+	if id:sub(1, #meshTexturePrefix) ~= meshTexturePrefix then
+		return nil
+	end
+	if textureDefinitions[id] then
+		return textureDefinitions[id]
+	end
+	local path = id:sub(#meshTexturePrefix + 1)
+	local ok, steps =
+		pcall(game:GetService("HttpService").JSONDecode, game:GetService("HttpService"), path)
+	if not ok or type(steps) ~= "table" or #steps == 0 then
+		return nil
+	end
+	local names = {}
+	for _, step in steps do
+		if
+			type(step) ~= "table"
+			or type(step[1]) ~= "string"
+			or type(step[2]) ~= "string"
+			or type(step[3]) ~= "number"
+			or step[3] < 1
+			or step[3] % 1 ~= 0
+		then
+			return nil
+		end
+		table.insert(names, step[1] .. (step[3] > 1 and " (" .. step[3] .. ")" or ""))
+	end
+	local class = steps[#steps][2]
+	if class ~= "MeshPart" and class ~= "SpecialMesh" then
+		return nil
+	end
+	local definition = {
+		id = id,
+		label = "Mesh Texture / " .. table.concat(names, "/"),
+		kind = "string",
+		texturePath = path,
+		textureId = steps[#steps][4],
+	}
+	textureDefinitions[id] = definition
+	return definition
+end
+
+local function textureTarget(rig, definition)
+	local cache = textureTargets[rig]
+	if not cache then
+		cache = {}
+		textureTargets[rig] = cache
+	end
+	local entry = cache[definition.id]
+	if entry and entry.object and entry.object:IsDescendantOf(rig) then
+		return entry.object, textureProperty(entry.object)
+	end
+	if entry and not entry.object and os.clock() - entry.time < 0.5 then
+		return nil
+	end
+	local object = Paths.resolve(rig, definition.texturePath)
+	if
+		definition.textureId
+		and (not object or object:GetAttribute("EclipseMeshTextureId") ~= definition.textureId)
+	then
+		object = nil
+		for _, candidate in RigTraversal.rigDescendants(rig) do
+			if
+				textureProperty(candidate)
+				and not Paths.excluded(candidate, rig)
+				and candidate:GetAttribute("EclipseMeshTextureId") == definition.textureId
+			then
+				if object then
+					object = nil
+					break
+				end
+				object = candidate
+			end
+		end
+	end
+	local property = object and textureProperty(object)
+	if not property or Paths.excluded(object, rig) then
+		object = nil
+	end
+	cache[definition.id] = { object = object, time = os.clock() }
+	return object, property
+end
+
 local faces = setmetatable({}, { __mode = "k" })
 local faceNames = {
 	"ChinRaiser",
@@ -60,24 +156,41 @@ local faceNames = {
 	"TongueDown",
 	"TongueOut",
 	"TongueUp",
-	"UpperLipSuck"
+	"UpperLipSuck",
 }
 
 function Tracks.faceControls(rig)
-	if typeof(rig) ~= "Instance" then return nil end
-	if rig:IsA("FaceControls") then return rig end
-	if rig == workspace or not (rig:IsA("Model") or rig:IsA("BasePart")) then return nil end
+	if typeof(rig) ~= "Instance" then
+		return nil
+	end
+	if rig:IsA("FaceControls") then
+		return rig
+	end
+	if rig == workspace or not (rig:IsA("Model") or rig:IsA("BasePart")) then
+		return nil
+	end
 	local cached = faces[rig]
-	if cached and (cached.value and cached.value:IsDescendantOf(rig) or not cached.value and os.clock() - cached.time < 0.5) then return cached.value end
+	if
+		cached
+		and (
+			cached.value and cached.value:IsDescendantOf(rig)
+			or not cached.value and os.clock() - cached.time < 0.5
+		)
+	then
+		return cached.value
+	end
 	local head = rig:IsA("Model") and rig:FindFirstChild("Head", true) or rig
-	local value = head and head:FindFirstChildWhichIsA("FaceControls", true) or rig:FindFirstChildWhichIsA("FaceControls", true)
+	local value = head and head:FindFirstChildWhichIsA("FaceControls", true)
+		or rig:FindFirstChildWhichIsA("FaceControls", true)
 	faces[rig] = { value = value, time = os.clock() }
 	return value
 end
 
 local function faceProperty(rig, id)
 	local name = id:match("^FaceControls%.(.+)$")
-	if not name or not table.find(faceNames, name) then return nil end
+	if not name or not table.find(faceNames, name) then
+		return nil
+	end
 	local controls = Tracks.faceControls(rig)
 	return controls, name
 end
@@ -341,8 +454,22 @@ local function clockValue(value)
 end
 
 function Tracks.readValue(rig, id)
+	local texture = textureDefinition(id)
+	if texture then
+		local object, property = textureTarget(rig, texture)
+		if object then
+			return object[property]
+		end
+		local folder = Tracks.folder(rig, false)
+		local node = folder and folder:FindFirstChild(id)
+		local current = node and node:GetAttribute("Current")
+		local saved = node and node:GetAttribute("Default")
+		return current or saved and Document.unpack(saved) or ""
+	end
 	local face, name = faceProperty(rig, id)
-	if face then return face[name] end
+	if face then
+		return face[name]
+	end
 	if name then
 		local folder = Tracks.folder(rig, false)
 		local node = folder and folder:FindFirstChild(id)
@@ -532,10 +659,45 @@ function Tracks.catalog(rig)
 	end
 
 	local list, seen = {}, {}
+	if rig:IsA("Model") or rig:IsA("BasePart") then
+		local identities, saved = {}, {}
+		local folder = Tracks.folder(rig, false)
+		for _, node in folder and folder:GetChildren() or {} do
+			local id = node:GetAttribute("EclipseProperty")
+			local def = type(id) == "string" and textureDefinition(id)
+			if def and def.textureId then
+				saved[def.textureId] = def
+			end
+		end
+		for _, object in RigTraversal.rigDescendants(rig) do
+			if textureProperty(object) and not Paths.excluded(object, rig) then
+				local identity = object:GetAttribute("EclipseMeshTextureId")
+				if type(identity) ~= "string" or identities[identity] then
+					identity = game:GetService("HttpService"):GenerateGUID(false)
+					object:SetAttribute("EclipseMeshTextureId", identity)
+				end
+				identities[identity] = true
+				local path = Paths.of(object, rig)
+				if path then
+					local steps = game:GetService("HttpService"):JSONDecode(path)
+					steps[#steps][4] = identity
+					path = game:GetService("HttpService"):JSONEncode(steps)
+					local def = saved[identity] or textureDefinition(meshTexturePrefix .. path)
+					if def and not seen[def.id] then
+						seen[def.id] = true
+						table.insert(list, def)
+					end
+				end
+			end
+		end
+	end
 	local face = Tracks.faceControls(rig)
 	if face and face ~= rig then
 		for _, name in faceNames do
-			table.insert(list, { id = "FaceControls." .. name, label = name, kind = "number", facial = true })
+			table.insert(
+				list,
+				{ id = "FaceControls." .. name, label = name, kind = "number", facial = true }
+			)
 		end
 	end
 
@@ -570,7 +732,9 @@ function Tracks.catalog(rig)
 		if ok and supported[typeof(value)] then
 			table.insert(list, {
 				id = id,
-				label = id,
+				label = (id == "ApplyTexture" or rig:IsA("SpecialMesh") and id == "TextureId")
+						and "Mesh Texture"
+					or id,
 				kind = typeof(value),
 				enum = typeof(value) == "EnumItem" and value.EnumType or nil,
 				trigger = EmitKeys.supports(rig, id) or nil,
@@ -599,6 +763,10 @@ function Tracks.catalog(rig)
 end
 
 function Tracks.definition(rig, id)
+	local texture = textureDefinition(id)
+	if texture and (rig:IsA("Model") or rig:IsA("BasePart")) then
+		return texture
+	end
 	local _, faceName = faceProperty(rig, id)
 	if faceName and (rig:IsA("Model") or rig:IsA("BasePart")) then
 		return { id = id, label = faceName, kind = "number", facial = true }
@@ -626,16 +794,23 @@ function Tracks.inheritedTransform(rig)
 		end
 	end
 
-	local root = rig:IsA("BasePart") and rig or rig.PrimaryPart or require("MasterControl").root(rig)
+	local root = rig:IsA("BasePart") and rig
+		or rig.PrimaryPart
+		or require("MasterControl").root(rig)
 	if root then
 		local tree = require("RigTraversal")
 		local passive = tree.passiveMotors(rig)
 		for _, joint in root:GetJoints() do
-			if not joint:IsA("Motor6D") or not joint.Enabled then continue end
-			local parent = joint.Part1 == root and joint.Part0 or (passive[joint] or tree.outsideDriver(rig, joint)) and joint.Part1
+			if not joint:IsA("Motor6D") or not joint.Enabled then
+				continue
+			end
+			local parent = joint.Part1 == root and joint.Part0
+				or (passive[joint] or tree.outsideDriver(rig, joint)) and joint.Part1
 			if parent and parent ~= root and not parent:IsDescendantOf(rig) then
 				for _, owner in State.getAllRigs and State.getAllRigs() or {} do
-					if owner ~= rig and (parent == owner or parent:IsDescendantOf(owner)) then return true end
+					if owner ~= rig and (parent == owner or parent:IsDescendantOf(owner)) then
+						return true
+					end
 				end
 			end
 		end
@@ -653,10 +828,6 @@ function Tracks.required(rig, id)
 		return false
 	end
 
-	if Tracks.inheritedTransform(rig) then
-		return false
-	end
-
 	if rig:IsA("Model") and rig.Parent ~= game then
 		local humanoid = rig:FindFirstChildOfClass("Humanoid")
 		if
@@ -671,10 +842,10 @@ function Tracks.required(rig, id)
 			return false
 		end
 
-		return true
+		return not Tracks.inheritedTransform(rig)
 	end
 
-	return rig:IsA("BasePart") or rig:IsA("Attachment")
+	return (rig:IsA("BasePart") or rig:IsA("Attachment")) and not Tracks.inheritedTransform(rig)
 end
 
 function Tracks.owner(node)
@@ -794,6 +965,9 @@ function Tracks.decode(motor, cf, explicit)
 end
 
 function Tracks.validate(motor, value)
+	if require("AfterimageBinding").is(motor.Rig) then
+		return require("AfterimageConfig").valid(motor.PropertyId, value)
+	end
 	if typeof(value) ~= motor.Definition.kind then
 		return false
 	end
@@ -832,7 +1006,12 @@ function Tracks.validate(motor, value)
 		return value.X >= 0.001 and value.Y >= 0.001 and value.Z >= 0.001
 	end
 
-	if (id:find("Transparency") or id == "Reflectance") and typeof(value) == "number" then
+	 
+	if
+		(id:find("Transparency") or id == "Reflectance")
+		and typeof(value) == "number"
+		and (aggregate(motor.Rig, id) or EffectObjects.is(motor.Rig))
+	then
 		return value >= 0 and value <= 1
 	end
 
@@ -854,10 +1033,23 @@ end
 function Tracks.setValue(motor, value)
 	assert(Tracks.validate(motor, value), "Invalid " .. motor.PropertyId .. " value")
 	local rig, id = motor.Rig, motor.PropertyId
+	local texture = textureDefinition(id)
+	if texture then
+		local object, property = textureTarget(rig, texture)
+		if motor.Part1:GetAttribute("Current") ~= value then
+			motor.Part1:SetAttribute("Current", value)
+		end
+		if object and object[property] ~= value then
+			write(object, property, value)
+		end
+		return
+	end
 	local face, name = faceProperty(rig, id)
 	if name then
 		motor.Part1:SetAttribute("Current", value)
-		if face and face[name] ~= value then write(face, name, value) end
+		if face and face[name] ~= value then
+			write(face, name, value)
+		end
 		return
 	end
 	if motor.Definition.trigger then
@@ -912,6 +1104,9 @@ function Tracks.setValue(motor, value)
 		end
 	elseif (rig:IsA("Model") and rig.Parent ~= game) and id == "CFrame" then
 		value = require("RigPose").modelPivot(rig, value)
+		if require("BoundMotion").apply(rig, value) then
+			return
+		end
 		if rig:GetPivot() ~= value then
 			if EventDependencies.isPosing() then
 				EventDependencies.poseModel(rig, "pivot", value)
@@ -920,6 +1115,9 @@ function Tracks.setValue(motor, value)
 			end
 		end
 	else
+		if id == "CFrame" and rig:IsA("BasePart") and require("BoundMotion").apply(rig, value) then
+			return
+		end
 		local property = id == "ApplyTexture" and "TextureID" or id
 		if rig[property] ~= value then
 			write(rig, property, value)
@@ -1039,7 +1237,9 @@ function Tracks.list(rig, includeDisabled, skipRequired)
 		local storage = Tracks.folder(rig, true)
 		for _, name in faceNames do
 			local id = "FaceControls." .. name
-			if not storage:FindFirstChild(id) then Tracks.enable(rig, id, true) end
+			if not storage:FindFirstChild(id) then
+				Tracks.enable(rig, id, true)
+			end
 		end
 	end
 	if not skipRequired and Tracks.required(rig, "CFrame") then
@@ -1415,7 +1615,10 @@ function Tracks.evaluate(motor, bucket, time, loopEnd)
 		return Tracks.decode(motor, previous.C0, previous.PropertyValue)
 	end
 
-	if motor.Definition.trigger or table.find({ "string", "boolean", "EnumItem" }, motor.Definition.kind) then
+	if
+		motor.Definition.trigger
+		or table.find({ "string", "boolean", "EnumItem" }, motor.Definition.kind)
+	then
 		return Tracks.decode(motor, previous.C0, previous.PropertyValue)
 	end
 
@@ -1468,7 +1671,10 @@ function Tracks.evaluate(motor, bucket, time, loopEnd)
 			value = math.clamp(value, 0, 24)
 		elseif id == "Scale" then
 			value = math.clamp(value, 0.001, 10000)
-		elseif id:find("Transparency") or id == "Reflectance" then
+		elseif
+			(id:find("Transparency") or id == "Reflectance")
+			and (aggregate(motor.Rig, id) or EffectObjects.is(motor.Rig))
+		then
 			value = math.clamp(value, 0, 1)
 		elseif id == "FieldOfView" then
 			value = math.clamp(value, 1, 120)
@@ -1490,7 +1696,9 @@ function Tracks.beginPose(rig, raw, time, loopEnd, propertySamples)
 			(rig:IsA("Model") and rig.Parent ~= game)
 			and (
 				motor.PropertyId == "Scale"
-				or motor.PropertyId == "CFrame" and not raw and not Tracks.inheritedTransform(rig)
+				or motor.PropertyId == "CFrame"
+					and not raw
+					and not Tracks.inheritedTransform(rig)
 			)
 		then
 			Tracks.setValue(motor, motor.DefaultValue)
@@ -1500,7 +1708,6 @@ function Tracks.beginPose(rig, raw, time, loopEnd, propertySamples)
 		Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
 		return true
 	end
-
 end
 
 local function ownsFacialTrack(motor, raw, samples)
@@ -1526,9 +1733,12 @@ local function ownsFacialTrack(motor, raw, samples)
 				if not candidate.Definition.facial then
 					continue
 				end
-				local keyed = next(require("Policy").activeBucket(raw.Keyframes[candidate]) or {}) ~= nil
+				local keyed = next(require("Policy").activeBucket(raw.Keyframes[candidate]) or {})
+					~= nil
 				local previous = entries[candidate.PropertyId]
-				if not previous or keyed and not previous.keyed
+				if
+					not previous
+					or keyed and not previous.keyed
 					or keyed == previous.keyed and rig:IsDescendantOf(previous.motor.Rig)
 				then
 					entries[candidate.PropertyId] = { motor = candidate, keyed = keyed }
@@ -1595,13 +1805,14 @@ function Tracks.apply(rig, raw, time, loopEnd, propertySamples, skipTransform)
 		end
 	end
 
-	if not skipTransform then Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples) end
+	if not skipTransform then
+		Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
+	end
 
 	Target.invalidatePropertySamples(propertySamples, rig)
 end
 
 function Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
-
 	for _, motor in Tracks.list(rig) do
 		if motor.PropertyId == "CFrame" then
 			if Tracks.inheritedTransform(rig) and not next(raw.Keyframes[motor] or {}) then
@@ -1624,10 +1835,12 @@ function Tracks.applyTransform(rig, raw, time, loopEnd, propertySamples)
 			end
 
 			Tracks.setValue(motor, value)
+			if rig:IsA("Model") and not Tracks.inheritedTransform(rig) then
+				require("MasterControl").rebase(rig)
+			end
 			require("Target").watchProperty(motor, time)
 		end
 	end
-
 end
 
 function Tracks.captureDefaults(rig)
@@ -1689,7 +1902,9 @@ function Tracks.snapshot(rig, raw, withKeys)
 		version = 1,
 		tracks = rows,
 		inert = inertRows[rig],
-		movementGrid = rig:GetAttribute("EclipseMovementGrid") == true and rig:GetAttribute("EclipseGridSettings") or nil,
+		movementGrid = rig:GetAttribute("EclipseMovementGrid") == true and rig:GetAttribute(
+			"EclipseGridSettings"
+		) or nil,
 		individualParts = rig:GetAttribute("EclipseIndividualParts"),
 		partChoices = require("PartRig").choice(rig),
 		camera = Camera.isRig(rig) and {
@@ -1736,13 +1951,17 @@ local function usableRow(rig, row)
 		return nil
 	end
 
-	const probe = { Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
+	const probe =
+		{ Rig = rig, PropertyId = row.id, Definition = definition, DefaultValue = row.default }
 	if not Tracks.validate(probe, row.default) then
 		return nil
 	end
 
 	for _, key in row.keys or {} do
-		if type(key) ~= "table" or not Tracks.validate(probe, Tracks.decode(probe, key.C0, key.PropertyValue)) then
+		if
+			type(key) ~= "table"
+			or not Tracks.validate(probe, Tracks.decode(probe, key.C0, key.PropertyValue))
+		then
 			return nil
 		end
 	end
@@ -1751,7 +1970,11 @@ local function usableRow(rig, row)
 end
 
 function Tracks.restore(rig, data, timeline, sanitize)
-	const tracks = type(data) == "table" and data.version == 1 and type(data.tracks) == "table" and data.tracks or {}
+	const tracks = type(data) == "table"
+			and data.version == 1
+			and type(data.tracks) == "table"
+			and data.tracks
+		or {}
 	data = type(data) == "table" and data or {}
 	if data.movementGrid and rig:IsA("NumberValue") then
 		rig:SetAttribute("EclipseMovementGrid", true)
@@ -1813,7 +2036,11 @@ function Tracks.restore(rig, data, timeline, sanitize)
 	end
 
 	for _, motor in Tracks.list(rig, true) do
-		if not wanted[motor] and not motor.Definition.facial and not Tracks.required(rig, motor.PropertyId) then
+		if
+			not wanted[motor]
+			and not motor.Definition.facial
+			and not Tracks.required(rig, motor.PropertyId)
+		then
 			Tracks.restoreValue(motor)
 			motor.Part1:SetAttribute("Enabled", false)
 		end
@@ -1854,14 +2081,6 @@ function Tracks.write(sequence, rig, raw)
 	end
 end
 
-local function animatedModel(rig)
-	return rig:FindFirstChildOfClass("Humanoid") ~= nil
-		or rig:FindFirstChildOfClass("AnimationController") ~= nil
-		or rig:FindFirstChildWhichIsA("Motor6D", true) ~= nil
-		or rig:FindFirstChildWhichIsA("Bone", true) ~= nil
-		or rig:FindFirstChildWhichIsA("AnimationConstraint", true) ~= nil
-end
-
 function Tracks.placement(rig, row)
 	if
 		type(row) ~= "table"
@@ -1872,7 +2091,6 @@ function Tracks.placement(rig, row)
 		or rig.Parent == game
 		or Camera.isRig(rig)
 		or Tracks.inheritedTransform(rig)
-		or not animatedModel(rig)
 	then
 		return nil
 	end
@@ -1923,6 +2141,7 @@ function Tracks.forget()
 end
 
 function Tracks.read(sequence, rig, timeline, sanitize)
+	faces[rig] = nil
 	local folder = sequence:FindFirstChild("EclipseProperties")
 	const kept = sequence:FindFirstChild(UNREADABLE)
 	unreadable[rig] = kept and kept:Clone() or nil
@@ -1931,7 +2150,12 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		const ok, decoded = pcall(function()
 			return Document.unpack(Chunks.read(folder))
 		end)
-		if ok and type(decoded) == "table" and decoded.version == 1 and type(decoded.tracks) == "table" then
+		if
+			ok
+			and type(decoded) == "table"
+			and decoded.version == 1
+			and type(decoded.tracks) == "table"
+		then
 			data = decoded
 		else
 			unreadable[rig] = folder:Clone() or unreadable[rig]
@@ -1943,7 +2167,25 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		end
 	end
 
-	if not folder then data.tracks = require("FacialAnimation").read(sequence, rig, timeline:GetState().FPS) end
+	local present = {}
+	for _, row in data.tracks do
+		if type(row) == "table" and type(row.id) == "string" then
+			present[row.id] = true
+		end
+	end
+	for _, row in type(data.inert) == "table" and data.inert or {} do
+		if type(row) == "table" and type(row.id) == "string" then
+			present[row.id] = true
+		end
+	end
+	local facial = sequence:IsA("KeyframeSequence")
+			and require("FacialAnimation").read(sequence, rig, timeline:GetState().FPS)
+		or {}
+	for _, row in facial do
+		if not present[row.id] then
+			table.insert(data.tracks, row)
+		end
+	end
 
 	local sourceScale = sequence:GetAttribute("EclipseAuthoredScale")
 	if
@@ -1954,7 +2196,12 @@ function Tracks.read(sequence, rig, timeline, sanitize)
 		local ratio = rig:GetScale() / sourceScale
 		if ratio ~= 1 then
 			for _, row in data.tracks do
-				if type(row) == "table" and row.id == "Scale" and typeof(row.default) == "number" and type(row.keys or {}) == "table" then
+				if
+					type(row) == "table"
+					and row.id == "Scale"
+					and typeof(row.default) == "number"
+					and type(row.keys or {}) == "table"
+				then
 					row.default *= ratio
 					for _, key in row.keys or {} do
 						if type(key) ~= "table" then

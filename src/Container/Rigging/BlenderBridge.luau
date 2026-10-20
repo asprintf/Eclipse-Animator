@@ -337,7 +337,10 @@ function Bridge.connect()
 		end
 
 		token = hello.token
-		assert(hello.authorization ~= 1, "This Blender companion needs an update for this Eclipse build.")
+		assert(
+			hello.authorization ~= 1,
+			"This Blender companion needs an update for this Eclipse build."
+		)
 
 		local data, targets = Codec.capture(refs)
 		local result = request("/connect", { session = owner, manifest = data })

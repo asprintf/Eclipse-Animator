@@ -34,7 +34,6 @@ return function(require)
 		end
 	end
 
-
 	local function sweep(proxy)
 		if proxy:GetAttribute("EclipseSweeping") then
 			return
@@ -88,7 +87,18 @@ return function(require)
 		end
 	end
 
-	function Layer.project(cf, size, view, z, authoredView, authoredFov, renderFov, planar, depth, widthScale)
+	function Layer.project(
+		cf,
+		size,
+		view,
+		z,
+		authoredView,
+		authoredFov,
+		renderFov,
+		planar,
+		depth,
+		widthScale
+	)
 		local localCF = (authoredView or view):ToObjectSpace(cf)
 		if localCF.Z >= -0.01 then
 			return nil
@@ -135,7 +145,14 @@ return function(require)
 			view,
 			fov,
 			camera.FieldOfView,
-			planar, depth, referenceAspect and math.max(1, camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y) / referenceAspect) or 1
+			planar,
+			depth,
+			referenceAspect
+					and math.max(
+						1,
+						camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y) / referenceAspect
+					)
+				or 1
 		)
 		if not cf then
 			detach(part)

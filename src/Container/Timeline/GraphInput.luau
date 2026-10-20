@@ -443,12 +443,13 @@ return function(Timeline)
 
 		self:SyncScrollingFrameHeight()
 
-		self.timelineZoom = self.refs.UIHelpers.zoom.new(self.refs.Scale, self.refs.Fit, function(
-			direction
+		self.timelineZoom = self.refs.UIHelpers.zoom.new(
+			self.refs.Scale,
+			self.refs.Fit,
+			function(direction)
+				return self:HandleAltWheel(direction) or self:HandleControlWheel(direction)
+			end
 		)
-			return self:HandleAltWheel(direction) or self:HandleControlWheel(direction)
-		end
-)
 		self.timelineZoom.minimum = function()
 			return 1 / math.max(1, self:GetMaxFrame() / State.Config.DefaultFrames)
 		end
@@ -570,7 +571,9 @@ return function(Timeline)
 							)
 						else
 							self:UpdateSelectionBox(UserInputService:GetPointerPosition(input))
-							self:SelectKeyframesInSelectionBox(UserInputService:GetPointerPosition(input))
+							self:SelectKeyframesInSelectionBox(
+								UserInputService:GetPointerPosition(input)
+							)
 							SelectionState.selectionDragging = false
 							self:HideSelectionBox()
 						end

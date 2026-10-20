@@ -39,7 +39,9 @@ local function recover(constraint)
 	constraint.Transform =
 		rescale(constraint:GetAttribute("EclipseConstraintTransform") or CFrame.identity, scale)
 	local kinematic = constraint:GetAttribute("EclipseConstraintKinematic")
-	if kinematic ~= nil then constraint.IsKinematic = kinematic end
+	if kinematic ~= nil then
+		constraint.IsKinematic = kinematic
+	end
 	constraint:SetAttribute("EclipseConstraintKinematic", nil)
 	constraint.Enabled = enabled
 	constraint:SetAttribute("EclipseConstraintEnabled", nil)
@@ -71,7 +73,13 @@ end
 
 function Joints.recover(scope)
 	for _, motor in RigTraversal.descendants(scope) do
-		if motor:IsA("Motor6D") and (motor:GetAttribute("EclipseConstraintProxy") or motor:GetAttribute("EclipseConstraintBorrowedC0")) then
+		if
+			motor:IsA("Motor6D")
+			and (
+				motor:GetAttribute("EclipseConstraintProxy")
+				or motor:GetAttribute("EclipseConstraintBorrowedC0")
+			)
+		then
 			restoreMotor(motor)
 		end
 	end
@@ -193,7 +201,9 @@ function Joints.prepare(rig)
 
 		local occupied, claimed = {}, {}
 		for _, row in entry.rows do
-			if row.motor.Part1 then claimed[row.motor.Part1] = true end
+			if row.motor.Part1 then
+				claimed[row.motor.Part1] = true
+			end
 		end
 		for _, motor in RigTraversal.rigDescendants(rig) do
 			if
@@ -201,7 +211,9 @@ function Joints.prepare(rig)
 				and motor.Part1
 				and not motor:GetAttribute("EclipseConstraintProxy")
 			then
-				if not occupied[motor.Part1] or motor.Enabled then occupied[motor.Part1] = motor end
+				if not occupied[motor.Part1] or motor.Enabled then
+					occupied[motor.Part1] = motor
+				end
 			end
 		end
 
@@ -221,7 +233,8 @@ function Joints.prepare(rig)
 				or not a.Parent:IsA("BasePart")
 				or not b.Parent:IsA("BasePart")
 				or claimed[b.Parent]
-				or occupied[b.Parent] and (occupied[b.Parent].Enabled or occupied[b.Parent].Part0 ~= a.Parent)
+				or occupied[b.Parent]
+					and (occupied[b.Parent].Enabled or occupied[b.Parent].Part0 ~= a.Parent)
 			then
 				continue
 			end
@@ -231,7 +244,7 @@ function Joints.prepare(rig)
 			if borrowed then
 				motor:SetAttribute("EclipseConstraintBorrowedC0", motor.C0)
 				motor:SetAttribute("EclipseConstraintBorrowedC1", motor.C1)
-			motor:SetAttribute("EclipseConstraintBorrowedScale", rig:GetScale())
+				motor:SetAttribute("EclipseConstraintBorrowedScale", rig:GetScale())
 			else
 				motor = Instance.new("Motor6D")
 				motor.Name = constraint.Name
@@ -251,10 +264,17 @@ function Joints.prepare(rig)
 			constraint:SetAttribute("EclipseConstraintKinematic", constraint.IsKinematic)
 			constraint.IsKinematic = false
 			constraint.Enabled = true
-			table.insert(entry.connections, constraint:GetPropertyChangedSignal("IsKinematic"):Connect(function()
-				if constraint.IsKinematic then constraint.IsKinematic = false end
-			end))
-			if not borrowed then motor.Parent = constraint.Parent end
+			table.insert(
+				entry.connections,
+				constraint:GetPropertyChangedSignal("IsKinematic"):Connect(function()
+					if constraint.IsKinematic then
+						constraint.IsKinematic = false
+					end
+				end)
+			)
+			if not borrowed then
+				motor.Parent = constraint.Parent
+			end
 			occupied[b.Parent] = motor
 			claimed[b.Parent] = true
 		end

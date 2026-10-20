@@ -110,11 +110,8 @@ local function build(root, template, title, message, acceptLabel, accepted)
 			return
 		end
 
-		fitScale.Scale = math.clamp(
-			math.min((area.X - 16) / natural.X, (area.Y - 16) / natural.Y),
-			0.35,
-			1
-		)
+		fitScale.Scale =
+			math.clamp(math.min((area.X - 16) / natural.X, (area.Y - 16) / natural.Y), 0.35, 1)
 	end
 
 	local window = tag(
@@ -217,7 +214,10 @@ local function build(root, template, title, message, acceptLabel, accepted)
 	session =
 		{ root = root, overlay = overlay, window = window, accept = accepted, connections = {} }
 	root:SetAttribute("EclipseConfirmationOpen", true)
-	table.insert(session.connections, overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit))
+	table.insert(
+		session.connections,
+		overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+	)
 	refit()
 	cancel.Activated:Connect(function()
 		Confirm.close()

@@ -86,7 +86,11 @@ function Events.range(track, first, last, inclusive, fps, phases)
 end
 
 function Events.vfxDisabled()
-	require("Notification").show("VFX DISABLED", "Event VFX is temporarily disabled.")
+	require("Notification").show(
+		"VFX",
+		"Native emitting is no longer supported. Use Code Begin and Code End.",
+		6
+	)
 end
 
 local function stable(value)
@@ -119,8 +123,7 @@ function Events.runtimeSignature(track, sounds)
 	local entries = {}
 	for id, event in track.Events do
 		local active = sounds and SoundData.has(event.Sounds)
-			or not sounds
-				and (event.CodeBegin ~= "" or event.CodeEnd ~= "")
+			or not sounds and (event.CodeBegin ~= "" or event.CodeEnd ~= "")
 		if event.Enabled == false or not active then
 			continue
 		end
@@ -389,6 +392,8 @@ function Events.setMarkers(event, markers)
 	event.Parameter = first and first.Parameter or ""
 end
 
+local FaceLayers = require("LegacyFaces")
+
 function Events.copyFaces(keys)
 	local result = {}
 	for id, key in keys or {} do
@@ -399,8 +404,12 @@ function Events.copyFaces(keys)
 			and key.Frame < math.huge
 			and type(key.Image) == "string"
 		then
-			result[tostring(id)] =
-				{ Id = tostring(id), Frame = frameNumber(key.Frame), Image = key.Image }
+			result[tostring(id)] = {
+				Id = tostring(id),
+				Frame = frameNumber(key.Frame),
+				Image = key.Image,
+				Channel = FaceLayers.channel(key),
+			}
 		end
 	end
 
@@ -412,6 +421,7 @@ function Events.snapshot(track)
 		Enabled = track.Enabled,
 		FacesEnabled = track.FacesEnabled == true,
 		FaceKeys = Events.copyFaces(track.FaceKeys),
+		FaceChannels = FaceLayers.copy(track.FaceChannels),
 		Revision = track.Revision or 0,
 		Events = {},
 	}
@@ -442,6 +452,7 @@ function Events.write(target, track)
 	folder:SetAttribute("Version", 8)
 	folder:SetAttribute("ProjectSubtitles", track.ProjectSubtitles == true)
 	folder:SetAttribute("FacesEnabled", track.FacesEnabled == true)
+	textValue(folder, "FaceChannels", HttpService:JSONEncode(FaceLayers.copy(track.FaceChannels)))
 	textValue(folder, "FaceKeys", HttpService:JSONEncode(Events.copyFaces(track.FaceKeys)))
 	folder:SetAttribute(
 		"FPS",
@@ -491,6 +502,9 @@ local function read(folder)
 	}
 	local ok, keys = pcall(HttpService.JSONDecode, HttpService, readText(folder, "FaceKeys"))
 	track.FaceKeys = Events.copyFaces(ok and type(keys) == "table" and keys or {})
+	local channelOK, channels =
+		pcall(HttpService.JSONDecode, HttpService, readText(folder, "FaceChannels"))
+	track.FaceChannels = FaceLayers.copy(channelOK and channels or nil)
 	if
 		folder:GetAttribute("FacesEnabled") == nil
 		or (folder:GetAttribute("Version") or 0) < 6
@@ -807,6 +821,7 @@ end
 function Events.restore(track, snapshot)
 	track.Enabled, track.Revision = snapshot.Enabled, snapshot.Revision
 	track.Events = Events.snapshot(snapshot).Events
+	track.FaceChannels = FaceLayers.copy(snapshot.FaceChannels)
 	track.FaceKeys, track.FacesEnabled =
 		Events.copyFaces(snapshot.FaceKeys), snapshot.FacesEnabled == true
 	Events.changed(track)
@@ -883,6 +898,7 @@ function Events.load(rig, sequence, fps, options)
 		local restored = read(draftFolder)
 		track.Enabled, track.Events, track.Revision =
 			restored.Enabled, restored.Events, restored.Revision
+		track.FaceChannels = FaceLayers.copy(restored.FaceChannels)
 		track.FaceKeys, track.FacesEnabled = restored.FaceKeys, restored.FacesEnabled
 		track.Relocated = restored.Relocated
 		State.currentProjectSaved = false

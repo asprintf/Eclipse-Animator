@@ -565,6 +565,34 @@ function Package.installRuntime(folder)
 	return entry, true
 end
 
+local codeBindings = [==[
+local plugin, loadstring, getfenv, setfenv
+local game = environment.game
+local workspace = environment.workspace
+local Game = environment.Game
+local Workspace = environment.Workspace
+local Instance = environment.Instance
+local task = environment.task
+local wait = environment.wait
+local spawn = environment.spawn
+local delay = environment.delay
+local coroutine = environment.coroutine
+local os = environment.os
+local time = environment.time
+local tick = environment.tick
+local DateTime = environment.DateTime
+local math = environment.math
+local Random = environment.Random
+local RaycastParams = environment.RaycastParams
+local OverlapParams = environment.OverlapParams
+local typeof = environment.typeof
+local type = environment.type
+local shared = environment.shared
+local require = environment.require
+local script = environment.script
+local warn = environment.warn
+]==]
+
 local HandlerTemplate = script.Parent.Sources.EclipseExportCutsceneHandler
 
 local function handler()
@@ -724,13 +752,15 @@ local function renderRows(rows)
 		for _, pair in row do
 			local key, value = pair[1], pair[2]
 			if type(value) == "table" and value.code then
-				table.insert(lines, "\t\t" .. key .. " = function(rig, event, parameter, context)")
-				local body = indented(value.code, 3)
+				table.insert(lines, "\t\t" .. key .. " = { factory = function(environment)")
+				table.insert(lines, indented(codeBindings, 3))
+				table.insert(lines, "\t\t\treturn function(rig, event, parameter, context)")
+				local body = indented(value.code, 4)
 				if body ~= "" then
 					table.insert(lines, body)
 				end
 
-				table.insert(lines, "\t\tend,")
+				table.insert(lines, "\t\t\tend\n\t\tend },")
 			else
 				table.insert(lines, "\t\t" .. key .. " = " .. pretty(value, 2) .. ",")
 			end
@@ -813,11 +843,10 @@ Cutscenes play on the client. Require the module from a LocalScript during Play.
 
 Frame values are frames at Cutscene.FPS. Move them, and the cutscene follows.
 
-Events      Begin runs at Frame, End runs at Frame + Duration. Both get rig, event, parameter
-            and context. Custom code uses normal Roblox globals and receives the real rig instance.
-            Native waits/tweens use real time; custom code owns cleanup for objects and tasks it creates.
-            Use the built-in Sounds and Markers tracks for cutscene timing and seeking.
-            Delete a row or add Enabled = false to skip it.
+Events      Begin runs at Frame; End runs at Frame + Duration. Authored Luau is wrapped
+            in a factory so waits, tweens and visual state follow the cutscene clock.
+            Sounds and Markers follow timeline timing. Delete a row or add Enabled = false
+            to skip it.
 Subtitles   Text, Speaker, Frame and Duration. Style holds whatever you changed from the default
             look. Entrance, Exit, InFrames, OutFrames and Keys appear only when they differ.
 Camera      "Authored" plays the exported camera, "Game" leaves your camera alone.
@@ -872,13 +901,25 @@ function Package.build(refs, options, progress)
 	local launcherObject
 	local ok, message = xpcall(function()
 		if progress then
-			progress("Packaging cutscene, baked data and launch controls…")
+			progress("Packaging cutscene, baked data and launch controls...")
 		end
 
 		local sources = {}
 		local assets, seenAssets = {}, {}
 		for _, entry in code do
 			sources[entry.Id] = entry.Source
+			local codeFolder = root:FindFirstChild("Code") or Instance.new("Folder")
+			codeFolder.Name = "Code"
+			codeFolder.Parent = root
+			module(
+				codeFolder,
+				entry.Id,
+				"return function(environment)\n"
+					.. codeBindings
+					.. "return function(...)\n"
+					.. entry.Source
+					.. "\nend\nend"
+			)
 			for asset in entry.Source:gmatch("rbxassetid://%d+") do
 				if not seenAssets[asset] then
 					seenAssets[asset] = true
@@ -886,7 +927,6 @@ function Package.build(refs, options, progress)
 				end
 			end
 		end
-
 
 		local names = {}
 		for _, object in root.Scene:GetDescendants() do
@@ -993,6 +1033,7 @@ function Package.build(refs, options, progress)
 			Globals = data.Globals,
 			Effects = data.Effects,
 			EffectCameras = data.EffectCameras,
+			Afterimages = data.Afterimages,
 			Geometry = data.Geometry,
 			Rigs = rigs,
 			Assets = assets,
@@ -1042,7 +1083,11 @@ return baked
 		root:SetAttribute("EclipseCutscene", 2)
 		root:SetAttribute("FPS", data.FPS)
 		root:SetAttribute("EndFrame", data.LastFrame)
-		root:SetAttribute("RequiresEditableMesh", next(data.Geometry) ~= nil)
+		root:SetAttribute(
+			"RequiresEditableMesh",
+			next(data.Geometry) ~= nil
+				or data.Afterimages and next(data.Afterimages.Geometry) ~= nil
+		)
 		local text = string.format(guide, options.Name)
 		local fence = "="
 		while text:find("]" .. fence .. "]", 1, true) do
@@ -1176,18 +1221,13 @@ function Package.installHandler(proposed)
 		end
 	end
 
-	local replaced = existing
-			and isReplaceable(existing.Source)
-			and existing
-		or nil
+	local replaced = existing and isReplaceable(existing.Source) and existing or nil
 	local replacedEnabled = replaced and replaced.Enabled
 	if replaced then
 		existing = nil
 	end
 
-	local target = existing
-		or proposed
-		or handler()
+	local target = existing or proposed or handler()
 	if not existing then
 		target.Name = "EclipseCutsceneHandler"
 		target:SetAttribute("EclipseCutsceneHandler", 1)

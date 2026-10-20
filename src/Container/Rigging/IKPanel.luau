@@ -82,12 +82,18 @@ function Panel.open()
 
 	local refs = { ScreenGui = UI.EclipseGUI, Plugin = require("ProjectData").getPlugin() }
 	local session
-	session = Tool.new(refs, "EclipseBoneSettings", "BONE SETTINGS", Vector2.new(350, 284), false, function()
-		if window == session then
-			window = nil
+	session = Tool.new(
+		refs,
+		"EclipseBoneSettings",
+		"BONE SETTINGS",
+		Vector2.new(350, 284),
+		false,
+		function()
+			if window == session then
+				window = nil
+			end
 		end
-	end
-)
+	)
 	window = session
 	local title = Tool.label(
 		session.frame,

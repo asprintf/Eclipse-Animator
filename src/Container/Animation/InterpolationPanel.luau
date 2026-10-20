@@ -195,8 +195,10 @@ function Window.open(kind)
 			old:Destroy()
 		end
 
-		local w =
-			math.max(minimumSize.X - 28, scroll.AbsoluteSize.X / math.max(0.01, Motion.scale(scroll)) - 4)
+		local w = math.max(
+			minimumSize.X - 28,
+			scroll.AbsoluteSize.X / math.max(0.01, Motion.scale(scroll)) - 4
+		)
 		local body = Tool.make(
 			"Frame",
 			scroll,
@@ -220,21 +222,25 @@ function Window.open(kind)
 
 		local function number(label, key, x, rowY, fieldWidth, factor)
 			text(body, key .. "Label", label, x, rowY, fieldWidth, 16)
-			field(body, key, string.format("%g", v[key] * (factor or 1)), x, rowY + 18, fieldWidth, function(
-				value,
-				box
-			)
-				local n = tonumber(value)
-				if not Model.finite(n) then
-					message("Enter a number for " .. label .. ".", true)
-					box.Text = tostring(v[key] * (factor or 1))
-					return
-				end
+			field(
+				body,
+				key,
+				string.format("%g", v[key] * (factor or 1)),
+				x,
+				rowY + 18,
+				fieldWidth,
+				function(value, box)
+					local n = tonumber(value)
+					if not Model.finite(n) then
+						message("Enter a number for " .. label .. ".", true)
+						box.Text = tostring(v[key] * (factor or 1))
+						return
+					end
 
-				v[key] = n / (factor or 1)
-				validate()
-			end
-)
+					v[key] = n / (factor or 1)
+					validate()
+				end
+			)
 		end
 
 		if letter then
@@ -357,26 +363,28 @@ function Window.open(kind)
 					table.insert(stops, Color3.new(table.unpack(v.color2 or v.color)))
 				end
 
-				Picker.open(refs, colorButton, { stops = stops, rot = v.gradientRotation or 90 }, function(
-					value
-				)
-					local c = value.stops[1]
-					v.color = { c.R, c.G, c.B }
-					v.gradient = #value.stops > 1
-					local c2 = value.stops[2] or c
-					v.color2 = { c2.R, c2.G, c2.B }
-					v.gradientRotation = value.rot or 90
-					colorLabel.Text = v.gradient and "GRADIENT" or "#" .. c:ToHex():upper()
-					local swatch = colorButton:FindFirstChild("Swatch")
-					if swatch then
-						local g = swatch:FindFirstChildOfClass("UIGradient")
-						g.Enabled = v.gradient
-						g.Color = ColorSequence.new(c, c2)
-						g.Rotation = v.gradientRotation
-						swatch.BackgroundColor3 = v.gradient and Color3.new(1, 1, 1) or c
+				Picker.open(
+					refs,
+					colorButton,
+					{ stops = stops, rot = v.gradientRotation or 90 },
+					function(value)
+						local c = value.stops[1]
+						v.color = { c.R, c.G, c.B }
+						v.gradient = #value.stops > 1
+						local c2 = value.stops[2] or c
+						v.color2 = { c2.R, c2.G, c2.B }
+						v.gradientRotation = value.rot or 90
+						colorLabel.Text = v.gradient and "GRADIENT" or "#" .. c:ToHex():upper()
+						local swatch = colorButton:FindFirstChild("Swatch")
+						if swatch then
+							local g = swatch:FindFirstChildOfClass("UIGradient")
+							g.Enabled = v.gradient
+							g.Color = ColorSequence.new(c, c2)
+							g.Rotation = v.gradientRotation
+							swatch.BackgroundColor3 = v.gradient and Color3.new(1, 1, 1) or c
+						end
 					end
-				end
-)
+				)
 			end
 		)
 		colorLabel.Position = UDim2.fromOffset(34, 0)
@@ -424,20 +432,24 @@ function Window.open(kind)
 					17,
 					10
 				)
-				field(body, key, string.format("%g", v[key] / Raw.Timeline.FPS), x, row + 18, half, function(
-					value,
-					box
-				)
-					local n = tonumber(value)
-					if Model.finite(n) and n >= 0 then
-						v[key] = math.round(n * Raw.Timeline.FPS)
-					end
+				field(
+					body,
+					key,
+					string.format("%g", v[key] / Raw.Timeline.FPS),
+					x,
+					row + 18,
+					half,
+					function(value, box)
+						local n = tonumber(value)
+						if Model.finite(n) and n >= 0 then
+							v[key] = math.round(n * Raw.Timeline.FPS)
+						end
 
-					box.Text = string.format("%g", v[key] / Raw.Timeline.FPS)
-					hint.Text = tostring(v[key]) .. " frames"
-					validate()
-				end
-)
+						box.Text = string.format("%g", v[key] / Raw.Timeline.FPS)
+						hint.Text = tostring(v[key]) .. " frames"
+						validate()
+					end
+				)
 			end
 
 			seconds("Duration", "duration", half + 12, y)
@@ -699,15 +711,23 @@ function Window.openImpact()
 		})
 		recent:SetAttribute("ThemeBg", "Top")
 		for i, entry in entries do
-			local b, t = button(recent, "Recent" .. i, entry.name, 4, (i - 1) * 28, 168, 24, function()
-				s.rows[s.selected].image = Objects.impactImage(entry.id)
-				s.rows[s.selected].name = entry.name
-				recent:Destroy()
-				recent = nil
-				stop()
-				render()
-			end
-)
+			local b, t = button(
+				recent,
+				"Recent" .. i,
+				entry.name,
+				4,
+				(i - 1) * 28,
+				168,
+				24,
+				function()
+					s.rows[s.selected].image = Objects.impactImage(entry.id)
+					s.rows[s.selected].name = entry.name
+					recent:Destroy()
+					recent = nil
+					stop()
+					render()
+				end
+			)
 			fit(b, t)
 		end
 
@@ -862,11 +882,17 @@ function Window.openShake()
 		return windows[kind].tool.frame
 	end
 
-	local tool = Tool.new(refs, "EclipseCameraShake", "CAMERA SHAKE", Vector2.new(340, 428), false, function()
-		windows[kind] = nil
-		Interpolation.close()
-	end
-)
+	local tool = Tool.new(
+		refs,
+		"EclipseCameraShake",
+		"CAMERA SHAKE",
+		Vector2.new(340, 428),
+		false,
+		function()
+			windows[kind] = nil
+			Interpolation.close()
+		end
+	)
 	windows[kind] = { tool = tool }
 	local frame = tool.frame
 	local cameras = Effects.cameras()

@@ -196,7 +196,7 @@ local function velocity(before, current, after, leftTime, rightTime, leftLength,
 	return v
 end
 
-function Quaternion.automaticBezier(segment, before, previous, following, after)
+function Quaternion.automaticControls(segment, before, previous, following, after)
 	previous, following = normalize(previous), normalize(following)
 	following = alignSign(previous, following)
 	local dt = segment.nextTime - segment.prevTime
@@ -225,9 +225,54 @@ function Quaternion.automaticBezier(segment, before, previous, following, after)
 	const reach = math.min(rotationVector(previous, following).Magnitude * 0.5, math.pi * 0.5)
 	local a = advance(previous, limited(out * segment.prevRight, reach))
 	local b = advance(following, limited(-incoming * segment.nextLeft, reach))
-	local u = segment.u
-	local p, q, r = slerp(previous, a, u), slerp(a, b, u), slerp(b, following, u)
-	return normalize(slerp(slerp(p, q, u), slerp(q, r, u), u))
+	return previous, following, a, b
+end
+
+local function normalizeComponents(x, y, z, w)
+	local mag2 = x * x + y * y + z * z + w * w
+	if mag2 < 1e-20 then
+		return 0, 0, 0, 1
+	end
+	local inv = 1 / math.sqrt(mag2)
+	return x * inv, y * inv, z * inv, w * inv
+end
+
+local function slerpComponents(ax, ay, az, aw, bx, by, bz, bw, t)
+	if ax * bx + ay * by + az * bz + aw * bw < 0 then
+		bx, by, bz, bw = -bx, -by, -bz, -bw
+	end
+	local cosTheta = ax * bx + ay * by + az * bz + aw * bw
+	if cosTheta > 0.9995 then
+		return normalizeComponents(
+			ax + t * (bx - ax),
+			ay + t * (by - ay),
+			az + t * (bz - az),
+			aw + t * (bw - aw)
+		)
+	end
+	cosTheta = math.clamp(cosTheta, -1, 1)
+	local theta = math.acos(cosTheta)
+	local sinTheta = math.sin(theta)
+	local s0 = math.sin((1 - t) * theta) / sinTheta
+	local s1 = math.sin(t * theta) / sinTheta
+	return s0 * ax + s1 * bx, s0 * ay + s1 * by, s0 * az + s1 * bz, s0 * aw + s1 * bw
+end
+
+function Quaternion.evaluateAutomatic(previous, following, a, b, u)
+	local px, py, pz, pw =
+		slerpComponents(previous.x, previous.y, previous.z, previous.w, a.x, a.y, a.z, a.w, u)
+	local qx, qy, qz, qw = slerpComponents(a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, u)
+	local rx, ry, rz, rw =
+		slerpComponents(b.x, b.y, b.z, b.w, following.x, following.y, following.z, following.w, u)
+	local sx, sy, sz, sw = slerpComponents(px, py, pz, pw, qx, qy, qz, qw, u)
+	local tx, ty, tz, tw = slerpComponents(qx, qy, qz, qw, rx, ry, rz, rw, u)
+	local x, y, z, w = normalizeComponents(slerpComponents(sx, sy, sz, sw, tx, ty, tz, tw, u))
+	return { x = x, y = y, z = z, w = w }
+end
+
+function Quaternion.automaticBezier(segment, before, previous, following, after)
+	local p, q, a, b = Quaternion.automaticControls(segment, before, previous, following, after)
+	return Quaternion.evaluateAutomatic(p, q, a, b, segment.u)
 end
 
 Quaternion.alignSign = alignSign

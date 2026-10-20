@@ -4,6 +4,14 @@
 local require = require(script:FindFirstAncestor("Container").Require)
 return {
 	{
+		Action = "CollapseAllTracks",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Dispatch = true,
+		Label = "Collapse All Tracks",
+	},
+	{
 		Action = "JumpToStart",
 		Key = "K",
 		Modifiers = {},
@@ -460,6 +468,13 @@ return {
 		Modifiers = {},
 		Context = "Timeline",
 		Label = "Delete Keys",
+	},
+	{
+		Action = "ToggleCameraView",
+		Key = "Space",
+		Modifiers = { "Ctrl" },
+		Context = "Global",
+		Label = "Toggle Camera View",
 	},
 	{
 		Action = "CycleCamera",
@@ -1150,6 +1165,14 @@ return {
 		Modifiers = {},
 		Context = "Timeline",
 		Label = "Add Effects",
+		Dispatch = true,
+	},
+	{
+		Action = "AddAfterimage",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "Add or Edit Afterimage",
 		Dispatch = true,
 	},
 	{

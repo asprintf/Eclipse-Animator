@@ -222,7 +222,7 @@ function Results.open()
 		end
 	end
 
-	local height = 184 + math.clamp(count, 1, 5) * 72
+	local height = 147 + math.clamp(count, 1, 5) * 72
 	window = make("CanvasGroup", refs.ScreenGui, "ExportResults", {
 		Visible = false,
 		GroupTransparency = 1,
@@ -254,7 +254,7 @@ function Results.open()
 	text(body, "Summary", summary, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 42), 28)
 	local list = make("ScrollingFrame", body, "Animations", {
 		Position = UDim2.fromOffset(12, 58),
-		Size = UDim2.new(1, -24, 1, -152),
+		Size = UDim2.new(1, -24, 1, -115),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.new(),
@@ -376,26 +376,13 @@ function Results.open()
 	local footer = text(
 		body,
 		"Footer",
-		"Clean upload sequences are in each rig’s AnimExports folder. Editable saves stay in AnimSaves.",
+		"Animations are exported into the rig's AnimSaves!",
 		UDim2.new(0, 12, 1, -51),
 		UDim2.new(1, -24, 0, 44),
 		14
 	)
 	footer.TextWrapped = true
 	footer.TextTruncate = Enum.TextTruncate.None
-	const groupOwned = game.CreatorType == Enum.CreatorType.Group and game.CreatorId > 0
-	const ownership = text(
-		body,
-		"Ownership",
-		if groupOwned
-			then "This experience is owned by a group. In Save to Roblox, set Creator to that group or the animation won't play here."
-			else "Animations only play in experiences owned by their creator. For a group game, set Creator to the group in Save to Roblox.",
-		UDim2.new(0, 12, 1, -88),
-		UDim2.new(1, -24, 0, 34),
-		12
-	)
-	ownership.TextWrapped = true
-	ownership.TextTruncate = Enum.TextTruncate.None
 	Chrome.bindDrag(window, drag, { clamp = true, margin = 8 })
 
 	Theme.applyInstance(window)

@@ -502,7 +502,13 @@ function Animation.read(sequence, rig, timeline, sanitizeName, budget)
 
 		local motor = motors[control.id]
 		if not motor then
-			warn("[Eclipse] Saved armature control " .. tostring(control.id) .. " couldn't be matched on " .. rig.Name .. "; it is kept unchanged in the save.")
+			warn(
+				"[Eclipse] Saved armature control "
+					.. tostring(control.id)
+					.. " couldn't be matched on "
+					.. rig.Name
+					.. "; it is kept unchanged in the save."
+			)
 			table.insert(retained, control)
 			continue
 		end

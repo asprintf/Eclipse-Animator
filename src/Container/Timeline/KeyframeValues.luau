@@ -137,8 +137,11 @@ function Values.edit(keys, group, axis, value)
 
 	local before, after = {}, {}
 	local index = table.find(AXES, axis)
-	local ids = group == "Size" and (all and { "scale_x", "scale_y", "scale_z" } or { "scale_" .. axis:lower() })
-		or group == "Position" and (all and { "loc_x", "loc_y", "loc_z" } or { "loc_" .. axis:lower() })
+	local ids = group == "Size"
+			and (all and { "scale_x", "scale_y", "scale_z" } or { "scale_" .. axis:lower() })
+		or group == "Position" and (all and { "loc_x", "loc_y", "loc_z" } or {
+			"loc_" .. axis:lower(),
+		})
 		or ROTATION
 	for _, key in keys do
 		if not before[key.Motor] then
@@ -266,25 +269,37 @@ function Values.format(value)
 end
 
 function Values.parse(text)
-	if type(text) ~= "string" or #text > 512 then return nil end
+	if type(text) ~= "string" or #text > 512 then
+		return nil
+	end
 	text = text:match("^%s*(.-)%s*$")
 	local wrapped = text:match("^Vector3%.new%s*%((.-)%)$") or text:match("^%((.-)%)$")
-	if wrapped then text = wrapped end
+	if wrapped then
+		text = wrapped
+	end
 	local parts = {}
 	if text:find(",", 1, true) then
 		parts = string.split(text, ",")
 	else
-		for part in text:gmatch("%S+") do table.insert(parts, part) end
+		for part in text:gmatch("%S+") do
+			table.insert(parts, part)
+		end
 	end
-	if #parts ~= 3 then return nil end
+	if #parts ~= 3 then
+		return nil
+	end
 	for i, part in parts do
 		part = part:match("^%s*(.-)%s*$")
-		if not part:match("^[%+%-]?%d*%.?%d+[eE]?[%+%-]?%d*$")
-			and not part:match("^[%+%-]?%d+%.%d*[eE]?[%+%-]?%d*$") then
+		if
+			not part:match("^[%+%-]?%d*%.?%d+[eE]?[%+%-]?%d*$")
+			and not part:match("^[%+%-]?%d+%.%d*[eE]?[%+%-]?%d*$")
+		then
 			return nil
 		end
 		local value = tonumber(part)
-		if not finite(value) then return nil end
+		if not finite(value) then
+			return nil
+		end
 		parts[i] = value
 	end
 	return parts
@@ -292,7 +307,9 @@ end
 
 function Values.pasteText(keys, group, text)
 	local value = Values.parse(text)
-	if not value or not Values.edit(keys, group, "All", value) then return false end
+	if not value or not Values.edit(keys, group, "All", value) then
+		return false
+	end
 	clipboard[group] = table.clone(value)
 	return true
 end
@@ -300,17 +317,29 @@ end
 function Values.openClipboard(keys, group, action, refresh)
 	if action == "Copy" then
 		if not Values.copy(keys, group) then
-			require("Notification").show("COPY", "Select compatible keys with matching values to copy.", 3)
+			require("Notification").show(
+				"COPY",
+				"Select compatible keys with matching values to copy.",
+				3
+			)
 			return false
 		end
 		return true
 	end
-	if action ~= "Paste" then return false end
-	if not Values.paste(keys, group) then
-		require("Notification").show("PASTE", "Copy " .. group:lower() .. " values first, then select compatible keys to paste onto.", 3)
+	if action ~= "Paste" then
 		return false
 	end
-	if refresh then refresh() end
+	if not Values.paste(keys, group) then
+		require("Notification").show(
+			"PASTE",
+			"Copy " .. group:lower() .. " values first, then select compatible keys to paste onto.",
+			3
+		)
+		return false
+	end
+	if refresh then
+		refresh()
+	end
 	return true
 end
 
@@ -507,13 +536,19 @@ function Values.build(template, parent, selection)
 		})
 		heading:SetAttribute("ThemeTxt", "Txt")
 		local buttons = make("Frame", content, group .. "Clipboard", {
-			Position = UDim2.fromOffset(x, 98), Size = UDim2.fromOffset(58, 20),
-			BackgroundTransparency = 1, ZIndex = frame.ZIndex + 2,
+			Position = UDim2.fromOffset(x, 98),
+			Size = UDim2.fromOffset(58, 20),
+			BackgroundTransparency = 1,
+			ZIndex = frame.ZIndex + 2,
 		})
 		for i, action in { "Copy", "Paste" } do
 			local button = make("TextButton", buttons, action, {
-				Position = UDim2.fromOffset(8 + (i - 1) * 24, 0), Size = UDim2.fromOffset(20, 20),
-				Text = "", BorderSizePixel = 0, AutoButtonColor = true, ZIndex = frame.ZIndex + 3,
+				Position = UDim2.fromOffset(8 + (i - 1) * 24, 0),
+				Size = UDim2.fromOffset(20, 20),
+				Text = "",
+				BorderSizePixel = 0,
+				AutoButtonColor = true,
+				ZIndex = frame.ZIndex + 3,
 			})
 			button:SetAttribute("ThemeBg", "TopBtn")
 			make("UICorner", button, "Corner", { CornerRadius = UDim.new(0, 2) })
@@ -531,7 +566,9 @@ function Values.build(template, parent, selection)
 			end
 			button.Activated:Connect(function()
 				Values.openClipboard(table.clone(selection()), group, action, function()
-					if frame.Parent then session.refresh() end
+					if frame.Parent then
+						session.refresh()
+					end
 				end)
 			end)
 		end
@@ -581,16 +618,19 @@ function Values.build(template, parent, selection)
 			field.Focused:Connect(function()
 				editing = table.clone(selection())
 			end)
-			require("NumericInput").connect(field, { step = group == "Rotation" and 1 or 0.1 }, function()
-				local value = tonumber(field.Text)
-				if editing and finite(value) then
-					Values.edit(editing, group, axis, value)
-				end
+			require("NumericInput").connect(
+				field,
+				{ step = group == "Rotation" and 1 or 0.1 },
+				function()
+					local value = tonumber(field.Text)
+					if editing and finite(value) then
+						Values.edit(editing, group, axis, value)
+					end
 
-				editing = nil
-				session.refresh()
-			end
-)
+					editing = nil
+					session.refresh()
+				end
+			)
 		end
 	end
 

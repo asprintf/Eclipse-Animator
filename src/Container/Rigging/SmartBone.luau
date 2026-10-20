@@ -66,15 +66,22 @@ function Window.open()
 	end
 
 	local session
-	session = Tool.new(refs, "EclipseBoneDynamics", "BONE DYNAMICS", Vector2.new(460, 682), false, function()
-		if host == session then
-			host = nil
-			revision += 1
-		end
-	end
-)
+	session = Tool.new(
+		refs,
+		"EclipseBoneDynamics",
+		"BONE DYNAMICS",
+		Vector2.new(460, 682),
+		false,
+		function()
+			if host == session then
+				host = nil
+				revision += 1
+			end
+		end,
+		{ Scrollable = true, Resizable = true, MinimumSize = Vector2.new(300, 240) }
+	)
 	host = session
-	local frame = session.frame
+	local frame = session.content
 	Tool.label(
 		frame,
 		"Rig",
@@ -276,11 +283,17 @@ function Window.open()
 		end,
 		480
 	)
-	checkbox("ReverseMotion", "Reverse motion", "inverts the overall motion", 238, reverseMotion, function(
-		value
+	checkbox(
+		"ReverseMotion",
+		"Reverse motion",
+		"inverts the overall motion",
+		238,
+		reverseMotion,
+		function(value)
+			reverseMotion = value
+		end,
+		480
 	)
-		reverseMotion = value
-	end, 480)
 	local selectionButton, selectionText
 
 	local function showSelection()
@@ -325,17 +338,20 @@ function Window.open()
 		end
 	)
 	showSelection()
-	table.insert(session.connections, game:GetService("Selection").SelectionChanged:Connect(function()
-		if busy or chosen or host ~= session or session.closed then
-			return
-		end
+	table.insert(
+		session.connections,
+		game:GetService("Selection").SelectionChanged:Connect(function()
+			if busy or chosen or host ~= session or session.closed then
+				return
+			end
 
-		const ok, detected = pcall(dynamics.detect, rig)
-		if ok and detected and detected ~= selectionRoots then
-			selectionRoots = detected
-			showSelection()
-		end
-	end))
+			const ok, detected = pcall(dynamics.detect, rig)
+			if ok and detected and detected ~= selectionRoots then
+				selectionRoots = detected
+				showSelection()
+			end
+		end)
+	)
 
 	local function read()
 		local settings = {

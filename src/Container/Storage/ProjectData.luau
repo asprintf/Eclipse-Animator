@@ -1,8 +1,8 @@
 --!nocheck
+--!strict
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
---!strict
 
 local Data = {}
 
@@ -25,6 +25,24 @@ local backupKeys = {
 }
 local BACKUP = "EclipseSettingBackupV1_"
 local BACKUP_LIMIT = 262144
+local settingsVersion
+local ownerAccount = false
+local OWNER_USER_ID = 122470010
+local OWNER_SETTINGS_NAMESPACE = "v1_097"
+local isolatedKeys = {
+	EclipseAnimator_Preferences = true,
+	EclipseAnimator_Keybinds_v1 = true,
+	EclipseInteractiveSettingsV1 = true,
+	EclipseInteractiveSettingsRecoveryV2 = true,
+}
+
+local function storageKey(key)
+	local original = key:sub(1, #BACKUP) == BACKUP and key:sub(#BACKUP + 1) or key
+	if settingsVersion and isolatedKeys[original] then
+		return key .. "_Unofficial_" .. settingsVersion
+	end
+	return key
+end
 
 local function unsafe(value)
 	if type(value) == "string" then
@@ -114,7 +132,7 @@ local function readRaw(key, noBackup, beforeIO)
 		end
 
 		local ok, value = pcall(function()
-			return pluginRef:GetSetting(key)
+			return pluginRef:GetSetting(storageKey(key))
 		end)
 		if ok and value ~= nil then
 			return value
@@ -135,7 +153,7 @@ local function readRaw(key, noBackup, beforeIO)
 	)
 
 	if not noBackup and backupKeys[key] then
-		local saved = pluginRef:GetSetting(BACKUP .. key)
+		local saved = pluginRef:GetSetting(storageKey(BACKUP .. key))
 		if saved ~= nil then
 			assert(type(saved) == "string" and #saved <= BACKUP_LIMIT, "Unreadable settings backup")
 			unpackSetting(saved)
@@ -146,17 +164,32 @@ local function readRaw(key, noBackup, beforeIO)
 	return nil
 end
 
-local function setPlugin(p: Plugin, host, scope, storageIdentity)
+local function setPlugin(p: Plugin, host, scope, storageIdentity, releaseVersion)
 	if pluginRef ~= p then
 		table.clear(observed)
 		table.clear(blocked)
 		table.clear(writing)
 	end
 
+	local identified, userId = pcall(function()
+		return game:GetService("StudioService"):GetUserId()
+	end)
+	ownerAccount = identified and userId == OWNER_USER_ID
+	local official = tostring(storageIdentity or ""):match("^cloud_(%d+)%.") == "86116556258301"
+	settingsVersion = not official
+			and releaseVersion
+			and (ownerAccount and OWNER_SETTINGS_NAMESPACE or tostring(releaseVersion):gsub(
+				"[^%w_-]",
+				"_"
+			))
+		or nil
 	pluginRef = p
 	sessionHost = host or game:GetService("CoreGui")
 	legacySessionScope = scope or "Legacy"
-	sessionScope = (scope or "Legacy") .. "_" .. tostring(storageIdentity or p.Name or "Local")
+	sessionScope = (scope or "Legacy")
+		.. "_"
+		.. tostring(storageIdentity or p.Name or "Local")
+		.. (settingsVersion and "_" .. settingsVersion or "")
 end
 
 local function setAnimSavesTemplate(t: Instance)
@@ -228,30 +261,33 @@ local function setSetting(key: string, value: any, update)
 
 			if backupKeys[key] and type(current) == "string" and #current <= BACKUP_LIMIT then
 				local safe = packSetting(unpackSetting(current))
-				if #safe <= BACKUP_LIMIT and pluginRef:GetSetting(BACKUP .. key) ~= safe then
-					pluginRef:SetSetting(BACKUP .. key, safe)
+				if
+					#safe <= BACKUP_LIMIT
+					and pluginRef:GetSetting(storageKey(BACKUP .. key)) ~= safe
+				then
+					pluginRef:SetSetting(storageKey(BACKUP .. key), safe)
 					assert(
-						pluginRef:GetSetting(BACKUP .. key) == safe,
+						pluginRef:GetSetting(storageKey(BACKUP .. key)) == safe,
 						"Studio could not verify the preceding settings copy"
 					)
 				end
 			end
 
 			assert(equal(readRaw(key), current), "Settings changed while saving. Retry the change.")
-			pluginRef:SetSetting(key, encoded)
+			pluginRef:SetSetting(storageKey(key), encoded)
 			assert(
 				equal(readRaw(key, true), encoded),
 				"Studio could not verify the setting save. Retry after reopening Eclipse."
 			)
 			observed[key] = { raw = copy(encoded) }
 			if backupKeys[key] and type(encoded) == "string" and #encoded <= BACKUP_LIMIT then
-				pluginRef:SetSetting(BACKUP .. key, encoded)
+				pluginRef:SetSetting(storageKey(BACKUP .. key), encoded)
 				assert(
-					pluginRef:GetSetting(BACKUP .. key) == encoded,
+					pluginRef:GetSetting(storageKey(BACKUP .. key)) == encoded,
 					"The setting was saved but its recovery copy could not be verified"
 				)
 			elseif backupKeys[key] and encoded == nil then
-				pluginRef:SetSetting(BACKUP .. key, nil)
+				pluginRef:SetSetting(storageKey(BACKUP .. key), nil)
 			end
 		end)
 		writing[key] = nil
@@ -634,9 +670,10 @@ function Data.getInteractiveSetting(key)
 		raw = cached.values[key]
 	end
 
-	local old = sessionHost:FindFirstChild(
-		"_EclipseInteractiveSettingsSessionV2_" .. (legacySessionScope or "Legacy")
-	)
+	local old = not settingsVersion
+		and sessionHost:FindFirstChild(
+			"_EclipseInteractiveSettingsSessionV2_" .. (legacySessionScope or "Legacy")
+		)
 	cached.legacyChecked = type(cached.legacyChecked) == "table" and cached.legacyChecked or {}
 	if old and old:IsA("StringValue") and old.Value ~= "" and not cached.legacyChecked[key] then
 		local valid, previous = pcall(unpackSetting, old.Value)
@@ -720,11 +757,11 @@ function Data.flushInteractiveSettings(cooperative)
 
 		for _, key in { INTERACTIVE, MIRROR } do
 			beforeIO()
-			pluginRef:SetSetting(key, encoded)
+			pluginRef:SetSetting(storageKey(key), encoded)
 			local verified = false
 			for attempt = 1, 3 do
 				beforeIO()
-				local raw = pluginRef:GetSetting(key)
+				local raw = pluginRef:GetSetting(storageKey(key))
 				if raw == encoded then
 					verified = true
 					break
@@ -739,10 +776,10 @@ function Data.flushInteractiveSettings(cooperative)
 		end
 
 		beforeIO()
-		local primary = pluginRef:GetSetting(INTERACTIVE)
+		local primary = pluginRef:GetSetting(storageKey(INTERACTIVE))
 		beforeIO()
 		assert(
-			primary == encoded and pluginRef:GetSetting(MIRROR) == encoded,
+			primary == encoded and pluginRef:GetSetting(storageKey(MIRROR)) == encoded,
 			"Settings changed during verification; merging pending edits again"
 		)
 		local _, current = session()
@@ -870,6 +907,10 @@ end
 
 Data.getPlugin = function()
 	return pluginRef
+end
+
+Data.isOwnerAccount = function()
+	return ownerAccount
 end
 
 Data.setPlugin = setPlugin

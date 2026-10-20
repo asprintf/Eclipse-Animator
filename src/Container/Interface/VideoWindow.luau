@@ -98,13 +98,18 @@ function Video.open()
 		end
 
 		local current = Bridge.status()
-		status.Text = not current.enabled and "Eclipse Video Sync Off" or current.connected and "Eclipse Connected" or "Eclipse Not Connected"
+		status.Text = not current.enabled and "Eclipse Video Sync Off"
+			or current.connected and "Eclipse Connected"
+			or "Eclipse Not Connected"
 		file.Text = not current.enabled and "Connect to resume syncing with Eclipse Video."
-            or current.error or (current.file ~= "" and current.file or "No video selected")
+			or current.error
+			or (current.file ~= "" and current.file or "No video selected")
 		file.TextWrapped = current.error ~= nil
 		file.TextTruncate = current.error and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
 		file.Size = UDim2.new(1, -28, 0, current.error and 54 or 24)
-		title.Text = not current.enabled and "CONNECT" or current.connected and "SYNC ON" or "RETRY CONNECTION"
+		title.Text = not current.enabled and "CONNECT"
+			or current.connected and "SYNC ON"
+			or "RETRY CONNECTION"
 		local synced = current.connected and not wasConnected and current.enabled
 		wasConnected = current.connected
 		if synced then
@@ -113,12 +118,12 @@ function Video.open()
 	end
 
 	sync.Activated:Connect(function()
-        local current = Bridge.status()
-        if not current.connected or not current.enabled then
-            Bridge.retry()
-            refresh()
-            return
-        end
+		local current = Bridge.status()
+		if not current.connected or not current.enabled then
+			Bridge.retry()
+			refresh()
+			return
+		end
 		local enabled = not current.enabled
 		Bridge.setEnabled(enabled)
 		if enabled and Bridge.status().connected then

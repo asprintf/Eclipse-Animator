@@ -43,7 +43,10 @@ function Batch.commit(previous, candidate, parent, nativeOnly)
 		previous:GetChildren(), previous:GetAttributes(), previous.Loop
 	local priority = previous.Priority
 	local incoming = candidate:GetChildren()
+	local detached = false
 	local ok, err = pcall(function()
+		previous.Parent = nil
+		detached = true
 		for _, child in children do
 			child.Parent = nil
 		end
@@ -63,6 +66,9 @@ function Batch.commit(previous, candidate, parent, nativeOnly)
 		for key, value in candidate:GetAttributes() do
 			previous:SetAttribute(key, value)
 		end
+
+		previous.Parent = parent
+		detached = false
 	end)
 	if not ok then
 		for _, child in incoming do
@@ -81,6 +87,10 @@ function Batch.commit(previous, candidate, parent, nativeOnly)
 
 		for key, value in attributes do
 			previous:SetAttribute(key, value)
+		end
+
+		if detached then
+			previous.Parent = parent
 		end
 
 		candidate:Destroy()

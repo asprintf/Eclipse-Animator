@@ -1361,18 +1361,23 @@ function Panel:_check(parent, order, text, get, set, plain)
 		BackgroundTransparency = 1,
 		ZIndex = 215,
 	})
-	self:_toggle(row, "Toggle", text, UDim2.new(0.42, 2, 0, 2), UDim2.new(0.58, -2, 1, -4), get, function(
-		v
-	)
-		if plain then
-			set(v)
-		else
-			self:_edit("Edit F-Modifier", function()
+	self:_toggle(
+		row,
+		"Toggle",
+		text,
+		UDim2.new(0.42, 2, 0, 2),
+		UDim2.new(0.58, -2, 1, -4),
+		get,
+		function(v)
+			if plain then
 				set(v)
-			end)
+			else
+				self:_edit("Edit F-Modifier", function()
+					set(v)
+				end)
+			end
 		end
-	end
-)
+	)
 	return row
 end
 
@@ -1380,14 +1385,19 @@ function Panel:_checkNumber(parent, order, text, getOn, setOn, get, set, opts)
 	local row = self:_number(parent, order, nil, get, set, opts)
 	row.Value.Position = UDim2.new(0.42, 2, 0, 2)
 	row.Value.Size = UDim2.new(0.58, -2, 1, -4)
-	self:_toggle(row, "Toggle", text, UDim2.new(0, 0, 0, 2), UDim2.new(0.42, -4, 1, -4), getOn, function(
-		v
+	self:_toggle(
+		row,
+		"Toggle",
+		text,
+		UDim2.new(0, 0, 0, 2),
+		UDim2.new(0.42, -4, 1, -4),
+		getOn,
+		function(v)
+			self:_edit("Edit F-Modifier", function()
+				setOn(v)
+			end)
+		end
 	)
-		self:_edit("Edit F-Modifier", function()
-			setOn(v)
-		end)
-	end
-)
 	return row
 end
 
@@ -1506,12 +1516,17 @@ function Panel:_body(card, m, entry)
 			end
 
 			for i = 1, m.Order do
-				local row = self:_number(body, n(), i == 1 and "y = (Ax + B)" or "× (Ax + B)", function()
-					return m.Coefficients[2 * i - 1]
-				end, function(v)
-					m.Coefficients[2 * i - 1] = v
-				end
-)
+				local row = self:_number(
+					body,
+					n(),
+					i == 1 and "y = (Ax + B)" or "× (Ax + B)",
+					function()
+						return m.Coefficients[2 * i - 1]
+					end,
+					function(v)
+						m.Coefficients[2 * i - 1] = v
+					end
+				)
 				row.Value.Size = UDim2.new(0.29, -2, 1, -4)
 				local second = self:_number(row, 1, nil, function()
 					return m.Coefficients[2 * i]
@@ -1630,14 +1645,22 @@ function Panel:_body(card, m, entry)
 			part("Frame", 0)
 			part("Min", 0.3)
 			part("Max", 0.6)
-			self:_button(row, "Delete", "×", UDim2.new(0.9, 2, 0, 2), UDim2.new(0.1, -2, 1, -4), function()
-				self:_edit("Delete Envelope Control Point", function()
-					local index = table.find(m.Points, p)
-					if index then
-						table.remove(m.Points, index)
-					end
-				end)
-			end, "Delete control point")
+			self:_button(
+				row,
+				"Delete",
+				"×",
+				UDim2.new(0.9, 2, 0, 2),
+				UDim2.new(0.1, -2, 1, -4),
+				function()
+					self:_edit("Delete Envelope Control Point", function()
+						local index = table.find(m.Points, p)
+						if index then
+							table.remove(m.Points, index)
+						end
+					end)
+				end,
+				"Delete control point"
+			)
 		end
 	elseif m.Type == "Cycles" then
 		self:_check(body, n(), "Smooth Loop", function()
@@ -2027,11 +2050,19 @@ function Panel:_card(order, m, entry, index)
 			m.Mute = not m.Mute
 		end)
 	end))
-	self:_button(header, "Delete", "×", UDim2.new(1, -42, 0, 3), UDim2.fromOffset(18, 18), function()
-		self:_edit("Delete F-Modifier", function()
-			Mods.remove(entry, m)
-		end)
-	end, "Delete Modifier").TextSize =
+	self:_button(
+		header,
+		"Delete",
+		"×",
+		UDim2.new(1, -42, 0, 3),
+		UDim2.fromOffset(18, 18),
+		function()
+			self:_edit("Delete F-Modifier", function()
+				Mods.remove(entry, m)
+			end)
+		end,
+		"Delete Modifier"
+	).TextSize =
 		15
 	local grip = self:_button(
 		header,
@@ -2447,10 +2478,18 @@ function Panel:_shakeForm()
 	})
 	local seedRow = number("Seed", "Seed", { integer = true, min = 0, step = 0.1 })
 	seedRow.Value.Size = UDim2.new(0.58, -36, 1, -4)
-	self:_button(seedRow, "Shuffle", "RND", UDim2.new(1, -32, 0, 2), UDim2.fromOffset(32, 18), function()
-		cfg.Seed = math.random(1, 999)
-		self:refresh(true)
-	end, "New random seed")
+	self:_button(
+		seedRow,
+		"Shuffle",
+		"RND",
+		UDim2.new(1, -32, 0, 2),
+		UDim2.fromOffset(32, 18),
+		function()
+			cfg.Seed = math.random(1, 999)
+			self:refresh(true)
+		end,
+		"New random seed"
+	)
 	self:_header(form, r(), "ANGLE (DEGREES)")
 	for _, axis in { "X", "Y", "Z" } do
 		local f = number(axis, "Angle" .. axis, { step = 0.05 })

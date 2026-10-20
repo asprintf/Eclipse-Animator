@@ -219,21 +219,30 @@ function CameraRig.authoredFromView(view, fov)
 end
 
 function CameraRig.renderFrame(rig, fov, unshaken, time)
+	local liveRender = time == nil
 	local timeline = require("State").Timeline
 	if timeline and timeline.GetPoseTime then
 		time = timeline:GetPoseTime(time or timeline:GetState().CurrentTime)
 	end
 
-	local view = CameraRig.viewFrame(rig, nil, time)
-	if not unshaken and CameraRig.viewOffset then
-		view *= CameraRig.viewOffset(rig, time)
-	end
+	local function render()
+		local view = CameraRig.viewFrame(rig, nil, time)
+		if not unshaken and CameraRig.viewOffset then
+			view *= CameraRig.viewOffset(rig, time)
+		end
 
-	return require("fov").render(
-		view,
-		CameraRig.clamp(fov or CameraRig.fov(rig, time)),
-		rig:GetAttribute("EclipseOrthographic") == true
-	)
+		local authoredFov = CameraRig.clamp(fov or CameraRig.fov(rig, time))
+		local cf, renderFov, focus = require("fov").render(
+			view,
+			authoredFov,
+			rig:GetAttribute("EclipseOrthographic") == true
+		)
+		return cf, renderFov, focus, authoredFov, view
+	end
+	if liveRender then
+		return require("Target").withRenderPose(time, render)
+	end
+	return render()
 end
 
 function CameraRig.spawnTarget(state)
@@ -688,14 +697,17 @@ function CameraRig.startView(rig, getCamera)
 			const Recovery = require("Recovery")
 			if camera.CameraType == Enum.CameraType.Scriptable and not Recovery.owns(camera) then
 				CameraRig.releaseCamera(camera)
-				if camera.CameraType == Enum.CameraType.Scriptable and not Recovery.owns(camera) then
+				if
+					camera.CameraType == Enum.CameraType.Scriptable and not Recovery.owns(camera)
+				then
 					camera.CameraType = Enum.CameraType.Custom
 				end
 			end
 
-			local release = Recovery.acquire(camera)
+			local release, owns = Recovery.acquire(camera)
 			saved[camera] = {
 				release = release,
+				owns = owns,
 				CameraType = camera.CameraType,
 				CFrame = camera.CFrame,
 				Focus = camera.Focus,
@@ -705,13 +717,16 @@ function CameraRig.startView(rig, getCamera)
 			}
 		end
 
-		local cf, renderFov, focus = CameraRig.renderFrame(rig, fov)
+		if not saved[camera].owns() then
+			return false
+		end
+		local cf, renderFov, focus, authoredFov = CameraRig.renderFrame(rig, fov)
 		camera.CameraType = Enum.CameraType.Scriptable
 		camera.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
 		camera.CFrame, camera.Focus = cf, focus
 		camera.FieldOfView = renderFov
 		local Projection = require("fov")
-		Projection.setViewing(camera, rig, fov)
+		Projection.setViewing(camera, rig, authoredFov)
 		if rig:GetAttribute("EclipseOrthographic") == true then
 			local view = CameraRig.viewFrame(rig)
 			Projection.cullBehind(view, (cf.Position - view.Position).Magnitude)
@@ -731,6 +746,10 @@ function CameraRig.startView(rig, getCamera)
 		require("fov").cullBehind(nil)
 		for camera, values in saved do
 			require("fov").setViewing(camera, nil)
+			if not values.owns() then
+				values.release()
+				continue
+			end
 			pcall(function()
 				camera.CFrame, camera.Focus = values.CFrame, values.Focus
 				camera.FieldOfViewMode, camera.FieldOfView =
@@ -868,7 +887,7 @@ function CameraRig.organizeAll(scope)
 	return count
 end
 
-function CameraRig.nativeCopy(sequence, rig, defaults, budget)
+function CameraRig.nativeCopy(sequence, rig, defaults, budget, inPlace)
 	local origin = sequence:GetAttribute("EclipseCameraRoot")
 	assert(typeof(origin) == "CFrame", "Export the evaluated camera first")
 	local motor = assert(CameraRig.motor(rig, "CamPart"))
@@ -876,7 +895,7 @@ function CameraRig.nativeCopy(sequence, rig, defaults, budget)
 		or motor:GetAttribute("EclipseRigRestC0")
 		or CFrame.identity
 	local base = motor.Part0.CFrame * rest
-	local copy = sequence:Clone()
+	local copy = if inPlace then sequence else sequence:Clone()
 	copy:SetAttribute("EclipseCameraRoot", base)
 	copy:SetAttribute("EclipseCameraNativeC1", motor.C1)
 	copy:SetAttribute("EclipseCameraExportVersion", 2)

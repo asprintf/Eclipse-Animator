@@ -8,48 +8,88 @@ local Theme = require("Theme")
 local AnimationList = {}
 
 function AnimationList.deleteSaved(saved)
-    if not saved or not saved.Parent then return false end
-    local State = require("State")
-    if State.currentRig and (State.currentProjectSave == saved or State.currentProjectSequence == saved or State.exportSequences[State.currentRig] == saved) then
-        require("Notification").show("CLOSE THE FILE FIRST", "Close this animation before deleting its saved copy.")
-        return false
-    end
-    local parent = saved.Parent
-    local UI = require("UI")
-    require("Confirm").open(UI.EclipseGUI, UI.RigItemTemplate, "DELETE SAVED FILE?",
-        'Delete "' .. saved.Name .. '"? This removes this saved copy, not the rig.', "Delete", function()
-            if saved.Parent ~= parent then return end
-            if State.currentRig and (State.currentProjectSave == saved or State.currentProjectSequence == saved or State.exportSequences[State.currentRig] == saved) then
-                require("Notification").show("CLOSE THE FILE FIRST", "The file was opened while this prompt was shown. Close it before deleting.")
-                return
-            end
-            for rig, sequence in State.exportSequences do
-                if sequence == saved then State.exportSequences[rig] = nil end
-            end
-            if State.currentProjectSave == saved then State.currentProjectSave = nil end
-            if State.currentProjectSequence == saved then State.currentProjectSequence = nil end
-            saved:Destroy()
-        end)
-    return true
+	if not saved or not saved.Parent then
+		return false
+	end
+	local State = require("State")
+	if
+		State.currentRig
+		and (
+			State.currentProjectSave == saved
+			or State.currentProjectSequence == saved
+			or State.exportSequences[State.currentRig] == saved
+		)
+	then
+		require("Notification").show(
+			"CLOSE THE FILE FIRST",
+			"Close this animation before deleting its saved copy."
+		)
+		return false
+	end
+	local parent = saved.Parent
+	local UI = require("UI")
+	require("Confirm").open(
+		UI.EclipseGUI,
+		UI.RigItemTemplate,
+		"DELETE SAVED FILE?",
+		'Delete "' .. saved.Name .. '"? This removes this saved copy, not the rig.',
+		"Delete",
+		function()
+			if saved.Parent ~= parent then
+				return
+			end
+			if
+				State.currentRig
+				and (
+					State.currentProjectSave == saved
+					or State.currentProjectSequence == saved
+					or State.exportSequences[State.currentRig] == saved
+				)
+			then
+				require("Notification").show(
+					"CLOSE THE FILE FIRST",
+					"The file was opened while this prompt was shown. Close it before deleting."
+				)
+				return
+			end
+			for rig, sequence in State.exportSequences do
+				if sequence == saved then
+					State.exportSequences[rig] = nil
+				end
+			end
+			if State.currentProjectSave == saved then
+				State.currentProjectSave = nil
+			end
+			if State.currentProjectSequence == saved then
+				State.currentProjectSequence = nil
+			end
+			saved:Destroy()
+		end
+	)
+	return true
 end
 
 function AnimationList.attachDelete(row, selected, offset)
-    local button = Instance.new("ImageButton")
-    button.Name = "DeleteSaved"
-    button.AnchorPoint = Vector2.new(0.5, 0.5)
-    button.Position = UDim2.new(1, -(offset or 14), 0.5, 0)
-    button.Size = UDim2.fromOffset(22, 22)
-    button.BackgroundTransparency = 1
-    button.ZIndex = row.ZIndex + 8
-    button.Visible = false
-    button.Parent = row
-    require("LibraryIcons").dynamic(button, "trash")
-    row.MouseEnter:Connect(function() button.Visible = true end)
-    row.MouseLeave:Connect(function() button.Visible = false end)
-    button.Activated:Connect(function()
-        AnimationList.deleteSaved(selected())
-    end)
-    return button
+	local button = Instance.new("ImageButton")
+	button.Name = "DeleteSaved"
+	button.AnchorPoint = Vector2.new(0.5, 0.5)
+	button.Position = UDim2.new(1, -(offset or 14), 0.5, 0)
+	button.Size = UDim2.fromOffset(22, 22)
+	button.BackgroundTransparency = 1
+	button.ZIndex = row.ZIndex + 8
+	button.Visible = false
+	button.Parent = row
+	require("LibraryIcons").dynamic(button, "trash")
+	row.MouseEnter:Connect(function()
+		button.Visible = true
+	end)
+	row.MouseLeave:Connect(function()
+		button.Visible = false
+	end)
+	button.Activated:Connect(function()
+		AnimationList.deleteSaved(selected())
+	end)
+	return button
 end
 
 local function importButton(template, kind, image)
@@ -360,7 +400,9 @@ function AnimationList:refresh()
 			button.Parent = self.container
 			row = { button = button }
 			self.groupRows[base] = row
-            row.delete = AnimationList.attachDelete(button, function() return row.selected end)
+			row.delete = AnimationList.attachDelete(button, function()
+				return row.selected
+			end)
 			button.MouseButton1Click:Connect(function()
 				if self.rig ~= rig then
 					return
@@ -525,18 +567,18 @@ function AnimationList:openVariants(row)
 	end
 
 	self:closeVariants()
-	local screen = self.container:FindFirstAncestorOfClass("ScreenGui")
+	local screen = self.container:FindFirstAncestorWhichIsA("LayerCollector")
 	if not screen then
 		return
 	end
 
-	local gui = Instance.new("ScreenGui")
+	local gui = Instance.new("Frame")
 	gui.Name = "EclipseAnimationVariants"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = screen.IgnoreGuiInset
-	gui.DisplayOrder = screen.DisplayOrder + 30
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = screen.Parent
+	gui.Size = UDim2.fromScale(1, 1)
+	gui.BackgroundTransparency = 1
+	gui.BorderSizePixel = 0
+	gui.ZIndex = 10000
+	gui.Parent = screen
 	self.picker = gui
 	self.pickerRow = row
 	gui:SetAttribute("EclipseOwnedUI", true)
@@ -549,6 +591,11 @@ function AnimationList:openVariants(row)
 
 	watch(screen:GetPropertyChangedSignal("Enabled"), function()
 		if not screen.Enabled then
+			self:closeVariants()
+		end
+	end)
+	watch(self.container.AncestryChanged, function()
+		if self.container:FindFirstAncestorWhichIsA("LayerCollector") ~= screen then
 			self:closeVariants()
 		end
 	end)
@@ -571,6 +618,7 @@ function AnimationList:openVariants(row)
 
 	local list = Instance.new("ScrollingFrame")
 	list.Name = "Choices"
+	list.ZIndex = gui.ZIndex + 1
 	list.BackgroundColor3 = self.template.BackgroundColor3
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 4
@@ -612,6 +660,12 @@ function AnimationList:openVariants(row)
 	for index, animation in row.animations do
 		local button = self.template:Clone()
 		button.Name = "Variant" .. index
+		for _, object in button:GetDescendants() do
+			if object:IsA("GuiObject") then
+				object.ZIndex += gui.ZIndex + 2
+			end
+		end
+		button.ZIndex += gui.ZIndex + 2
 		button.Visible = true
 		button.Size = UDim2.new(1, -4, 0, 24)
 		button.LayoutOrder = index
@@ -619,19 +673,21 @@ function AnimationList:openVariants(row)
 		local label = button:FindFirstChild("Name")
 		if label then
 			label.Text = animation.Name
-            label.Size = UDim2.new(1, -30, label.Size.Y.Scale, label.Size.Y.Offset)
+			label.Size = UDim2.new(1, -30, label.Size.Y.Scale, label.Size.Y.Offset)
 		end
 
 		AnimationList.setPreview(button, previewed[row.button] == animation, animation)
 		variantButtons[row.button][button] = animation
-        AnimationList.attachDelete(button, function() return animation end)
+		AnimationList.attachDelete(button, function()
+			return animation
+		end)
 		button.MouseButton1Click:Connect(function()
 			self:activateVariant(row, index)
 		end)
 	end
 
 	Theme.applyTree(list)
-	watch(game:GetService("UserInputService").InputBegan, function(input)
+	watch(require("UserInputService").InputBegan, function(input)
 		if input.KeyCode == Enum.KeyCode.Escape then
 			self:closeVariants()
 		end

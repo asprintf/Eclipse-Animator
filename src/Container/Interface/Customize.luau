@@ -829,9 +829,15 @@ local function openBackgroundLayout()
 
 	local function refresh()
 		local layout = Theme.getBackgroundLayout()
-		if fitLabel then fitLabel.Text = "MODE: " .. fitNames[layout.fit] end
-		if parallaxLabel then parallaxLabel.Text = "MOUSE PARALLAX: " .. (layout.parallax and "ON" or "OFF") end
-		if smoothnessBox then smoothnessBox.Text = tostring(math.round(layout.smoothness)) end
+		if fitLabel then
+			fitLabel.Text = "MODE: " .. fitNames[layout.fit]
+		end
+		if parallaxLabel then
+			parallaxLabel.Text = "MOUSE PARALLAX: " .. (layout.parallax and "ON" or "OFF")
+		end
+		if smoothnessBox then
+			smoothnessBox.Text = tostring(math.round(layout.smoothness))
+		end
 		for key, box in boxes do
 			box.Text = tostring(math.round(layout[key] * 100))
 		end
@@ -870,25 +876,50 @@ local function openBackgroundLayout()
 		end)
 	end
 
-	local _, label = Tool.button(panel, "FitMode", "MODE: FILL", UDim2.fromOffset(12, 138), UDim2.fromOffset(276, 28), function()
-		local layout = Theme.getBackgroundLayout()
-		layout.fit = ({ Crop = "Fit", Fit = "Stretch", Stretch = "Crop" })[layout.fit]
-		Theme.setBackgroundLayout(layout)
-		refresh()
-	end)
+	local _, label = Tool.button(
+		panel,
+		"FitMode",
+		"MODE: FILL",
+		UDim2.fromOffset(12, 138),
+		UDim2.fromOffset(276, 28),
+		function()
+			local layout = Theme.getBackgroundLayout()
+			layout.fit = ({ Crop = "Fit", Fit = "Stretch", Stretch = "Crop" })[layout.fit]
+			Theme.setBackgroundLayout(layout)
+			refresh()
+		end
+	)
 	fitLabel = label
-	local _, toggleLabel = Tool.button(panel, "Parallax", "MOUSE PARALLAX: OFF", UDim2.fromOffset(12, 172), UDim2.fromOffset(276, 28), function()
-		if tool.closed then return end
-		local layout = Theme.getBackgroundLayout()
-		layout.parallax = not layout.parallax
-		Theme.setBackgroundLayout(layout)
-		refresh()
-	end)
+	local _, toggleLabel = Tool.button(
+		panel,
+		"Parallax",
+		"MOUSE PARALLAX: OFF",
+		UDim2.fromOffset(12, 172),
+		UDim2.fromOffset(276, 28),
+		function()
+			if tool.closed then
+				return
+			end
+			local layout = Theme.getBackgroundLayout()
+			layout.parallax = not layout.parallax
+			Theme.setBackgroundLayout(layout)
+			refresh()
+		end
+	)
 	parallaxLabel = toggleLabel
-	Tool.label(panel, "SmoothnessLabel", "Smoothness (%)", UDim2.fromOffset(12, 206), UDim2.fromOffset(166, 24))
-	smoothnessBox = Tool.field(panel, "Smoothness", "65", UDim2.fromOffset(184, 206), UDim2.fromOffset(104, 24))
-	require("NumericInput").connect(smoothnessBox, {step = 1, min = 0, max = 100}, function()
-		if tool.closed then return end
+	Tool.label(
+		panel,
+		"SmoothnessLabel",
+		"Smoothness (%)",
+		UDim2.fromOffset(12, 206),
+		UDim2.fromOffset(166, 24)
+	)
+	smoothnessBox =
+		Tool.field(panel, "Smoothness", "65", UDim2.fromOffset(184, 206), UDim2.fromOffset(104, 24))
+	require("NumericInput").connect(smoothnessBox, { step = 1, min = 0, max = 100 }, function()
+		if tool.closed then
+			return
+		end
 		local n = tonumber(smoothnessBox.Text)
 		if n then
 			local layout = Theme.getBackgroundLayout()
@@ -897,19 +928,31 @@ local function openBackgroundLayout()
 		end
 		refresh()
 	end)
-	Tool.button(panel, "Reset", "RESET", UDim2.fromOffset(12, 238), UDim2.fromOffset(132, 28), function()
-		if tool.closed then
-			return
-		end
+	Tool.button(
+		panel,
+		"Reset",
+		"RESET",
+		UDim2.fromOffset(12, 238),
+		UDim2.fromOffset(132, 28),
+		function()
+			if tool.closed then
+				return
+			end
 
-		Theme.setBackgroundLayout({})
-		refresh()
-	end
-)
-	Tool.button(panel, "Done", "DONE", UDim2.fromOffset(156, 238), UDim2.fromOffset(132, 28), function()
-		tool:close()
-	end
-)
+			Theme.setBackgroundLayout({})
+			refresh()
+		end
+	)
+	Tool.button(
+		panel,
+		"Done",
+		"DONE",
+		UDim2.fromOffset(156, 238),
+		UDim2.fromOffset(132, 28),
+		function()
+			tool:close()
+		end
+	)
 	table.insert(
 		tool.connections,
 		window:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -1063,20 +1106,27 @@ local function buildCard(setting, order)
 		localImage:SetAttribute("ThemeTxt", "Txt")
 		local importing = false
 		localImage.Activated:Connect(function()
-			if importing then return end
+			if importing then
+				return
+			end
 			importing = true
 			localImage.Interactable = false
 			local id, message = require("Upload").promptLocal()
 			importing = false
-			if not localImage.Parent then return end
+			if not localImage.Parent then
+				return
+			end
 			localImage.Interactable = true
 			if id then
-				local value = copyValue(Theme.getOverride("Img")) or { stops = { Color3.new(1, 1, 1) }, t = 0.85 }
+				local value = copyValue(Theme.getOverride("Img"))
+					or { stops = { Color3.new(1, 1, 1) }, t = 0.85 }
 				value.image, value.mode = id, "image"
 				Theme.set("Img", value)
 				entry.refresh()
 			end
-			if message then require("Notification").show("LOCAL IMAGE", message, 7) end
+			if message then
+				require("Notification").show("LOCAL IMAGE", message, 7)
+			end
 		end)
 		local tBox = tagField(mk("TextBox", {
 			Name = "Transparency",
@@ -1863,7 +1913,10 @@ function Customize.close(immediate)
 		WindowFX.clear(window)
 		window.Visible = false
 		closing = false
-		if picker then WindowFX.clear(picker) picker.Visible = false end
+		if picker then
+			WindowFX.clear(picker)
+			picker.Visible = false
+		end
 		return
 	end
 
@@ -1896,7 +1949,9 @@ function Customize.init(refs)
 		end
 	end
 	screenGui:GetAttributeChangedSignal("EclipseConfirmationOpen"):Connect(dismissForConfirmation)
-	if alert then alert:GetPropertyChangedSignal("Visible"):Connect(dismissForConfirmation) end
+	if alert then
+		alert:GetPropertyChangedSignal("Visible"):Connect(dismissForConfirmation)
+	end
 end
 
 return Customize

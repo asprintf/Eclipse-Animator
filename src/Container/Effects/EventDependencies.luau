@@ -3,6 +3,7 @@
 
 local require = require(script:FindFirstAncestor("Container").Require)
 
+local Editor = game:GetService("ScriptEditorService")
 local Collection = game:GetService("CollectionService")
 local Cleanup = require("DumpStorage")
 local Dependencies = {}
@@ -164,11 +165,17 @@ local function equal(a, b)
 	return false
 end
 
+local function sourceText(module)
+	local ok, result = pcall(Editor.GetEditorSource, Editor, module)
+	return ok and result or module.Source
+end
+
 function Dependencies.new(clock, nilValue)
 	local self = setmetatable({
 		clock = clock,
 		NIL = nilValue,
 		entries = {},
+		modules = {},
 		connections = {},
 		tagNames = {},
 		tagQueries = {},
@@ -186,6 +193,22 @@ function Dependencies.new(clock, nilValue)
 		closed = false,
 		polls = 0,
 	}, Dependencies)
+	local ok, connection = pcall(function()
+		return Editor.TextDocumentDidChange:Connect(function(document)
+			if self.closed then
+				return
+			end
+
+			local success, module = pcall(document.GetScript, document)
+			if success and module and self.modules[module] then
+				self:checkSource(module)
+			end
+		end)
+	end)
+	if ok then
+		table.insert(self.connections, connection)
+	end
+
 	for _, tag in Collection:GetAllTags() do
 		self:tag(tag)
 	end
@@ -619,6 +642,30 @@ function Dependencies:check(entry, key, kind, force)
 	self:changed()
 end
 
+function Dependencies:checkSource(module)
+	local entry = self.modules[module]
+	if not entry then
+		return
+	end
+
+	local ok, text = pcall(sourceText, module)
+	if ok and entry.source ~= text then
+		entry.source, entry.valid = text, nil
+		self:changed()
+	end
+end
+
+function Dependencies:source(module)
+	self:watch(module)
+	local text = sourceText(module)
+	self.modules[module] = { source = text, valid = true }
+	return text
+end
+
+function Dependencies:sourcesReady()
+	return true
+end
+
 function Dependencies:children(entry, child)
 	if self.closed or self:ignore(child) then
 		return
@@ -682,7 +729,11 @@ function Dependencies:listenProperties(entry)
 			return
 		end
 
-		self:check(entry, key, nil, true)
+		if key == "Source" and self.modules[object] then
+			self:checkSource(object)
+		else
+			self:check(entry, key, nil, true)
+		end
 	end
 
 	entry.propertyConnection = object.Changed:Connect(function(key)

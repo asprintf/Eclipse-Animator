@@ -140,7 +140,12 @@ function Codec.encode(value, seen, depth, compact)
 			if flat then
 				return "{ " .. table.concat(rows, ", ") .. " }"
 			end
-			return "{\n" .. indent .. table.concat(rows, ",\n" .. indent) .. ",\n" .. string.rep("\t", depth) .. "}"
+			return "{\n"
+				.. indent
+				.. table.concat(rows, ",\n" .. indent)
+				.. ",\n"
+				.. string.rep("\t", depth)
+				.. "}"
 		end
 	end
 

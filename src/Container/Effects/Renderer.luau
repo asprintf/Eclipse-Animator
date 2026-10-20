@@ -199,8 +199,12 @@ function Renderer.layout(style, width)
 				for k, position in Data.reorder(levels, first, last) do
 					const word = group.words[position]
 					if k > 1 then
-						cursor += word.space
-							or Text:GetTextSize(" ", style.Size, word.enum, Vector2.new(10000, 10000)).X
+						cursor += word.space or Text:GetTextSize(
+							" ",
+							style.Size,
+							word.enum,
+							Vector2.new(10000, 10000)
+						).X
 					end
 
 					word.x = cursor

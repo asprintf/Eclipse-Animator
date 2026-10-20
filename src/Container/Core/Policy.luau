@@ -110,7 +110,11 @@ function Policy.activeBucket(bucket)
 		end
 
 		local filtered = key
-		if key.ChannelPoseC0 ~= nil and typeof(key.C0) == "CFrame" and key.ChannelPoseC0 ~= key.C0 then
+		if
+			key.ChannelPoseC0 ~= nil
+			and typeof(key.C0) == "CFrame"
+			and key.ChannelPoseC0 ~= key.C0
+		then
 			filtered = table.clone(key)
 			filtered.ChannelPoseC0, filtered.GraphOnly = nil, nil
 			filtered.Channels = Policy.poseChannels(key, key.C0)

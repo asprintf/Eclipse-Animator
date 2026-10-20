@@ -100,6 +100,23 @@ function Curves.euler(cf, order, reference)
 
 	local da, db = near(a), near(b)
 	local v = db < da and b or a
+	local best = math.min(da, db)
+	if cosine < 1e-6 then
+		for _, sign in { -1, 1 } do
+			local candidate = table.clone(a)
+			candidate[i] = a[i] + sign * (reference[k] - a[k])
+			candidate[k] = reference[k]
+			local distance = near(candidate)
+			local rebuilt = Curves.rotation(candidate[1], candidate[2], candidate[3], order)
+			if
+				distance < best
+				and (rebuilt.XVector - cf.XVector).Magnitude < 1e-5
+				and (rebuilt.YVector - cf.YVector).Magnitude < 1e-5
+			then
+				v, best = candidate, distance
+			end
+		end
+	end
 	return v[1], v[2], v[3]
 end
 
@@ -226,6 +243,55 @@ local function sanitizePoint(point)
 	end
 end
 
+local function unchangedRotation(row)
+	local point = row.point
+	local saved = point.LegacyRotation
+	return not row.key.GraphOnly
+		and type(saved) == "table"
+		and typeof(saved[1]) == "CFrame"
+		and typeof(row.key.C0) == "CFrame"
+		and saved[1]:FuzzyEq(row.key.C0, 1e-6)
+		and saved[2] == point.Value
+		and saved[3] == point.Interpolation
+		and saved[4] == point.HandleType
+end
+
+function Curves.preservesRotation(channel, time, loopEndTime)
+	if not channel or not channel.hasLegacyRotation then
+		return false
+	end
+	local first, last = channel[1], channel[#channel]
+	if time <= first.time then
+		return first.unchangedRotation and first.point.LegacyRotation[5] == false
+	end
+	if time >= last.time then
+		if time > last.time and loopEndTime and loopEndTime > last.time then
+			return first.unchangedRotation
+				and last.unchangedRotation
+				and first.point.LegacyRotation[5] == false
+				and last.point.LegacyRotation[6] == false
+		end
+		return last.unchangedRotation and last.point.LegacyRotation[6] == false
+	end
+	local low, high = 1, #channel
+	while high - low > 1 do
+		local middle = (low + high) // 2
+		if channel[middle].time <= time then
+			low = middle
+		else
+			high = middle
+		end
+	end
+	local a, b = channel[low], channel[high]
+	if time == a.time then
+		return a.unchangedRotation
+	end
+	return a.unchangedRotation
+		and b.unchangedRotation
+		and a.point.LegacyRotation[6] == b.point.Id
+		and b.point.LegacyRotation[5] == a.point.Id
+end
+
 local function negatedPoint(point)
 	const copy = table.clone(point)
 	copy.Value = -point.Value
@@ -273,7 +339,14 @@ local function alignedQuaternions(channels)
 	for _, item in order do
 		if item.count == 4 then
 			local q = item.values
-			if previous and previous.w * q.w + previous.x * q.x + previous.y * q.y + previous.z * q.z < 0 then
+			if
+				previous
+				and previous.w * q.w
+						+ previous.x * q.x
+						+ previous.y * q.y
+						+ previous.z * q.z
+					< 0
+			then
 				q = { w = -q.w, x = -q.x, y = -q.y, z = -q.z }
 				flipped = flipped or {}
 				for id, index in item.indexes do
@@ -297,7 +370,12 @@ local function alignedQuaternions(channels)
 		for index, row in source do
 			if type(index) == "number" then
 				copy[index] = indexes[index]
-						and { key = row.key, point = negatedPoint(row.point), time = row.time, frame = row.frame }
+						and {
+							key = row.key,
+							point = negatedPoint(row.point),
+							time = row.time,
+							frame = row.frame,
+						}
 					or row
 			end
 		end
@@ -333,11 +411,14 @@ function Curves.compile(bucket)
 				if type(point) == "table" and finite(point.Value) then
 					sanitizePoint(point)
 					if id:sub(1, 4) == "rot_" and point.RotationOrder then
-						assert(validOrder[point.RotationOrder], "Invalid Euler rotation order")
-						assert(
-							not entry.rotationOrder or entry.rotationOrder == point.RotationOrder,
-							"Mixed Euler orders in one track; convert the track before pasting"
-						)
+						if
+							not validOrder[point.RotationOrder]
+							or entry.rotationOrder and entry.rotationOrder ~= point.RotationOrder
+						then
+							entry.rejected = (entry.rejected or 0) + 1
+							continue
+						end
+
 						entry.rotationOrder = point.RotationOrder
 					end
 
@@ -366,6 +447,18 @@ function Curves.compile(bucket)
 			return a.time < b.time
 		end)
 		channel.id = id
+		if id:sub(1, 5) == "qrot_" then
+			for _, row in ipairs(channel) do
+				if type(row) == "table" and row.point then
+					row.unchangedRotation = unchangedRotation(row)
+					if row.unchangedRotation then
+						channel.hasLegacyRotation = true
+						channel.legacyEntry = entry
+						entry.hasLegacyRotation = true
+					end
+				end
+			end
+		end
 		local motor = channel[1].key.Motor
 		local modifiers = motor and require("Mods").get(motor, id)
 		if modifiers and modifiers.Stack[1] and modifiers.Stack[1].SmoothSeam then
@@ -374,6 +467,14 @@ function Curves.compile(bucket)
 	end
 
 	const channels = entry.channels
+	entry.fullQuaternionTransform = channels.loc_x ~= nil
+		and not entry.hasLegacyRotation
+		and channels.loc_y ~= nil
+		and channels.loc_z ~= nil
+		and channels.qrot_w ~= nil
+		and channels.qrot_x ~= nil
+		and channels.qrot_y ~= nil
+		and channels.qrot_z ~= nil
 	if channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z then
 		entry.alignedQuaternion = alignedQuaternions(channels)
 	end
@@ -462,6 +563,7 @@ function Curves.syncEasing(key, handleOnly, bucket, channelId)
 			continue
 		end
 
+		point.LegacyRotation = nil
 		local source = ChannelEasing.merge(key, point.ChannelEasing)
 		local style = source.EasingStyle
 		local name = typeof(style) == "EnumItem" and style.Name or style
@@ -752,7 +854,7 @@ local function solveEnd(b, isEnd)
 	return b.kind == "VECT" or (isEnd and isAuto(b.kind) and not b.locked)
 end
 
-local function triSolve(a, b, c, d, x, count)
+local function triSolve(a, b, c, d, x, count, checkpoint)
 	if count < 1 then
 		return false
 	end
@@ -761,6 +863,9 @@ local function triSolve(a, b, c, d, x, count)
 	local cp, dp = c[0] / b[0], d[0] / b[0]
 	c1[0], d1[0] = cp, dp
 	for i = 1, count - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		local den = b[i] - a[i] * cp
 		cp = c[i] / den
 		dp = (d[i] - a[i] * dp) / den
@@ -770,6 +875,9 @@ local function triSolve(a, b, c, d, x, count)
 	local xp = dp
 	x[count - 1] = xp
 	for i = count - 2, 0, -1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		xp = d1[i] - c1[i] * xp
 		x[i] = xp
 	end
@@ -777,7 +885,7 @@ local function triSolve(a, b, c, d, x, count)
 	return xp == xp and math.abs(xp) ~= HUGE
 end
 
-local function triSolveCyclic(a, b, c, d, x, count)
+local function triSolveCyclic(a, b, c, d, x, count, checkpoint)
 	if count < 1 then
 		return false
 	end
@@ -788,16 +896,27 @@ local function triSolveCyclic(a, b, c, d, x, count)
 	end
 
 	if count == 2 then
-		return triSolve({ [0] = 0, [1] = a[1] + c[1] }, b, { [0] = a[0] + c[0], [1] = 0 }, d, x, 2)
+		return triSolve(
+			{ [0] = 0, [1] = a[1] + c[1] },
+			b,
+			{ [0] = a[0] + c[0], [1] = 0 },
+			d,
+			x,
+			2,
+			checkpoint
+		)
 	end
 
 	local a0, cN = a[0], c[count - 1]
 	if a0 == 0 and cN == 0 then
-		return triSolve(a, b, c, d, x, count)
+		return triSolve(a, b, c, d, x, count, checkpoint)
 	end
 
 	local b2, tmp = {}, {}
 	for i = 0, count - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		b2[i] = b[i]
 		tmp[i] = 0
 	end
@@ -806,10 +925,14 @@ local function triSolveCyclic(a, b, c, d, x, count)
 	b2[count - 1] -= cN
 	tmp[0], tmp[count - 1] = a0, cN
 	local adjust = {}
-	local ok = triSolve(a, b2, c, tmp, adjust, count) and triSolve(a, b2, c, d, x, count)
+	local ok = triSolve(a, b2, c, tmp, adjust, count, checkpoint)
+		and triSolve(a, b2, c, d, x, count, checkpoint)
 	if ok then
 		local coeff = (x[0] + x[count - 1]) / (1 + adjust[0] + adjust[count - 1])
 		for i = 0, count - 1 do
+			if checkpoint and i % 256 == 0 then
+				checkpoint()
+			end
 			x[i] -= coeff * adjust[i]
 		end
 	end
@@ -817,9 +940,12 @@ local function triSolveCyclic(a, b, c, d, x, count)
 	return ok
 end
 
-local function solveLimits(a, b, c, d, h, hmin, hmax, n)
+local function solveLimits(a, b, c, d, h, hmin, hmax, n, checkpoint)
 	local a0, b0, c0, d0, lockedAt, unlocks = {}, {}, {}, {}, {}, {}
 	for i = 0, n - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		a0[i], b0[i], c0[i], d0[i], lockedAt[i], unlocks[i] = a[i], b[i], c[i], d[i], false, 0
 	end
 
@@ -827,7 +953,7 @@ local function solveLimits(a, b, c, d, h, hmin, hmax, n)
 	local guard = 0
 	repeat
 		guard += 1
-		if guard > 200 or not triSolveCyclic(a, b, c, d, h, n) then
+		if guard > 200 or not triSolveCyclic(a, b, c, d, h, n, checkpoint) then
 			return false
 		end
 
@@ -835,6 +961,9 @@ local function solveLimits(a, b, c, d, h, hmin, hmax, n)
 		overshoot, unlocked = false, false
 		repeat
 			for i = 0, n - 1 do
+				if checkpoint and i % 256 == 0 then
+					checkpoint()
+				end
 				if not (h[i] >= hmin[i] and h[i] <= hmax[i]) then
 					overshoot = true
 					local target = h[i] > hmax[i] and hmax[i] or hmin[i]
@@ -850,6 +979,9 @@ local function solveLimits(a, b, c, d, h, hmin, hmax, n)
 		until not (overshoot and not lockedAny)
 		if not lockedAny then
 			for i = 0, n - 1 do
+				if checkpoint and i % 256 == 0 then
+					checkpoint()
+				end
 				if lockedAt[i] and unlocks[i] < 2 then
 					local state = a0[i] * h[(i + n - 1) % n]
 						+ b0[i] * h[i]
@@ -918,7 +1050,7 @@ local function handleAdjust(hx, hy, dx)
 	return hy, 1 - 3 * hx / dx
 end
 
-local function calcSmooth(B, total, start, count, cycle)
+local function calcSmooth(B, total, start, count, cycle, checkpoint)
 	if count < 2 then
 		return
 	end
@@ -936,6 +1068,9 @@ local function calcSmooth(B, total, start, count, cycle)
 	dx[0], dy[0] = 0 / 0, 0 / 0
 	local j = start + 1
 	for i = 1, count - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		dx[i] = B[j].x - B[j - 1].x
 		dy[i] = B[j].y - B[j - 1].y
 		if cycle and j == total - 1 then
@@ -954,16 +1089,25 @@ local function calcSmooth(B, total, start, count, cycle)
 	end
 
 	for i = 1, count - 2 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		l[i] = dx[i + 1] / dx[i]
 	end
 
 	for i = 0, count - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		hmax[i], hmin[i] = HUGE, -HUGE
 	end
 
 	local clampedPrev, clampedCur = false, first.kind == "AUTO_ANIM"
 	j = start + 1
 	for i = 1, count - 1 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		clampedPrev = clampedCur
 		clampedCur = B[j].kind == "AUTO_ANIM"
 		if cycle and j == total - 1 then
@@ -1013,6 +1157,9 @@ local function calcSmooth(B, total, start, count, cycle)
 	end
 
 	for i = 1, count - 2 do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
 		continuous(i)
 	end
 
@@ -1026,13 +1173,16 @@ local function calcSmooth(B, total, start, count, cycle)
 		end
 	end
 
-	if solveLimits(a, b, c, d, h, hmin, hmax, solveCount) then
+	if solveLimits(a, b, c, d, h, hmin, hmax, solveCount, checkpoint) then
 		if fullCycle then
 			h[count - 1] = h[0]
 		end
 
 		j = start + 1
 		for i = 1, count - 2 do
+			if checkpoint and i % 256 == 0 then
+				checkpoint()
+			end
 			local isEnd = j == total - 1
 			outputHandle(B[j], false, -h[i] / l[i], isEnd)
 			if isEnd then
@@ -1053,11 +1203,14 @@ local function calcSmooth(B, total, start, count, cycle)
 	end
 end
 
-local function smoothFcurve(B, total, cyclic)
+local function smoothFcurve(B, total, cyclic, checkpoint)
 	cyclic = cyclic and freeAuto(B[0]) and freeAuto(B[total - 1])
 	local searchBase = 0
 	if cyclic then
 		for i = 1, total - 2 do
+			if checkpoint and i % 256 == 0 then
+				checkpoint()
+			end
 			if not freeAuto(B[i]) then
 				searchBase = i
 				break
@@ -1065,7 +1218,7 @@ local function smoothFcurve(B, total, cyclic)
 		end
 
 		if searchBase == 0 then
-			calcSmooth(B, total, 0, total, cyclic)
+			calcSmooth(B, total, 0, total, cyclic, checkpoint)
 			return
 		end
 	end
@@ -1073,12 +1226,15 @@ local function smoothFcurve(B, total, cyclic)
 	local start, count = searchBase, 1
 	local j = start + 1
 	for _ = 1, total - 1 do
+		if checkpoint and _ % 256 == 0 then
+			checkpoint()
+		end
 		if j == total - 1 and cyclic then
 			j = 0
 		end
 
 		if not freeAuto(B[j]) then
-			calcSmooth(B, total, start, count + 1, cyclic)
+			calcSmooth(B, total, start, count + 1, cyclic, checkpoint)
 			start, count = j, 1
 		else
 			count += 1
@@ -1088,7 +1244,7 @@ local function smoothFcurve(B, total, cyclic)
 	end
 
 	if count > 1 then
-		calcSmooth(B, total, start, count, cyclic)
+		calcSmooth(B, total, start, count, cyclic, checkpoint)
 	end
 end
 
@@ -1103,10 +1259,13 @@ local function smoothingEnabled(channel)
 	return channel.smoothing
 end
 
-local function smoothChannel(channel)
+local function smoothChannel(channel, checkpoint)
 	local total = #channel
 	local B = {}
 	for j = 0, total - 1 do
+		if checkpoint and j % 256 == 0 then
+			checkpoint()
+		end
 		local entry = channel[j + 1]
 		local left, right, locked, kind = keyHandles(channel, j + 1, true)
 		if j > 0 and channel[j].time >= entry.time then
@@ -1126,9 +1285,12 @@ local function smoothChannel(channel)
 		}
 	end
 
-	smoothFcurve(B, total, cycleOf(channel) and true or false)
+	smoothFcurve(B, total, cycleOf(channel) and true or false, checkpoint)
 	local out = {}
 	for j = 0, total - 1 do
+		if checkpoint and j % 256 == 0 then
+			checkpoint()
+		end
 		local b = B[j]
 		out[j + 1] = { b.lx, b.ly, b.rx, b.ry }
 	end
@@ -1140,7 +1302,7 @@ pointHandles = function(channel, index)
 	if #channel >= 2 and smoothingEnabled(channel) then
 		local cache = channel.smoothed
 		if not cache then
-			cache = smoothChannel(channel)
+			cache = smoothChannel(channel, nil)
 			channel.smoothed = cache
 		end
 
@@ -1178,7 +1340,7 @@ local function handleValues(channel, index)
 	if #channel >= 2 and smoothingEnabled(channel) then
 		local cache = channel.smoothed
 		if not cache then
-			cache = smoothChannel(channel)
+			cache = smoothChannel(channel, nil)
 			channel.smoothed = cache
 		end
 
@@ -1293,7 +1455,45 @@ function Curves.loopModifier(channel, entry)
 	return channel.smoothLoop
 end
 
+function Curves.prepare(channel, finish, checkpoint)
+	if channel and channel.loopEntry then
+		channel = Curves.loopModifier(channel, channel.loopEntry)
+	end
+	channel = loopChannel(channel, finish)
+	if channel and #channel >= 2 and smoothingEnabled(channel) and not channel.smoothed then
+		local needsHandles = false
+		for index = 1, #channel - 1 do
+			if index % 256 == 0 then
+				checkpoint()
+			end
+			local style = channel[index].point.Interpolation or "Bezier"
+			if
+				style ~= "Linear"
+				and style ~= "Legacy"
+				and style ~= "Constant"
+				and style ~= "ConstantNext"
+			then
+				needsHandles = true
+				break
+			end
+		end
+		if not needsHandles then
+			return
+		end
+		local result = smoothChannel(channel, checkpoint)
+		checkpoint()
+		channel.smoothed = result
+	end
+end
+
 function Curves.value(channel, time, loopEndTime)
+	if Curves.preservesRotation(channel, time, loopEndTime) and Curves.sampleLegacyRotation then
+		local value = Curves.sampleLegacyRotation(channel, time, loopEndTime)
+		if value ~= nil then
+			return value
+		end
+	end
+
 	if channel and channel.loopEntry then
 		channel = Curves.loopModifier(channel, channel.loopEntry)
 	end
@@ -1442,6 +1642,32 @@ local QUATERNION_IDS = { "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 local QUATERNION_AXES = { "w", "x", "y", "z" }
 local SCALE_IDS = { "scale_x", "scale_y", "scale_z" }
 
+ 
+ 
+function Curves.fullTransform(bucket, time, motor, loopEndTime)
+	local entry = Curves.compile(bucket)
+	if
+		not entry.fullQuaternionTransform
+		or motor and motor:GetAttribute("EclipseChannelDisabledAny") == true
+	then
+		return nil
+	end
+
+	local channels = entry.channels
+	local rotation = entry.alignedQuaternion or channels
+	local q = Quaternion.normalize({
+		w = Curves.value(rotation.qrot_w, time, loopEndTime),
+		x = Curves.value(rotation.qrot_x, time, loopEndTime),
+		y = Curves.value(rotation.qrot_y, time, loopEndTime),
+		z = Curves.value(rotation.qrot_z, time, loopEndTime),
+	})
+	return CFrame.new(
+		Curves.value(channels.loc_x, time, loopEndTime),
+		Curves.value(channels.loc_y, time, loopEndTime),
+		Curves.value(channels.loc_z, time, loopEndTime)
+	) * CFrame.new(0, 0, 0, q.x, q.y, q.z, q.w)
+end
+
 function Curves.cframe(bucket, time, base, motor, loopEndTime, rest)
 	local entry = Curves.compile(bucket)
 	if not entry.hasGraph then
@@ -1507,8 +1733,10 @@ function Curves.cframe(bucket, time, base, motor, loopEndTime, rest)
 			if
 				entry.channels[id]
 				and not (anyDisabled and motor:GetAttribute("EclipseChannelDisabled_" .. id))
+				and not Curves.preservesRotation(entry.channels[id], time, loopEndTime)
 			then
-				q[axis] = Curves.value(aligned and aligned[id] or entry.channels[id], time, loopEndTime)
+				q[axis] =
+					Curves.value(aligned and aligned[id] or entry.channels[id], time, loopEndTime)
 			end
 		end
 

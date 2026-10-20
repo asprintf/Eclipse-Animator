@@ -32,7 +32,7 @@ local pendingCommand
 
 local function active()
 	return refs
-        and not refs.State.LimbPointSetupActive
+		and not refs.State.LimbPointSetupActive
 		and refs.ScreenGui.Enabled
 		and (
 			refs.AnimatorFrame.Visible
@@ -67,19 +67,33 @@ local function request(path, body)
 
 	if not ok or not result.Success then
 		if not ok then
-            local message = string.lower(tostring(result))
-            if string.find(message, "permission", 1, true) or string.find(message, "denied", 1, true) or string.find(message, "not allowed", 1, true) then
-                accessError = "Allow Eclipse Animator HTTP access to 127.0.0.1 in Studio's plugin permissions, then retry."
-            elseif string.find(message, "connectfail", 1, true) then
-                accessError = "No connection to Eclipse Video on port 49185. Open the companion, then retry."
-            elseif string.find(message, "timedout", 1, true) or string.find(message, "timeout", 1, true) then
-                accessError = "Eclipse Video did not respond. Restart the companion, then retry."
-            else
-                accessError = "Studio could not reach Eclipse Video. Check the companion and plugin HTTP permissions, then retry."
-            end
+			local message = string.lower(tostring(result))
+			if
+				string.find(message, "permission", 1, true)
+				or string.find(message, "denied", 1, true)
+				or string.find(message, "not allowed", 1, true)
+			then
+				accessError =
+					"Allow Eclipse Animator HTTP access to 127.0.0.1 in Studio's plugin permissions, then retry."
+			elseif string.find(message, "connectfail", 1, true) then
+				accessError =
+					"No connection to Eclipse Video on port 49185. Open the companion, then retry."
+			elseif
+				string.find(message, "timedout", 1, true)
+				or string.find(message, "timeout", 1, true)
+			then
+				accessError = "Eclipse Video did not respond. Restart the companion, then retry."
+			else
+				accessError =
+					"Studio could not reach Eclipse Video. Check the companion and plugin HTTP permissions, then retry."
+			end
 		end
 
-        if ok then accessError = "Eclipse Video returned HTTP " .. tostring(result.StatusCode) .. ". Retry the connection." end
+		if ok then
+			accessError = "Eclipse Video returned HTTP "
+				.. tostring(result.StatusCode)
+				.. ". Retry the connection."
+		end
 		if ok and (result.StatusCode == 403 or result.StatusCode == 401) then
 			accessError = "The companion rejected the connection. Restart it, then retry."
 			local parsed, data = pcall(Http.JSONDecode, Http, result.Body)
@@ -88,7 +102,11 @@ local function request(path, body)
 			end
 		end
 
-		if not connected or os.clock() - lastSuccess >= 6 or ok and (result.StatusCode == 403 or result.StatusCode == 401) then
+		if
+			not connected
+			or os.clock() - lastSuccess >= 6
+			or ok and (result.StatusCode == 403 or result.StatusCode == 401)
+		then
 			connected = false
 			response = nil
 			changed()
@@ -98,10 +116,11 @@ local function request(path, body)
 
 	local parsed, data = pcall(Http.JSONDecode, Http, result.Body)
 	if not parsed or typeof(data) ~= "table" then
-        accessError = "The local service returned an invalid response. Restart Eclipse Video, then retry."
+		accessError =
+			"The local service returned an invalid response. Restart Eclipse Video, then retry."
 		connected = false
-        response = nil
-        changed()
+		response = nil
+		changed()
 		return nil
 	end
 
@@ -130,8 +149,8 @@ local function hello()
 	if data.app ~= "Eclipse Video" or data.protocol ~= 1 then
 		connected = false
 		ownsSession = false
-        accessError = "Port 49185 is not responding as Eclipse Video. Check which app is using it."
-        changed()
+		accessError = "Port 49185 is not responding as Eclipse Video. Check which app is using it."
+		changed()
 		return false
 	end
 
@@ -278,21 +297,23 @@ function Video.subscribe(callback)
 end
 
 function Video.retry()
-    if closed then return end
-    enabled = true
-    connected = false
-    accessError = nil
-    lastHello = 0
-    nextSend = 0
-    refs.Plugin:SetSetting("EclipseVideoSync", true)
-    changed()
+	if closed then
+		return
+	end
+	enabled = true
+	connected = false
+	accessError = nil
+	lastHello = 0
+	nextSend = 0
+	refs.Plugin:SetSetting("EclipseVideoSync", true)
+	changed()
 end
 
 function Video.setEnabled(value)
 	enabled = value
 	if not enabled then
 		lastStart = nil
-        accessError = nil
+		accessError = nil
 	end
 
 	refs.Plugin:SetSetting("EclipseVideoSync", enabled)
@@ -306,7 +327,9 @@ end
 
 function Video.prepare(timeline, position, isCurrent)
 	if
-		not enabled
+		closed
+		or not active()
+		or not enabled
 		or not connected
 		or not response
 		or not response.ready
@@ -451,7 +474,7 @@ function Video.init(options)
 					return
 				end
 
-				if available then
+				if available and enabled and active() then
 					local timeline = refs.State.Timeline
 					local data = pendingCommand or state("state", timeline)
 					pendingCommand = nil

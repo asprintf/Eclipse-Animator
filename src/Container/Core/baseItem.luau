@@ -359,6 +359,12 @@ function item.initialize(
 	self.transformChannelsOpen = false
 	self.transformChannelItems = nil
 
+	table.insert(
+		self.connections,
+		self.moreButton.MouseEnter:Connect(function()
+			require("ExpandTracks").enter(self)
+		end)
+	)
 	self.trackName = trackName
 	self.uiElement = uiElement
 	self.trackElement = trackElement
@@ -367,12 +373,12 @@ function item.initialize(
 
 	table.insert(
 		self.connections,
-		self.moreButton.MouseButton1Click:Connect(function()
+		self.moreButton.MouseButton1Down:Connect(function()
 			if not self.moreButton.Active then
 				return
 			end
 
-			self:setOpenState(not self.openedState)
+			require("ExpandTracks").begin(self)
 		end)
 	)
 
@@ -689,7 +695,7 @@ function item:bindIKControl()
 
 	local motor = self:fetchMotor()
 	local rig = self.grandpa and self.grandpa.linkedRigInstance
-	if not motor or not LimbIK.chain(rig, motor) then
+	if not motor or not (LimbIK.chain(rig, motor) or require("customRest").canSetup(rig, motor)) then
 		return
 	end
 
@@ -712,6 +718,14 @@ function item:bindIKControl()
 	table.insert(
 		self.connections,
 		button.MouseButton1Click:Connect(function()
+			if motor:GetAttribute("EclipseDisabled") or timeline:IsExportLocked() then
+				return
+			end
+			if not LimbIK.chain(rig, motor) then
+				local owner = require("customRest").setup(motor, rig)
+				if not owner then return end
+				motor = owner
+			end
 			timeline:SwitchIKAtCurrentTime(motor, rig)
 		end)
 	)
@@ -1016,9 +1030,14 @@ function item:onNameClicked()
 		or kind == "folder"
 		or kind == "properties"
 		or kind == "armature"
-		or kind == "faces"
 		or kind == "subtitles"
-		or (not self.trackIsMaster and not motor and kind ~= "cameraattach" and kind ~= "events")
+		or (
+			not self.trackIsMaster
+			and not motor
+			and kind ~= "cameraattach"
+			and kind ~= "events"
+			and kind ~= "faces"
+		)
 	then
 		rig._keyNameClick = nil
 		return
@@ -1038,6 +1057,16 @@ function item:onNameClicked()
 					owner,
 					timeline:TimeToFrame(timeline:GetState().CurrentTime),
 					true
+				)
+			end
+		elseif kind == "faces" then
+			local timeline = rig.refs.Timeline
+			local owner = self.grandpa and self.grandpa.linkedRigInstance
+			if owner then
+				require("Faces").record(
+					timeline,
+					owner,
+					timeline:TimeToFrame(timeline:GetState().CurrentTime)
 				)
 			end
 		elseif kind == "cameraattach" then
@@ -1239,6 +1268,10 @@ function item:fetchBone()
 end
 
 function item:selectBone()
+	if self.itemKind == "faces" then
+		self.rigModule:SetSingleItemSelection(self)
+		return
+	end
 	if self.itemKind == "events" or self.itemKind == "subtitles" or self.itemKind == "faces" then
 		return
 	end

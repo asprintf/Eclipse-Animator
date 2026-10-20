@@ -492,6 +492,10 @@ function Window.open()
 		UDim2.new(),
 		213
 	)
+	local importFOV = Chrome.menuButton(frame, "AddBlenderCameraFOV", "ADD BLENDER CAMERA FOV", UDim2.new(), UDim2.new(), 213)
+	importFOV.Activated:Connect(function()
+		require("BlenderFOV").open(refs)
+	end)
 	local toolsHint = label(
 		frame,
 		"ToolsHint",
@@ -1103,7 +1107,8 @@ function Window.open()
 		place(accessoryLabel, 12, 344, width - 24, 30)
 		place(pick, 12, 382, 130, 28)
 		place(exportAccessory, 150, 382, width - 162, 28)
-		place(toolsHint, 12, 418, width - 24, math.max(28, height - 480))
+		place(importFOV, 12, 418, width - 24, 28)
+		place(toolsHint, 12, 454, width - 24, math.max(28, height - 516))
 		place(tooltip, math.max(12, width - 322), 208, math.min(310, width - 24), 70)
 		for _, item in
 			{
@@ -1137,6 +1142,7 @@ function Window.open()
 				pick,
 				accessoryLabel,
 				exportAccessory,
+				importFOV,
 				toolsHint,
 				rigToolsHeading,
 				accessoryHeading,

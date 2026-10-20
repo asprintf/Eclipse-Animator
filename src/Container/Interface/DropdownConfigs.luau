@@ -37,6 +37,13 @@ local Dropdowns = {
 				iconSize = { 0.12, 0.75 },
 				submenu = true,
 			},
+			{
+				id = "EditAfterimage",
+				text = "Edit Afterimage",
+				action = "EditAfterimage",
+				icon = "rbxassetid://89283169942440",
+				iconSize = { 0.12, 0.75 },
+			},
 			"divider",
 			{
 				id = "StretchFrames",
@@ -251,6 +258,11 @@ Dropdowns.MenuFile = {
 			iconSize = { 0.12, 0.8 },
 			compactIconSize = 20,
 		},
+		{
+			id = "SaveActiveRigAnimation",
+			text = "Save Active Rig Animation",
+			icon = "rbxassetid://137968069700447",
+		},
 		{ id = "Recovery", text = "Recovery...", icon = "rbxassetid://93773231389948" },
 		"divider",
 		{ id = "ImportToRig", text = "Import to Rig", icon = "rbxassetid://71933542963635" },
@@ -286,6 +298,12 @@ Dropdowns.MenuEffects = {
 				0.16,
 				1,
 			},
+		},
+		{
+			id = "AddAfterimage",
+			text = "Afterimage",
+			icon = "rbxassetid://89283169942440",
+			iconSize = { 0.16, 0.95 },
 		},
 		{
 			id = "AddVignette",
@@ -340,6 +358,12 @@ Dropdowns.MenuItem = {
 		{
 			id = "AddCamera",
 			text = "Add Camera",
+			icon = "rbxassetid://132110507088694",
+			iconSize = { 0.12, 0.75 },
+		},
+		{
+			id = "AddBlenderCameraFOV",
+			text = "Add Blender Camera FOV",
 			icon = "rbxassetid://132110507088694",
 			iconSize = { 0.12, 0.75 },
 		},
@@ -502,7 +526,14 @@ Dropdowns.MenuRig = {
 			iconSize = { 0.12, 0.8 },
 			compactIconSize = 20,
 		},
-		{ id = "RigIKTools", text = "IK", submenu = true, icon = "rbxassetid://75402336829835", fallbackVectorIcon = "AutoIK", iconSize = {0.8, 0.8} },
+		{
+			id = "RigIKTools",
+			text = "IK",
+			submenu = true,
+			icon = "rbxassetid://75402336829835",
+			fallbackVectorIcon = "AutoIK",
+			iconSize = { 0.8, 0.8 },
+		},
 		{
 			id = "SmartBone",
 			text = "Bone Dynamics",
@@ -522,8 +553,13 @@ Dropdowns.MenuRig = {
 			icon = "rbxassetid://80181670424755",
 			iconSize = { 0.12, 0.8 },
 		},
-		{ id = "RigArmatureTools", text = "Armature", submenu = true, icon = "rbxassetid://116985864465063", iconSize = {0.12, 0.8} },
-
+		{
+			id = "RigArmatureTools",
+			text = "Armature",
+			submenu = true,
+			icon = "rbxassetid://116985864465063",
+			iconSize = { 0.12, 0.8 },
+		},
 
 		"divider",
 		{
@@ -542,9 +578,16 @@ Dropdowns.MenuRig = {
 }
 
 Dropdowns.MenuRigIK = {
-    width = 178, menubar = "RIG_IK",
-    rows = {
-        { id = "LimbIKSetup", text = "Set Up IK", icon = "rbxassetid://75402336829835", fallbackVectorIcon = "AutoIK", iconSize = {0.8, 0.8} },
+	width = 178,
+	menubar = "RIG_IK",
+	rows = {
+		{
+			id = "LimbIKSetup",
+			text = "Set Up IK",
+			icon = "rbxassetid://75402336829835",
+			fallbackVectorIcon = "AutoIK",
+			iconSize = { 0.8, 0.8 },
+		},
 		{
 			id = "AutoIK",
 			text = "Auto IK (Custom)",
@@ -552,11 +595,12 @@ Dropdowns.MenuRigIK = {
 			fallbackVectorIcon = "AutoIK",
 			iconSize = { 0.8, 0.8 },
 		},
-    },
+	},
 }
 Dropdowns.MenuRigArmature = {
-    width = 180, menubar = "RIG_ARMATURE",
-    rows = {
+	width = 180,
+	menubar = "RIG_ARMATURE",
+	rows = {
 		{
 			id = "AddArmature",
 			text = "Add Armature",
@@ -575,7 +619,7 @@ Dropdowns.MenuRigArmature = {
 			icon = "rbxassetid://119513105993521",
 			iconSize = { 0.12, 0.8 },
 		},
-    },
+	},
 }
 
 Dropdowns.MenuView = {
@@ -611,7 +655,15 @@ Dropdowns.MenuView = {
 			settingsAction = "MovementGridSettings",
 		},
 		"divider",
-		{ id = "GreenScreen", text = "Green Screen", checkable = true, leftCheck = true, icon = "rbxassetid://116082217161585", iconSize = { 0.12, 0.75 }, iconColor = Color3.new(1, 1, 1) },
+		{
+			id = "GreenScreen",
+			text = "Green Screen",
+			checkable = true,
+			leftCheck = true,
+			icon = "rbxassetid://116082217161585",
+			iconSize = { 0.12, 0.75 },
+			iconColor = Color3.new(1, 1, 1),
+		},
 		{
 			id = "EclipseVideo",
 			text = "Eclipse Video",

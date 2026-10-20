@@ -7,6 +7,7 @@ local Timing = require("Timing")
 
 local RunService = game:GetService("RunService")
 local Simulation = {}
+local Options = require("PhysicsOptions")
 local Path = require("Path")
 const REST_SPEED = 0.05
 const COLLAPSE_SPIN = 1.2
@@ -18,6 +19,7 @@ local function finite(value, low, high)
 end
 
 function Simulation.validate(bodies, settings)
+	Options.validate(settings)
 	assert(#bodies > 0, "add at least one physics part")
 	assert(
 		finite(settings.first, 0, 100000) and settings.first % 1 == 0,
@@ -110,6 +112,7 @@ function Simulation.validate(bodies, settings)
 end
 
 function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
+	local events = Options.schedule(settings, bodies)
 	Simulation.validate(bodies, settings)
 	assert(not RunService:IsRunning(), "stop the Studio playtest before simulating")
 	local folder = Instance.new("Folder")
@@ -207,8 +210,16 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			groups[group] = groups[group] or {}
 			table.insert(groups[group], part)
 			initialVelocity[part] = {
-				linear = settings.velocity + (settings.inherit and body.velocity or Vector3.zero),
-				angular = settings.inherit and body.angular or Vector3.zero,
+				linear = Options.world(
+					settings.velocity,
+					settings.pushSpace,
+					body.basis or body.frame
+				) + (settings.inherit and body.velocity or Vector3.zero),
+				angular = Options.world(
+					(settings.angularVelocity or Vector3.zero) * (2 * math.pi),
+					settings.spinSpace,
+					body.basis or body.frame
+				) + (settings.inherit and body.angular or Vector3.zero),
 			}
 			budget(settings.first)
 		end
@@ -426,7 +437,8 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			const probe = Instance.new("Part")
 			probe.Name = "EclipsePhysicsProbe"
 			probe.Size = Vector3.one * 0.2
-			probe.CFrame = CFrame.new(0, math.max(1000, workspace.FallenPartsDestroyHeight + 100), 0)
+			probe.CFrame =
+				CFrame.new(0, math.max(1000, workspace.FallenPartsDestroyHeight + 100), 0)
 			probe.Anchored, probe.Transparency, probe.Locked = false, 1, true
 			probe.CanCollide, probe.CanTouch, probe.CanQuery, probe.CastShadow =
 				false, false, false, false
@@ -443,7 +455,10 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 			report.frozen = probe.Position == origin
 			probe:Destroy()
-			assert(not report.frozen, "Studio did not advance the physics startup test within 3 seconds. The simulation was stopped; your previous simulation and animation are unchanged.")
+			assert(
+				not report.frozen,
+				"Studio did not advance the physics startup test within 3 seconds. The simulation was stopped; your previous simulation and animation are unchanged."
+			)
 			awake = true
 		end
 
@@ -793,6 +808,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				end
 			end
 
+			Options.release(events[frame], bodies, bySource, retired, release)
 			if #released > 0 then
 				if not step then
 					RunService.Heartbeat:Wait()
@@ -813,6 +829,7 @@ function Simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				awaken(frame)
 			end
 
+			Options.apply(events[frame], bodies, bySource, retired)
 			for _, impulse in impulses do
 				local part = impulse.part
 				if retired[part] then

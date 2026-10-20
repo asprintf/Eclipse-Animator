@@ -184,6 +184,55 @@ local function restoreSelection()
 	end
 end
 
+local function nativeDockSelectAll()
+	if not UserInputService.isDockKeyboardFocused() or UserInputService.isPointerHeld() then
+		return false
+	end
+	 
+	 
+	local selected = {}
+	local selection = Selection:Get()
+	for _, object in selection do
+		if object.Parent ~= workspace and object.Parent ~= game then
+			return false
+		end
+		selected[object] = true
+	end
+	if not next(selected) then
+		return false
+	end
+	local function selectable(root)
+		if root:IsA("BasePart") and not root.Locked then
+			return true
+		end
+		for _, child in root:GetDescendants() do
+			if child:IsA("BasePart") and not child.Locked then
+				return true
+			end
+		end
+		return false
+	end
+	local roots = workspace:GetChildren()
+	local allRoots = true
+	for _, root in roots do
+		allRoots = allRoots and selected[root] == true
+	end
+	if allRoots then
+		return selected[workspace] == true or #selection == #roots
+	end
+	for _, object in selection do
+		if object.Parent ~= workspace then
+			return false
+		end
+	end
+	for _, root in roots do
+		if selectable(root) ~= (selected[root] == true) then
+			return false
+		end
+	end
+	return true
+end
+
 function EditShortcuts.init(plugin)
 	if #connections > 0 then
 		return
@@ -205,13 +254,26 @@ function EditShortcuts.init(plugin)
 
 		guardStudioDelete(input)
 
-		if Shortcuts.matches("SelectAll", input) then
+		if
+			Shortcuts.matches("SelectAll", input)
+			or input.KeyCode == Enum.KeyCode.A and isStudioSelectAll()
+		then
 			chordWasDown = true
 			selectAll()
 			restoreSelection()
 		end
 	end
 
+	table.insert(
+		connections,
+		UserInputService.SelectAllRequested:Connect(function()
+			if syncOwnership() then
+				handled = false
+				selectAll()
+				restoreSelection()
+			end
+		end)
+	)
 	table.insert(connections, NativeInput.InputBegan:Connect(began))
 	table.insert(
 		connections,
@@ -232,7 +294,7 @@ function EditShortcuts.init(plugin)
 		game:GetService("RunService").Heartbeat:Connect(function()
 			local active = syncOwnership()
 			keysSelected = active and timelineKeysSelected()
-			local down = active and Shortcuts.isDown("SelectAll")
+			local down = active and (Shortcuts.isDown("SelectAll") or isStudioSelectAll())
 			if down and not chordWasDown then
 				selectAll()
 				restoreSelection()
@@ -278,9 +340,13 @@ function EditShortcuts.init(plugin)
 				return
 			end
 
-			local chord = Shortcuts.isDown("SelectAll") or isStudioSelectAll()
+			local native = active and nativeDockSelectAll()
+			local chord = Shortcuts.isDown("SelectAll") or isStudioSelectAll() or native
 			if active and (chord or os.clock() < guardUntil) then
 				if chord then
+					if native then
+						handled = false
+					end
 					chordWasDown = true
 					selectAll()
 				end
@@ -294,7 +360,7 @@ function EditShortcuts.init(plugin)
 	table.insert(
 		connections,
 		UserInputService.InputEnded:Connect(function(input)
-			if Shortcuts.isKey("SelectAll", input.KeyCode) then
+			if Shortcuts.isKey("SelectAll", input.KeyCode) or input.KeyCode == Enum.KeyCode.A then
 				handled, chordWasDown = false, false
 			end
 		end)

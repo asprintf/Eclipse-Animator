@@ -144,11 +144,15 @@ local function syncFrames(image, state)
 end
 
 local function queueSync(image, state)
-	if state.syncQueued then return end
+	if state.syncQueued then
+		return
+	end
 	state.syncQueued = true
 	task.defer(function()
 		state.syncQueued = false
-		if targets[image] == state then syncFrames(image, state) end
+		if targets[image] == state then
+			syncFrames(image, state)
+		end
 	end)
 end
 
@@ -160,7 +164,9 @@ local function transparency(image, state, value)
 end
 
 local function ready(id)
-	if LocalGif.is(id) then return LocalGif.ready(id) end
+	if LocalGif.is(id) then
+		return LocalGif.ready(id)
+	end
 	if loaded[id] then
 		return true
 	end
@@ -175,15 +181,30 @@ local function ready(id)
 end
 
 local function unavailable(stream)
-	if stream.count == 0 or stream.unavailableNotified or stream.noticePending or stream.presented then return end
+	if
+		stream.count == 0
+		or stream.unavailableNotified
+		or stream.noticePending
+		or stream.presented
+	then
+		return
+	end
 	stream.noticePending = task.delay(15, function()
 		stream.noticePending = nil
-		if stream.count == 0 or stream.presented or not next(stream.active) then return end
+		if stream.count == 0 or stream.presented or not next(stream.active) then
+			return
+		end
 		for _, frame in stream.frames do
-			if ready(frame.image) then return end
+			if ready(frame.image) then
+				return
+			end
 		end
 		stream.unavailableNotified = true
-		require("Notification").show("GIF ACCESS", "You will not see these gifs unless you're in your own place, share access, or make them open use!", 5)
+		require("Notification").show(
+			"GIF ACCESS",
+			"You will not see these gifs unless you're in your own place, share access, or make them open use!",
+			5
+		)
 	end)
 end
 
@@ -197,7 +218,9 @@ local function requestFrame(image, state, index, now)
 	end
 
 	local id = state.stream.frames[index].image
-	if state.loading[id] or now < (state.retryAt[id] or 0) then return end
+	if state.loading[id] or now < (state.retryAt[id] or 0) then
+		return
+	end
 	local available = ready(id)
 	if not available and not state.loading[id] then
 		local worker
@@ -206,7 +229,9 @@ local function requestFrame(image, state, index, now)
 			image.Image = KoiImages.resolve(id)
 			state.loadObjects[image] = true
 			local timeout = task.delay(15, function()
-				if state.loading[id] == worker then unavailable(state.stream) end
+				if state.loading[id] == worker then
+					unavailable(state.stream)
+				end
 			end)
 			state.stream.timeouts[id] = timeout
 			pcall(function()
@@ -218,8 +243,12 @@ local function requestFrame(image, state, index, now)
 			end)
 			pcall(task.cancel, timeout)
 			state.stream.timeouts[id] = nil
-			if image.IsLoaded then loaded[id] = true end
-			if not ready(id) then unavailable(state.stream) end
+			if image.IsLoaded then
+				loaded[id] = true
+			end
+			if not ready(id) then
+				unavailable(state.stream)
+			end
 			state.loadObjects[image] = nil
 			image:Destroy()
 			state.loading[id] = nil
@@ -240,7 +269,9 @@ local function requestFrame(image, state, index, now)
 	state.requestedAt = now
 	state.pendingImage = label
 	state.readyAfter = presentationTick + (LocalGif.is(id) and 0 or 2)
-	if state.stream.localGif then state.nextAt = now end
+	if state.stream.localGif then
+		state.nextAt = now
+	end
 end
 
 local function present(image, state, now)
@@ -249,8 +280,22 @@ local function present(image, state, now)
 	end
 
 	local target = state.pendingImage
-	if not target or presentationTick < (state.readyAfter or 0) or not (LocalGif.is(state.stream.frames[state.pending].image) or target.IsLoaded) then
-		if now - state.requestedAt >= 15 then unavailable(state.stream) end
+	if
+		not target
+		or presentationTick < (state.readyAfter or 0)
+		or not (LocalGif.is(state.stream.frames[state.pending].image) or target.IsLoaded)
+	then
+		if now - state.requestedAt >= 15 then
+			unavailable(state.stream)
+			local failed = state.stream.frames[state.pending].image
+			state.retryAt[failed] = now + 5
+			if target and target ~= state.front then
+				target.Visible = false
+			end
+			state.cursor = state.pending
+			state.pending, state.pendingImage = nil, nil
+			state.nextAt = now
+		end
 		return
 	end
 
@@ -283,7 +328,9 @@ function Gif.step(now)
 				local index = frameAt(stream, now)
 				requestFrame(image, state, index, now)
 				present(image, state, now)
-				if #stream.frames == 1 and state.index then stream.active[image] = nil end
+				if #stream.frames == 1 and state.index then
+					stream.active[image] = nil
+				end
 				continue
 			end
 			present(image, state, now)
@@ -404,18 +451,23 @@ local function unbind(image)
 	end
 
 	if stream.count == 0 then
-		if stream.noticePending then pcall(task.cancel, stream.noticePending) stream.noticePending = nil end
-		for _, timeout in stream.timeouts do pcall(task.cancel, timeout) end
+		if stream.noticePending then
+			pcall(task.cancel, stream.noticePending)
+			stream.noticePending = nil
+		end
+		for _, timeout in stream.timeouts do
+			pcall(task.cancel, timeout)
+		end
 		table.clear(stream.timeouts)
 		for _, worker in state.loading do
 			pcall(task.cancel, worker)
 		end
-	
+
 		table.clear(state.loading)
 		for image in state.loadObjects do
 			image:Destroy()
 		end
-	
+
 		table.clear(state.loadObjects)
 		streams[state.signature] = nil
 	end
@@ -473,7 +525,12 @@ function Gif.bind(image, rawFrames)
 		end
 
 		stream.localGif = true
-		for _, frame in frames do if not LocalGif.is(frame.image) then stream.localGif = false break end end
+		for _, frame in frames do
+			if not LocalGif.is(frame.image) then
+				stream.localGif = false
+				break
+			end
+		end
 		streams[signature] = stream
 	end
 
@@ -491,7 +548,6 @@ function Gif.bind(image, rawFrames)
 	targets[image] = state
 	image:SetAttribute("EclipseGifManaged", true)
 	stream.count += 1
-	transparency(image, state, 1)
 
 	local function ancestry()
 		for _, connection in state.ancestors do
@@ -641,7 +697,9 @@ function Gif.preload(frames, progress, cancelled)
 			local label = Instance.new("ImageLabel")
 			local ok = pcall(LocalGif.apply, label, id)
 			label:Destroy()
-			if not ok then return false, "failed", id end
+			if not ok then
+				return false, "failed", id
+			end
 			loaded[id] = true
 		end
 		if loaded[id] then
@@ -787,7 +845,9 @@ function Gif.preload(frames, progress, cancelled)
 end
 
 function Gif.loadMessage(reason, id)
-	if LocalGif.is(id) then return "This local GIF could not be loaded. Import its GIF file again." end
+	if LocalGif.is(id) then
+		return "This local GIF could not be loaded. Import its GIF file again."
+	end
 	if reason == "cancelled" then
 		return "Image loading was canceled. Your frames are still here."
 	end

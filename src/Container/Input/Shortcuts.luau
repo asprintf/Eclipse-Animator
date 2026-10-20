@@ -158,7 +158,11 @@ function Shortcuts.init(refs)
 
 	if ok and type(saved) == "table" then
 		for id, value in saved do
-			if byId[id] and type(value) == "table" and (value.Key == "LeftSuper" or value.Key == "RightSuper") then
+			if
+				byId[id]
+				and type(value) == "table"
+				and (value.Key == "LeftSuper" or value.Key == "RightSuper")
+			then
 				saved[id] = { Key = false, Modifiers = {} }
 			end
 		end
@@ -406,6 +410,12 @@ function Shortcuts.init(refs)
 		end
 	end
 
+	if
+		saved.ToggleCameraView == nil
+		and #Shortcuts.conflicts("ToggleCameraView", values.ToggleCameraView) > 0
+	then
+		values.ToggleCameraView = { Key = false, Modifiers = {} }
+	end
 	notify()
 end
 
@@ -824,11 +834,13 @@ local legacyBindings = {
 }
 
 function Shortcuts.applyLegacy()
-    local changes = {}
-    for id, chord in legacyBindings do
-        if byId[id] then changes[id] = copy(chord) end
-    end
-    return Shortcuts.setMany(changes, true)
+	local changes = {}
+	for id, chord in legacyBindings do
+		if byId[id] then
+			changes[id] = copy(chord)
+		end
+	end
+	return Shortcuts.setMany(changes, true)
 end
 
 return Shortcuts

@@ -22,7 +22,7 @@ function R6TorsoSolver.controlFrame(base, height, spine, upper, kind)
 		return torso
 	end
 
-	return CFrame.new(upper.Position - torso.UpVector * 0.15) * torso.Rotation
+	return torso * CFrame.new(0, height * 0.5 - 0.15, 0)
 end
 
 function R6TorsoSolver.controlValue(base, height, spine, upper, kind, value)

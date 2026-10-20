@@ -390,7 +390,8 @@ return function(Timeline)
 		return {
 			Image = resolveKeyframeShape(key, key.Motor),
 			ImageColor3 = KeyframePolicy.isDisabled(key, lane) and Color3.fromRGB(100, 106, 108)
-				or KeyColors.get(key, lane) or KEYFRAME_HANDLE_DEFAULT[resolveHandleType(key)],
+				or KeyColors.get(key, lane)
+				or KEYFRAME_HANDLE_DEFAULT[resolveHandleType(key)],
 		}
 	end
 
@@ -459,9 +460,13 @@ return function(Timeline)
 			else
 				local handleType = resolveHandleType(keyData)
 				if isHovered then
-					imageObj.ImageColor3 = hoverOverride or KeyColors.get(keyData, nil, true) or KEYFRAME_HANDLE_HOVER[handleType]
+					imageObj.ImageColor3 = hoverOverride
+						or KeyColors.get(keyData, nil, true)
+						or KEYFRAME_HANDLE_HOVER[handleType]
 				else
-					imageObj.ImageColor3 = colorOverride or KeyColors.get(keyData) or KEYFRAME_HANDLE_DEFAULT[handleType]
+					imageObj.ImageColor3 = colorOverride
+						or KeyColors.get(keyData)
+						or KEYFRAME_HANDLE_DEFAULT[handleType]
 				end
 			end
 		end
@@ -551,6 +556,7 @@ return function(Timeline)
 				snap[frame] = {
 					Frame = frame,
 					Time = kd.Time,
+					Authored = kd.Authored,
 					Disabled = kd.Disabled,
 					KeyGroups = KeyGroups.clone(kd.KeyGroups),
 					WholePoseScale = GraphCurves.clone(kd.WholePoseScale),
@@ -673,6 +679,7 @@ return function(Timeline)
 				Frame = frame,
 				Time = frame / TimelineState.FPS,
 				Disabled = entry.Disabled,
+				Authored = entry.Authored,
 				KeyGroups = KeyGroups.clone(entry.KeyGroups),
 				WholePoseScale = GraphCurves.clone(entry.WholePoseScale),
 				PhysicsLead = GraphCurves.clone(entry.PhysicsLead),
@@ -1131,9 +1138,11 @@ return function(Timeline)
 			else
 				local handleType = resolveHandleType(keyData)
 				if isHovered then
-					imgObj.ImageColor3 = KeyColors.get(keyData, channelId, true) or KEYFRAME_HANDLE_HOVER[handleType]
+					imgObj.ImageColor3 = KeyColors.get(keyData, channelId, true)
+						or KEYFRAME_HANDLE_HOVER[handleType]
 				else
-					imgObj.ImageColor3 = KeyColors.get(keyData, channelId) or KEYFRAME_HANDLE_DEFAULT[handleType]
+					imgObj.ImageColor3 = KeyColors.get(keyData, channelId)
+						or KEYFRAME_HANDLE_DEFAULT[handleType]
 				end
 			end
 
@@ -2161,7 +2170,108 @@ return function(Timeline)
 	end
 
 	function Timeline:ResetDeletedFirstTransformKey(motor, key, selected)
-		return nil
+		if
+			not key
+			or key.Frame ~= 0
+			or not KeyframePolicy.channelsEnabled()
+			or Properties.is(motor)
+			or CameraRig.isFov(motor)
+		then
+			return nil
+		end
+
+		if TimelineState.AnimationLayers and require("Layers").active(TimelineState, motor).id ~= "base" then
+			return nil
+		end
+
+		local rest = TimelineState.DefaultPose[motor]
+		if not rest then
+			return nil
+		end
+
+		local copy = table.clone(key)
+		copy.Channels = GraphCurves.clone(key.Channels or {})
+		copy.GraphCurves = GraphCurves.clone(key.GraphCurves)
+		copy.WholePoseScale = GraphCurves.clone(key.WholePoseScale)
+		local defaults = decomposeC0(rest)
+		local order = GraphCurves.rotationOrder(TimelineState.Keyframes[motor])
+		local ex, ey, ez = GraphCurves.euler(rest, order)
+		local x, y, z = math.rad(ex), math.rad(ey), math.rad(ez)
+		defaults.rot_x, defaults.rot_y, defaults.rot_z = math.deg(x), math.deg(y), math.deg(z)
+		for id, value in defaults do
+			if
+				(not selected or selected[id])
+				and KeyframePolicy.channelAvailable(motor, id)
+				and (
+					id:sub(1, 4) ~= "rot_"
+					or (key.Channels and key.Channels[id])
+					or (key.GraphCurves and key.GraphCurves[id])
+				)
+			then
+				copy.Channels[id] = { Value = value }
+				if copy.GraphCurves and copy.GraphCurves[id] then
+					local point = GraphCurves.newPoint(copy, id)
+					point.Value = value
+					point.RotationOrder = id:sub(1, 4) == "rot_" and order or nil
+					copy.GraphCurves[id] = point
+				end
+
+				if copy.WholePoseScale and id:sub(1, 6) == "scale_" then
+					copy.WholePoseScale[id] = value
+				end
+			end
+		end
+
+		if not selected then
+			copy.Authored = nil
+			copy.C0, copy.ChannelPoseC0, copy.Position, copy.Rotation =
+				rest, nil, rest.Position, rest.Rotation
+			copy.WholePoseScale = { scale_x = 1, scale_y = 1, scale_z = 1 }
+			copy.Parented = TimelineState.ParentingDefaults[motor] ~= false
+			copy.WorldCFrame = not copy.Parented and TimelineState.DefaultWorldPose[motor] or nil
+			copy.MasterWorld = nil
+			copy.PhysicsLead, copy.PhysicsTail = nil, nil
+
+			for _, field in
+				{
+					"CamTargetParent",
+					"CamTargetAnchor",
+					"CamAttachTarget",
+					"CamTargetEnabled",
+					"CamTrackTo",
+					"IK",
+					"IKTarget",
+					"IKPole",
+					"IKBaseC0",
+					"IKBaseWorld",
+					"IKAnchor",
+					"IKRigWorld",
+					"IKRoot",
+					"IKPoleFollowsTarget",
+					"IKRestoreParented",
+					"HeadFollow",
+					"HS",
+					"HSRestoreParented",
+					"HSRotation",
+					"HSLocalRotation",
+					"PathTangentIn",
+					"PathTangentOut",
+					"BlenderCurve",
+					"BlenderSource",
+				}
+			do
+				copy[field] = nil
+			end
+		else
+			local cf = self:_reconstructC0FromKeyData(copy)
+			if cf then
+				copy.C0, copy.ChannelPoseC0, copy.Position, copy.Rotation =
+					cf, nil, cf.Position, cf.Rotation
+			end
+		end
+
+		copy.Disabled, copy.GraphOnly = nil, nil
+		return copy
 	end
 
 	local function resolveLegacyPoses(bucket)
@@ -2227,7 +2337,7 @@ return function(Timeline)
 	function Timeline:EnsureTransformChannelStarts(onlyMotor, evaluationState)
 		local TimelineState = evaluationState or TimelineState
 		local Layers = require("Layers")
-		const authoring = evaluationState == nil and onlyMotor ~= nil and KeyframePolicy.channelsEnabled()
+		const authoring = evaluationState == nil and KeyframePolicy.channelsEnabled()
 		local changed = 0
 		local poses = onlyMotor and { [onlyMotor] = TimelineState.DefaultPose[onlyMotor] }
 			or TimelineState.DefaultPose
@@ -2515,6 +2625,7 @@ return function(Timeline)
 
 		local keyData = bucket[frameNumber]
 		keyData.ChannelPoseC0 = nil
+		keyData.Authored = true
 
 		keyData.Time = frameNumber / TimelineState.FPS
 		keyData.C0 = c0
@@ -2755,6 +2866,7 @@ return function(Timeline)
 			keyData.Channels = KeyframePolicy.poseChannels(keyData, keyData.C0)
 		end
 
+		keyData.Authored = true
 		keyData.C0 = keyData.C0 or c0
 		keyData.ChannelPoseC0 = nil
 		keyData.Time = frameNumber / TimelineState.FPS
@@ -2964,9 +3076,18 @@ return function(Timeline)
 			releaseDetachedContainers()
 		end
 
+		local loadThread = MainState.LoadingProject
+			and MainState.ProjectLoadThread == coroutine.running()
+			and coroutine.isyieldable()
+		local processed = 0
 		for motor, bucket in pairs(TimelineState.Keyframes) do
 			if motor and motor.Parent and motor.Part1 then
 				for frameNumber, keyData in pairs(bucket) do
+					processed += 1
+					if loadThread and processed % 32 == 0 and MainState.ProjectWorkStep then
+						MainState.ProjectWorkStep()
+					end
+
 					keyData.Frame = frameNumber
 					keyData.Motor = motor
 					keyData.Part = motor.Part1

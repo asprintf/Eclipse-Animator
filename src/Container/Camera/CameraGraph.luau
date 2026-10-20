@@ -13,6 +13,7 @@ local UserInputService = require("UserInputService")
 local State = require("RawState")
 local AppState = require("State")
 local Theme = require("Theme")
+local PoseMirror = require("PoseMirror")
 local TweenService = game:GetService("TweenService")
 
 local PINNED_ICON = "rbxassetid://138733748032846"
@@ -366,13 +367,16 @@ return function(Timeline)
 			26
 		)
 		local graphOpen = AppState.GraphEditor and AppState.GraphEditor.isOpen() or false
-		navigation.graph.Position = UDim2.fromOffset(math.max(196, left - 28), 4)
+		navigation.graph.Position = UDim2.fromOffset(math.max(222, left - 28), 4)
 		navigation.live.Position = navigation.graph.Position - UDim2.fromOffset(26, 0)
 		navigation.library.Position = navigation.live.Position - UDim2.fromOffset(26, 0)
 		navigation.blender.Position = navigation.library.Position - UDim2.fromOffset(26, 0)
 		navigation.pencil.Position = navigation.blender.Position - UDim2.fromOffset(26, 0)
 		navigation.camera.Position = navigation.pencil.Position - UDim2.fromOffset(26, 0)
-		local filterRight = navigation.pin.Position.X.Offset + navigation.pin.Size.X.Offset
+		navigation.mirror.Position = UDim2.fromOffset(56, 4)
+		styleToggle(navigation.mirror, navigation.mirror.SelectionBorder, PoseMirror.isEnabled())
+		navigation.mirror.Icon.ImageColor3 = navigation.filter.Cursor.ImageColor3
+		local filterRight = navigation.mirror.Position.X.Offset + navigation.mirror.Size.X.Offset
 		local cameraLeft = navigation.camera.Position.X.Offset
 		navigation.filterDivider.Position = UDim2.new(0, (filterRight + cameraLeft) / 2, 0.5, 0)
 		local pencilOpen = AppState.GreasePencil and AppState.GreasePencil.isOpen() or false
@@ -640,10 +644,20 @@ return function(Timeline)
 		pin.Activated:Connect(function()
 			self:ToggleJumpPin()
 		end)
+		local mirror = pin:Clone()
+		mirror.Name = "PoseMirrorToggle"
+		mirror.Icon.Image = "rbxassetid://92137369515117"
+		mirror.Icon.Size = UDim2.fromOffset(18, 18)
+		mirror.Parent = bottom
+		mirror.Activated:Connect(function()
+			PoseMirror.toggle()
+			self:RefreshNavigation()
+		end)
 		self.navigation = {
+			mirror = mirror,
 			pin = pin,
 			root = bottom,
-			buttons = { filter, pin, pencil, blender, camera, live, library, graph },
+			buttons = { filter, pin, mirror, pencil, blender, camera, live, library, graph },
 			filterDivider = filterDivider,
 			pencil = pencil,
 			blender = blender,
@@ -668,6 +682,10 @@ return function(Timeline)
 		if hover then
 			hover:latchToInstance(pin, function()
 				return self:IsJumpPinSelectionPinned() and "Unpin bone" or "Pin bone"
+			end)
+			hover:latchToInstance(mirror, function()
+				return PoseMirror.isEnabled() and "Disable X-Axis Pose Mirror"
+					or "Enable X-Axis Pose Mirror"
 			end)
 			hover:latchToInstance(filter, "Only Show Selected")
 			hover:latchToInstance(library, "Library")

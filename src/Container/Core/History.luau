@@ -55,7 +55,9 @@ local function push(stack, item)
 end
 
 local function isActive()
-    if GraphRootState.LimbPointSetupActive then return true end
+	if GraphRootState.LimbPointSetupActive then
+		return true
+	end
 	if GraphRootState.WorkspaceSelection then
 		return false
 	end
@@ -109,7 +111,8 @@ const ARM_ECHO = 0.25
 const SHORTCUT_ECHO = 0.5
 const ARM_RETRY = 1
 const armSelection = {}
-const shortcutRoutes = { undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
+const shortcutRoutes =
+	{ undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
 local armed = false
 local armPending = false
 local armForce = false
@@ -217,7 +220,11 @@ local function trackSelection()
 		end
 
 		const parent = object.Parent
-		if parent and trackedParents[object] == nil and not (camera and object:IsDescendantOf(camera)) then
+		if
+			parent
+			and trackedParents[object] == nil
+			and not (camera and object:IsDescendantOf(camera))
+		then
 			trackObject(object, parent)
 			count += 1
 		end
@@ -267,7 +274,10 @@ local function studioChanged()
 		return undoName ~= nil and (studioEdited or deletionPending())
 	end
 
-	if redoName ~= nil and redoName == studioBase.undo or undoName ~= nil and undoName == studioBase.redo then
+	if
+		redoName ~= nil and redoName == studioBase.undo
+		or undoName ~= nil and undoName == studioBase.redo
+	then
 		return false
 	end
 
@@ -544,7 +554,12 @@ local function refreshPlacementParts(force)
 		return
 	end
 
-	if not force and not placementDirty and os.clock() < placementFullAt and not rigSetChanged(rigs) then
+	if
+		not force
+		and not placementDirty
+		and os.clock() < placementFullAt
+		and not rigSetChanged(rigs)
+	then
 		return
 	end
 
@@ -701,14 +716,22 @@ local function applyPlacement(state)
 	end
 
 	for model, scale in state.scales do
-		if model.Parent and math.abs(model:GetScale() - scale) > 1e-6 and pcall(model.ScaleTo, model, scale) then
+		if
+			model.Parent
+			and math.abs(model:GetScale() - scale) > 1e-6
+			and pcall(model.ScaleTo, model, scale)
+		then
 			applied = true
 		end
 	end
 
 	for model in state.rigid do
 		const cf = state.pivots[model]
-		if model.Parent and not model:GetPivot():FuzzyEq(cf, 1e-5) and pcall(model.PivotTo, model, cf) then
+		if
+			model.Parent
+			and not model:GetPivot():FuzzyEq(cf, 1e-5)
+			and pcall(model.PivotTo, model, cf)
+		then
 			applied = true
 		end
 	end
@@ -817,7 +840,8 @@ local function keyPropertyMoves(undoState, redoState)
 					{ Frame = frame, PropertyValue = value },
 					sanitize
 				)
-				undoState.buckets[motor], redoState.buckets[motor] = before, timeline:_snapshotMotorBucket(motor)
+				undoState.buckets[motor], redoState.buckets[motor] =
+					before, timeline:_snapshotMotorBucket(motor)
 				keyed = true
 			else
 				undoState.defaults[motor], redoState.defaults[motor] = motor.DefaultValue, value
@@ -832,8 +856,24 @@ local function keyPropertyMoves(undoState, redoState)
 end
 
 local function adoptStudioEdit(name)
-	const undoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
-	const redoState = { parts = {}, scales = {}, parents = {}, pivots = {}, rigid = {}, buckets = {}, defaults = {} }
+	const undoState = {
+		parts = {},
+		scales = {},
+		parents = {},
+		pivots = {},
+		rigid = {},
+		buckets = {},
+		defaults = {},
+	}
+	const redoState = {
+		parts = {},
+		scales = {},
+		parents = {},
+		pivots = {},
+		rigid = {},
+		buckets = {},
+		defaults = {},
+	}
 	local edited = false
 
 	local function comparePart(part, cf)
@@ -1176,7 +1216,9 @@ function History.batch(description, callback)
 				local ok, err = pcall(function()
 					for i = #entries, 1, -1 do
 						entries[i].undo()
-						if entries[i].afterUndo then entries[i].afterUndo() end
+						if entries[i].afterUndo then
+							entries[i].afterUndo()
+						end
 						done = i
 					end
 				end)
@@ -1193,7 +1235,9 @@ function History.batch(description, callback)
 				local ok, err = pcall(function()
 					for i, entry in entries do
 						entry.redo()
-						if entry.afterRedo then entry.afterRedo() end
+						if entry.afterRedo then
+							entry.afterRedo()
+						end
 						done = i
 					end
 				end)
@@ -1207,7 +1251,9 @@ function History.batch(description, callback)
 			end,
 		})
 	end
-	if not result[1] then error(result[2], 0) end
+	if not result[1] then
+		error(result[2], 0)
+	end
 	return table.unpack(result, 2, result.n)
 end
 
@@ -1294,8 +1340,10 @@ function History.revertGroup(entries)
 end
 
 function History.undo()
-    local setup = GraphRootState.LimbPointSetupActive
-    if setup then return setup:undo() end
+	local setup = GraphRootState.LimbPointSetupActive
+	if setup then
+		return setup:undo()
+	end
 	local picker = require("Picker")
 	if picker.isOpen() then
 		if BlenderEdit.blocked(true) then
@@ -1390,8 +1438,10 @@ function History.undo()
 end
 
 function History.redo()
-    local setup = GraphRootState.LimbPointSetupActive
-    if setup then return setup:redo() end
+	local setup = GraphRootState.LimbPointSetupActive
+	if setup then
+		return setup:redo()
+	end
 	local picker = require("Picker")
 	if picker.isOpen() then
 		if BlenderEdit.blocked(true) then
@@ -1512,14 +1562,18 @@ function History.hasAnimationEdits()
 end
 
 function History.canUndo()
-    local setup = GraphRootState.LimbPointSetupActive
-    if setup then return setup.editBefore ~= nil or #setup.undoStack > 0 end
+	local setup = GraphRootState.LimbPointSetupActive
+	if setup then
+		return setup.editBefore ~= nil or #setup.undoStack > 0
+	end
 	return #undoStack > 0
 end
 
 function History.canRedo()
-    local setup = GraphRootState.LimbPointSetupActive
-    if setup then return not setup.editBefore and #setup.redoStack > 0 end
+	local setup = GraphRootState.LimbPointSetupActive
+	if setup then
+		return not setup.editBefore and #setup.redoStack > 0
+	end
 	return #redoStack > 0
 end
 
@@ -1582,7 +1636,9 @@ function History.init(_markerInst)
 
 	table.clear(connections)
 	table.clear(externalRecordings)
-	for _, pair in { { "OnRecordingStarted", beginExternal }, { "OnRecordingFinished", finishExternal } } do
+	for _, pair in
+		{ { "OnRecordingStarted", beginExternal }, { "OnRecordingFinished", finishExternal } }
+	do
 		local ok, signal = pcall(function()
 			return ChangeHistoryService[pair[1]]
 		end)
@@ -1596,9 +1652,12 @@ function History.init(_markerInst)
 			return ChangeHistoryService[pair[1]]
 		end)
 		if ok and signal then
-			table.insert(connections, signal:Connect(function(name)
-				routeNative(pair[2], name)
-			end))
+			table.insert(
+				connections,
+				signal:Connect(function(name)
+					routeNative(pair[2], name)
+				end)
+			)
 		end
 	end
 
@@ -1636,7 +1695,8 @@ function History.init(_markerInst)
 			end
 
 			if direction and not shortcutHeld[input.KeyCode] then
-				shortcutHeld[input.KeyCode] = true
+				shortcutHeld[input.KeyCode] =
+					{ input = input, direction = direction, nextAt = os.clock() + 0.65 }
 				routeShortcut(direction, "key")
 			end
 		end)
@@ -1657,9 +1717,26 @@ function History.init(_markerInst)
 	table.insert(
 		connections,
 		RunService.Heartbeat:Connect(function()
-			for key in shortcutHeld do
-				if not UserInputService:IsKeyDown(key) then
+			for key, held in shortcutHeld do
+				local active = UserInputService:IsKeyDown(key)
+					and isActive()
+					and UserInputService.isWindowFocused()
+					and not UserInputService:GetFocusedTextBox()
+				local matches = held.direction == "undo"
+						and (Shortcuts.matches("Undo", held.input) or Shortcuts.matches(
+							"UndoAlternate",
+							held.input
+						))
+					or held.direction == "redo"
+						and (Shortcuts.matches("Redo", held.input) or Shortcuts.matches(
+							"RedoAlternate",
+							held.input
+						) or Shortcuts.matches("RedoShift", held.input))
+				if not active or not matches then
 					shortcutHeld[key] = nil
+				elseif os.clock() >= held.nextAt then
+					held.nextAt = os.clock() + 0.18
+					routeShortcut(held.direction, "key")
 				end
 			end
 
@@ -1669,7 +1746,13 @@ function History.init(_markerInst)
 				sessionWasOpen = open
 				if open then
 					armPending, armForce = true, true
-					if not (not applyingUndoRedo and not recordingOpen() and pcall(resetStudioWaypoints)) then
+					if
+						not (
+							not applyingUndoRedo
+							and not recordingOpen()
+							and pcall(resetStudioWaypoints)
+						)
+					then
 						markStudioBase()
 					end
 				else
@@ -1678,7 +1761,12 @@ function History.init(_markerInst)
 				end
 			end
 
-			if not open and sessionDirty and not applyingUndoRedo and not next(externalRecordings) then
+			if
+				not open
+				and sessionDirty
+				and not applyingUndoRedo
+				and not next(externalRecordings)
+			then
 				pcall(resetStudioWaypoints, true)
 			end
 

@@ -168,7 +168,13 @@ function Scene.add(mode, objects)
 			return
 		end
 
+		object = require("rig").localOf(object)
 		object = Properties.owner(object) or object
+		 
+		if require("R6Controls").isControl(object) then
+			local control = require("R6Controls").get(object)
+			object = control and control.Owner and control.Owner.Part1 or object
+		end
 		local source = object:FindFirstChild("EclipseSourcePart")
 		if source and source:IsA("ObjectValue") and source.Value then
 			object = source.Value
@@ -239,6 +245,12 @@ function Scene.add(mode, objects)
 		end
 
 		if not matched then
+			for _, registered in refs.State.getAllRigs() do
+				assert(
+					object ~= registered,
+					"This rig is already registered but has no supported physics bodies; select its physical limbs."
+				)
+			end
 			assert(refs.AddObject and refs.AddRig, "add this object to the timeline first")
 			if object:IsA("Bone") then
 				refs.AddRig(
@@ -269,12 +281,7 @@ function Scene.add(mode, objects)
 		for _, entry in available do
 			local belongs = Scene.part(entry.motor) == object
 				or Scene.part(entry.motor):IsDescendantOf(object)
-			if
-				belongs
-				or mode == "Ragdoll"
-					and entry.ragdoll
-					and object == entry.rig
-			then
+			if belongs or mode == "Ragdoll" and entry.ragdoll and object == entry.rig then
 				pending[entry.motor] = {
 					rig = entry.rig,
 					motor = entry.motor,
@@ -876,17 +883,27 @@ function Scene.write(save)
 		)
 	end
 
+	Data.write(
+		folder,
+		"MotionOptions",
+		Document.pack(require("PhysicsOptions").copy(session.advanced))
+	)
 	folder.Parent = save
 end
 
 function Scene.load(save)
 	local session = Scene.get()
 	session.entries, session.forces, session.guide, session.guides = {}, {}, nil, {}
+	session.advanced = {}
 	local folder = save and save:FindFirstChild("EclipsePhysicsSetup")
 	if not folder then
 		return
 	end
 
+	local options = folder:FindFirstChild("MotionOptions")
+	if options then
+		session.advanced = require("PhysicsOptions").copy(Document.unpack(Data.read(options)))
+	end
 	local byPart = {}
 	for _, entry in Scene.all() do
 		byPart[Scene.part(entry.motor)] = entry
@@ -964,6 +981,7 @@ function Scene.liveSnapshot(state, motorIds, rigIds)
 		return value
 	end
 
+	value.advanced = require("PhysicsOptions").copy(session.advanced)
 	for motor, entry in session.entries do
 		local id = motorIds[motor]
 		if id then
@@ -1027,8 +1045,13 @@ function Scene.prepareLive(state, value, motors, rigs)
 
 	return function()
 		local raw = state.Timeline:GetState()
-		sessions[raw.Keyframes] =
-			{ entries = entries, guides = guides, guide = nil, forces = forces }
+		sessions[raw.Keyframes] = {
+			entries = entries,
+			guides = guides,
+			guide = nil,
+			forces = forces,
+			advanced = require("PhysicsOptions").copy(value.advanced),
+		}
 	end
 end
 

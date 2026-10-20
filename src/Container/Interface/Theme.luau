@@ -484,7 +484,12 @@ local function applyAttrToInstance(inst, attrName, key, values)
 	if attrName == "ThemeTxt" and inst:IsA("TextBox") then
 		captureOriginal(inst, "PlaceholderColor3")
 		if v then
-			setProp(inst, "PlaceholderColor3", shade(v.stops[1], "darken", 0.35))
+			setProp(
+				inst,
+				"PlaceholderColor3",
+				inst:GetAttribute("ThemePlaceholderMatch") and v.stops[1]
+					or shade(v.stops[1], "darken", 0.35)
+			)
 		else
 			restoreProp(inst, "PlaceholderColor3")
 		end
@@ -520,12 +525,17 @@ local function applyAttrToInstance(inst, attrName, key, values)
 		end
 	end
 
-	local stateTransparency = (attrName == "ThemeBg" or attrName == "ThemeTxt" or attrName == "ThemeImg")
-		and inst:GetAttribute(attrName .. "Transparency")
+	local stateTransparency = (
+		attrName == "ThemeBg"
+		or attrName == "ThemeTxt"
+		or attrName == "ThemeImg"
+	) and inst:GetAttribute(attrName .. "Transparency")
 	if typeof(stateTransparency) == "number" then
 		require("WindowFX").setRestingProperty(
 			inst,
-			attrName == "ThemeTxt" and "TextTransparency" or attrName == "ThemeImg" and "ImageTransparency" or "BackgroundTransparency",
+			attrName == "ThemeTxt" and "TextTransparency"
+				or attrName == "ThemeImg" and "ImageTransparency"
+				or "BackgroundTransparency",
 			1 - (1 - stateTransparency) * (1 - (v and v.t or 0))
 		)
 	end
@@ -566,7 +576,8 @@ local function applyBackgroundImage(inst, values)
 
 	local viewport = folder and folder:FindFirstChild("Viewport")
 	local motion = viewport and viewport:FindFirstChild("Motion")
-	local img = (motion or viewport) and (motion or viewport):FindFirstChild("EclipseThemeBackground")
+	local img = (motion or viewport)
+		and (motion or viewport):FindFirstChild("EclipseThemeBackground")
 	local frames = v and v.mode ~= "image" and GifBackground.effectiveFrames(v.frames) or nil
 	if v and (frames or (v.image and v.image ~= "")) then
 		if not folder then
@@ -601,7 +612,9 @@ local function applyBackgroundImage(inst, values)
 			motion.Size = UDim2.fromScale(1, 1)
 			motion.Parent = viewport
 		end
-		if img and img.Parent ~= motion then img.Parent = motion end
+		if img and img.Parent ~= motion then
+			img.Parent = motion
+		end
 
 		if not img then
 			img = Instance.new("ImageLabel")
@@ -629,7 +642,9 @@ local function applyBackgroundImage(inst, values)
 			img.ImageRectOffset = Vector2.zero
 			img.ImageRectSize = Vector2.zero
 			if require("LocalGif").is(v.image) then
-				if not pcall(require("LocalGif").apply, img, v.image) then img.Image = "" end
+				if not pcall(require("LocalGif").apply, img, v.image) then
+					img.Image = ""
+				end
 			else
 				img.Image = v.image
 			end
@@ -971,7 +986,8 @@ function Theme.restingTransparency(key)
 				if tagged then
 					const original = getOriginal(inst, "BackgroundTransparency")
 					const value = math.round(
-						(typeof(original) == "number" and original or inst.BackgroundTransparency) * 100
+						(typeof(original) == "number" and original or inst.BackgroundTransparency)
+							* 100
 					) / 100
 					const counts = tallies[tagged] or {}
 					tallies[tagged] = counts
@@ -1187,6 +1203,12 @@ function Theme.load(json, title, progress, transient)
 		imgRaw = string.format("%.0f", imgRaw)
 	end
 
+	if
+		typeof(imgRaw) == "string"
+		and (tonumber(imgRaw) == 0 or tonumber(imgRaw:match("^rbxassetid://(%d+)$")) == 0)
+	then
+		imgRaw = ""
+	end
 	if typeof(imgRaw) == "string" and imgRaw ~= "" then
 		if tonumber(imgRaw) then
 			imgRaw = "rbxassetid://" .. imgRaw
@@ -1520,7 +1542,10 @@ function Theme.init(refs)
 			return
 		end
 
-		warn("[Eclipse theme] The saved theme could not be applied and was kept unchanged. Default colors are shown.\n" .. tostring(issue))
+		warn(
+			"[Eclipse theme] The saved theme could not be applied and was kept unchanged. Default colors are shown.\n"
+				.. tostring(issue)
+		)
 		pending = nil
 		overrides = {}
 		pcall(Theme.apply)

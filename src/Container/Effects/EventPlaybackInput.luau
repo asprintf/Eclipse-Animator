@@ -197,7 +197,7 @@ return function(Timeline)
 
 	function Timeline:OpenEventEditor(track, id, anchor)
 		tl.Playing = false
-		Playback.stop()
+		Playback.pause()
 		local row = rows[track.Rig]
 		local button = row and row.buttons[id]
 		return Editor.open(self, track, id, anchor or button and button.AbsolutePosition)
@@ -217,7 +217,8 @@ return function(Timeline)
 		local pixelScale = scale.AbsoluteSize.X / math.max(1, width + 40)
 		local origin = scale.AbsolutePosition.X + 20 * pixelScale
 		const maxFrame = math.max(0, self:GetMaxFrame())
-		const frame = math.floor((point.X - origin) / math.max(width * pixelScale, 1) * maxFrame + 0.5)
+		const frame =
+			math.floor((point.X - origin) / math.max(width * pixelScale, 1) * maxFrame + 0.5)
 		if frame ~= frame then
 			return 0
 		end
@@ -483,8 +484,7 @@ return function(Timeline)
 			local width = self:GetVisibleTimelineWidth()
 			local pixelScale = scale.AbsoluteSize.X / math.max(1, width + 40)
 			local offset = math.floor(
-				(currentPoint.X - point.X) / math.max(width * pixelScale, 1) * limit
-					+ 0.5
+				(currentPoint.X - point.X) / math.max(width * pixelScale, 1) * limit + 0.5
 			)
 			offset = math.max(-minimum, math.min(offset, limit - maximum))
 			for current in snapshots do
@@ -638,7 +638,7 @@ return function(Timeline)
 	function Timeline:DeleteSelectedKeyframes()
 		Editor.close(self)
 		local targets, snapshots = self:GetSelectedEvents(), {}
-		deleteKeys(self)
+		local removed = deleteKeys(self)
 		for _, entry in targets do
 			local track = entry.track
 			snapshots[track] = snapshots[track] or Events.snapshot(track)
@@ -654,6 +654,7 @@ return function(Timeline)
 
 		self:RefreshEventRows()
 		self:UpdateDeleteButtonState()
+		return removed
 	end
 
 	local copiedExtras = false
@@ -735,7 +736,9 @@ return function(Timeline)
 			if #clipboard == 0 and not copiedExtras then
 				require("Notification").show(
 					"PASTE KEYS",
-					"Nothing is copied yet. Select keys and press " .. require("Shortcuts").format("Copy") .. " first.",
+					"Nothing is copied yet. Select keys and press "
+						.. require("Shortcuts").format("Copy")
+						.. " first.",
 					3,
 					"KeyframeAction"
 				)
@@ -760,7 +763,12 @@ return function(Timeline)
 			event.Subtitle = require("SubtitleData").copy(entry.data.Subtitle)
 			event.Markers = Events.markers(entry.data)
 			event.Id, event.Frame =
-				HttpService:GenerateGUID(false), Events.nextFrame(track, anchor + (reverse and span - entry.offset - (event.Duration or 0) or entry.offset))
+				HttpService:GenerateGUID(false),
+				Events.nextFrame(
+					track,
+					anchor
+						+ (reverse and span - entry.offset - (event.Duration or 0) or entry.offset)
+				)
 			track.Events[event.Id] = event
 			pasted[event] = track
 		end

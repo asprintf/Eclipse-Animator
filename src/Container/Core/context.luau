@@ -421,7 +421,9 @@ function Plan.dependencies(context)
 	until scanIndex > #scanQueue and referenceIndex > #objectQueue
 	local function owningRoot(part)
 		while part do
-			if context.rootKinds[part] then return part end
+			if context.rootKinds[part] then
+				return part
+			end
 			part = part.Parent
 		end
 	end
@@ -429,15 +431,29 @@ function Plan.dependencies(context)
 	repeat
 		changed = false
 		for source in copies do
-			if not (source:IsA("JointInstance") or source:IsA("WeldConstraint")) or not source.Enabled then continue end
+			if
+				not (source:IsA("JointInstance") or source:IsA("WeldConstraint"))
+				or not source.Enabled
+			then
+				continue
+			end
 			local a, b = owningRoot(source.Part0), owningRoot(source.Part1)
 			for _, pair in { { a, b }, { b, a } } do
 				local from, target = pair[1], pair[2]
 				local kind = from and context.rootKinds[from]
-				if target and context.rootKinds[target] == "Dependency" and (kind == "Actor" or kind == "Bound") then
+				if
+					target
+					and context.rootKinds[target] == "Dependency"
+					and (kind == "Actor" or kind == "Bound")
+				then
 					context.rootKinds[target] = "Bound"
 					copies[target].Parent = context.scene
-					for _, record in context.data.Roots do if record.Id == ids[target] then record.Kind = "Bound" break end end
+					for _, record in context.data.Roots do
+						if record.Id == ids[target] then
+							record.Kind = "Bound"
+							break
+						end
+					end
 					changed = true
 				end
 			end

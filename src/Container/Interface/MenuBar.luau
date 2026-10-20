@@ -138,7 +138,8 @@ local function show(menu, btn, switching)
 	end
 end
 
-const submenus = { AddEffects = "EFFECTS", RigIKTools = "RIG_IK", RigArmatureTools = "RIG_ARMATURE" }
+const submenus =
+	{ AddEffects = "EFFECTS", RigIKTools = "RIG_IK", RigArmatureTools = "RIG_ARMATURE" }
 
 local function effectsSubmenu(button, rowId)
 	local menu = menus[submenus[rowId]]
@@ -146,7 +147,9 @@ local function effectsSubmenu(button, rowId)
 		return
 	end
 
-	if subMenu and subMenu ~= menu then subMenu.Visible = false end
+	if subMenu and subMenu ~= menu then
+		subMenu.Visible = false
+	end
 	subMenu = menu
 	ensureScale(menu).Scale = 1
 	require("Motion").placePopup(menu, button, "right")
@@ -321,7 +324,9 @@ function MenuBar.init(refs)
 								gear.Activated:Connect(function()
 									close()
 									const action = rowActions[gear:GetAttribute("SettingsAction")]
-									if action then task.spawn(action) end
+									if action then
+										task.spawn(action)
+									end
 								end)
 							end
 						end

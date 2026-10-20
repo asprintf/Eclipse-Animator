@@ -28,40 +28,76 @@ end
 
 function Auto.limbKind(owner)
 	local _, name = limbName(owner)
-	return (name:find("foot", 1, true) or name:find("ankle", 1, true) or name:find("boot", 1, true) or name:find("pant", 1, true) or name:find("leg", 1, true)) and "Leg" or "Arm"
+	return (
+		name:find("foot", 1, true)
+		or name:find("ankle", 1, true)
+		or name:find("boot", 1, true)
+		or name:find("pant", 1, true)
+		or name:find("leg", 1, true)
+	)
+			and "Leg"
+		or "Arm"
 end
 
 function Auto.limbEndpoint(selected, motors)
-	if not Auto.isJoint(selected) then return selected end
+	if not Auto.isJoint(selected) then
+		return selected
+	end
 	local side, name = limbName(selected)
-	if not side then return selected end
+	if not side then
+		return selected
+	end
 	local kind = Auto.limbKind(selected)
 	local stem = kind == "Leg" and (name:find("pant", 1, true) and "pant" or "leg") or "arm"
-	if kind == "Leg" and name:find("boot", 1, true) then stem = "pant" end
+	if kind == "Leg" and name:find("boot", 1, true) then
+		stem = "pant"
+	end
 	local upper, lower
 	for _, motor in motors do
 		if Auto.isJoint(motor) then
 			local otherSide, otherName = limbName(motor)
 			if otherSide == side then
-				if otherName == "upper" .. stem then upper = upper == nil and motor or false end
-				if otherName == "lower" .. stem then lower = lower == nil and motor or false end
+				if otherName == "upper" .. stem then
+					upper = upper == nil and motor or false
+				end
+				if otherName == "lower" .. stem then
+					lower = lower == nil and motor or false
+				end
 			end
 		end
 	end
-	if not upper or not lower or lower.Part0 ~= upper.Part1 then return selected end
+	if not upper or not lower or lower.Part0 ~= upper.Part1 then
+		return selected
+	end
 	local endpoint
 	for _, motor in motors do
 		if Auto.isJoint(motor) and motor.Part0 == lower.Part1 then
 			local otherSide, otherName = limbName(motor)
-			if otherSide == side and (otherName == "foot" or otherName == "ankle" or otherName == "bootmain" or kind == "Arm" and otherName == "hand") then
-				if endpoint then return selected end
+			if
+				otherSide == side
+				and (
+					otherName == "foot"
+					or otherName == "ankle"
+					or otherName == "bootmain"
+					or kind == "Arm" and otherName == "hand"
+				)
+			then
+				if endpoint then
+					return selected
+				end
 				endpoint = motor
 			end
 		end
 	end
-	if not endpoint then return selected end
-	if selected == upper or selected == lower or selected == endpoint then return endpoint end
-	if kind == "Leg" and name:sub(1, 4) == "boot" then return endpoint end
+	if not endpoint then
+		return selected
+	end
+	if selected == upper or selected == lower or selected == endpoint then
+		return endpoint
+	end
+	if kind == "Leg" and name:sub(1, 4) == "boot" then
+		return endpoint
+	end
 	return selected
 end
 
@@ -117,10 +153,7 @@ function Auto.restoreRest(owner, values)
 		owner:SetAttribute("EclipseAutoIKRest" .. i, if i <= count then values[i] else nil)
 	end
 
-	owner:SetAttribute(
-		"EclipseAutoIKJoints",
-		if count == 2 or count > 3 then count else nil
-	)
+	owner:SetAttribute("EclipseAutoIKJoints", if count == 2 or count > 3 then count else nil)
 end
 
 function Auto.isJoint(motor)
@@ -227,7 +260,8 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 		for _ = 2, wanted do
 			const parent = parents[parentOf(members[1])]
 			if not parent or table.find(members, parent) then
-				return nil, "The selected end joint needs " .. (wanted - 1) .. " connected parent joints"
+				return nil,
+					"The selected end joint needs " .. (wanted - 1) .. " connected parent joints"
 			end
 
 			table.insert(members, 1, parent)
@@ -267,6 +301,27 @@ function Auto.chain(rig, endpoint, motors, parents, count)
 	end
 
 	return members
+end
+
+function Auto.canSetup(rig, motor)
+	if not rig or not Auto.isJoint(motor) then
+		return false
+	end
+	local entry = require("LimbIK").getRig(rig)
+	if not entry or entry.members[motor] or Auto.limbEndpoint(motor, entry.motors) ~= motor then
+		return false
+	end
+	entry.autoIKParents = entry.autoIKParents or Auto.index(entry.motors)
+	local chain = Auto.chain(rig, motor, entry.motors, entry.autoIKParents)
+	if not chain then
+		return false
+	end
+	for _, member in chain do
+		if entry.members[member] then
+			return false
+		end
+	end
+	return true
 end
 
 function Auto.setup(selectedMotor, selectedRig, count)
@@ -343,7 +398,10 @@ function Auto.setup(selectedMotor, selectedRig, count)
 
 		IK.invalidate(rig)
 		for _, child in created do
-			if child.Parent == nil and not Controls.find(motor, child:GetAttribute("EclipseR6Control")) then
+			if
+				child.Parent == nil
+				and not Controls.find(motor, child:GetAttribute("EclipseR6Control"))
+			then
 				child.Parent = motor.Part1
 			end
 		end
@@ -527,7 +585,7 @@ function Auto.open()
 	session = Tool.new(
 		refs,
 		"EclipseAutoIK",
-		"AUTO IK · " .. rig.Name,
+		"AUTO IK Â· " .. rig.Name,
 		Vector2.new(360, 320),
 		false,
 
@@ -536,7 +594,7 @@ function Auto.open()
 				host = nil
 			end
 		end,
-        { Resizable = true, FitToViewport = true, MinimumSize = Vector2.new(360, 220) }
+		{ Resizable = true, FitToViewport = true, MinimumSize = Vector2.new(360, 220) }
 	)
 	host = session
 	local frame = session.frame
@@ -552,7 +610,7 @@ function Auto.open()
 		Tool.field(frame, "Search", "", UDim2.fromOffset(14, 62), UDim2.new(1, -28, 0, 28))
 	search.PlaceholderText = "Find a limb..."
 	local list = Tool.make("ScrollingFrame", frame, "Endpoints", {
-        ClipsDescendants = true,
+		ClipsDescendants = true,
 		Position = UDim2.fromOffset(14, 62),
 		Size = UDim2.new(1, -28, 1, -114),
 		BackgroundTransparency = 1,
@@ -586,7 +644,13 @@ function Auto.open()
 
 		if item then
 			for _, member in item.chain do
-				if not Auto.isJoint(member) or not (member.Part1:IsDescendantOf(rig) or typeof(member) == "Instance" and member:IsDescendantOf(rig)) then
+				if
+					not Auto.isJoint(member)
+					or not (
+						member.Part1:IsDescendantOf(rig)
+						or typeof(member) == "Instance" and member:IsDescendantOf(rig)
+					)
+				then
 					selected = nil
 					item = nil
 					break
@@ -687,13 +751,13 @@ function Auto.open()
 		search.Parent.Visible = #candidates > 6
 		local top = #candidates > 6 and 98 or 62
 		list.Position = UDim2.fromOffset(14, top)
-        list.Size = UDim2.new(1, -28, 1, -top - 54)
+		list.Size = UDim2.new(1, -28, 1, -top - 54)
 		list.CanvasSize = UDim2.fromOffset(0, #visible * 32)
-        createButton.Position = UDim2.new(0, 14, 1, -44)
-        createButton.Size = UDim2.new(1, -148, 0, 30)
-        fewerButton.Position = UDim2.new(1, -128, 1, -44)
-        jointsLabel.Position = UDim2.new(1, -100, 1, -44)
-        moreButton.Position = UDim2.new(1, -40, 1, -44)
+		createButton.Position = UDim2.new(0, 14, 1, -44)
+		createButton.Size = UDim2.new(1, -148, 0, 30)
+		fewerButton.Position = UDim2.new(1, -128, 1, -44)
+		jointsLabel.Position = UDim2.new(1, -100, 1, -44)
+		moreButton.Position = UDim2.new(1, -40, 1, -44)
 		createButton.Visible = #visible > 0
 		fewerButton.Visible, jointsLabel.Visible, moreButton.Visible =
 			#visible > 0, #visible > 0, #visible > 0
@@ -900,13 +964,8 @@ function Auto.open()
 			step(-1)
 		end
 	)
-	jointsLabel = Tool.label(
-		frame,
-		"Joints",
-		"JOINTS",
-		UDim2.fromOffset(260, 104),
-		UDim2.fromOffset(58, 30)
-	)
+	jointsLabel =
+		Tool.label(frame, "Joints", "JOINTS", UDim2.fromOffset(260, 104), UDim2.fromOffset(58, 30))
 	jointsLabel.TextXAlignment = Enum.TextXAlignment.Center
 	jointsLabel.TextWrapped = false
 	jointsLabel.TextSize = 11

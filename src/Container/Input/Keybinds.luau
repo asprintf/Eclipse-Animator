@@ -1,8 +1,8 @@
 --!nocheck
+--!strict
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
---!strict
 local Shortcuts = require("Shortcuts")
 
 local UserInputService = require("UserInputService")
@@ -25,7 +25,7 @@ local pressInputs = {}
 local repeats = {}
 local configured = {}
 
-local observedPress = {}
+local observedPress = setmetatable({}, { __mode = "k" })
 local unsubscribe
 local studioActions = {}
 local eventOnlyKeys = {
@@ -114,7 +114,9 @@ local function dispatch(
 	repeating: string?,
 	studioAction: string?
 ): boolean
-	if GraphRootState.LimbPointSetupActive then return true end
+	if GraphRootState.LimbPointSetupActive then
+		return true
+	end
 	if
 		GraphRootState.ViewportBoxSelecting
 		or GraphRootState.WorkspaceSelection and not Shortcuts.matches("StudioSelection", input)
@@ -126,6 +128,7 @@ local function dispatch(
 		Shortcuts.matches("TogglePresentation", input)
 		or Shortcuts.matches("ToggleHUD", input)
 		or Shortcuts.matches("CycleCamera", input)
+		or Shortcuts.matches("ToggleCameraView", input)
 	then
 		return false
 	end
@@ -213,6 +216,8 @@ local function dispatch(
 				))
 				or Shortcuts.matches("StudioSelection", input)
 				or Shortcuts.matches("TogglePlayback", input)
+				or Shortcuts.matches("HideSelectedBones", input)
+				or Shortcuts.matches("UnhideAllBones", input)
 				or (Shortcuts.matches("ToggleAxisSpace", input) and UserInputService.inWidget())
 				or Shortcuts.matches("StepSingleFrameLeft", input)
 				or Shortcuts.matches("StepSingleFrameRight", input)
@@ -287,6 +292,27 @@ local function dispatch(
 	return false
 end
 
+function Keybinds.forwardInput(input)
+	if not initialized or not require("UI").isTransportActive() then
+		return false
+	end
+	local visibility = require("Visibility")
+	local previous = firedCombos[input.KeyCode]
+	local previousRepeat = repeats[input.KeyCode]
+	firedCombos[input.KeyCode] = nil
+	visibility.release(input)
+	local ok, handled = pcall(function()
+		return visibility.input(input) or dispatch(input, false)
+	end)
+	visibility.release(input)
+	repeats[input.KeyCode] = previousRepeat
+	firedCombos[input.KeyCode] = previous
+	if not ok then
+		error(handled, 0)
+	end
+	return handled == true
+end
+
 function Keybinds.triggerStudioAction(action)
 	if not initialized or (action ~= "StepFrameLeft" and action ~= "StepFrameRight") then
 		return false
@@ -299,13 +325,23 @@ function Keybinds.triggerStudioAction(action)
 	local binding = Shortcuts.get(action)
 	local key = binding and binding.Key and Enum.KeyCode[binding.Key]
 		or (action == "StepFrameLeft" and Enum.KeyCode.Six or Enum.KeyCode.Seven)
-	for _, command in { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper } do
+	for _, command in
+		{
+			Enum.KeyCode.LeftMeta,
+			Enum.KeyCode.RightMeta,
+			Enum.KeyCode.LeftSuper,
+			Enum.KeyCode.RightSuper,
+		}
+	do
 		if UserInputService:IsKeyDown(command) then
 			return false
 		end
 	end
 	local alias = binding and binding.Key and Shortcuts.aliasKey(action, binding.Key)
-	if not UserInputService:IsKeyDown(key) and not (alias and UserInputService:IsKeyDown(Enum.KeyCode[alias])) then
+	if
+		not UserInputService:IsKeyDown(key)
+		and not (alias and UserInputService:IsKeyDown(Enum.KeyCode[alias]))
+	then
 		return false
 	end
 	local input = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = key }
@@ -345,19 +381,13 @@ local function init()
 		connections,
 		NativeInput.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.Keyboard then
-				observedPress[input.KeyCode] = true
+				observedPress[input] = true
 			end
 		end)
 	)
 	table.insert(
 		connections,
 		UserInputService.WindowFocusReleased:Connect(function()
-			for key in configured do
-				if UserInputService:IsKeyDown(key) then
-					observedPress[key] = true
-				end
-			end
-
 			table.clear(heldKeys)
 			table.clear(repeats)
 			table.clear(pressInputs)
@@ -376,6 +406,8 @@ local function init()
 		for _, id in
 			{
 				"TogglePlayback",
+				"HideSelectedBones",
+				"UnhideAllBones",
 				"StepSingleFrameLeft",
 				"StepSingleFrameRight",
 				"JumpSingleKeyframeLeft",
@@ -413,8 +445,12 @@ local function init()
 					repeats[key] = nil
 				else
 					state.remaining -= dt
-					if state.action == "StepFrameLeft" or state.action == "StepFrameRight"
-						or state.action == "StepSingleFrameLeft" or state.action == "StepSingleFrameRight" then
+					if
+						state.action == "StepFrameLeft"
+						or state.action == "StepFrameRight"
+						or state.action == "StepSingleFrameLeft"
+						or state.action == "StepSingleFrameRight"
+					then
 						local emitted = 0
 						while state.remaining <= 1e-6 and emitted < 4 and repeats[key] == state do
 							state.remaining += 1 / 60
@@ -456,7 +492,6 @@ local function init()
 					pressInputs[key] = nil
 				elseif not polledKeys[key] then
 					polledKeys[key] = true
-					observedPress[key] = true
 					if not heldKeys[key] then
 						pressInputs[key] = nil
 					end
@@ -476,7 +511,18 @@ local function init()
 		connections,
 		UserInputService.InputBegan:Connect(function(input, gameProcessed)
 			if input.UserInputType == Enum.UserInputType.Keyboard then
-				observedPress[input.KeyCode] = true
+				local previous = pressInputs[input.KeyCode]
+				if
+					previous
+					and previous ~= input
+					and (
+						previous.UserInputState == Enum.UserInputState.End
+						or previous.UserInputState == Enum.UserInputState.Cancel
+					)
+				then
+					releaseComboLocksForKey(input.KeyCode)
+				end
+				observedPress[input] = true
 				heldKeys[input.KeyCode] = true
 				if eventOnlyKeys[input.KeyCode] then
 					releaseComboLocksForKey(input.KeyCode)
@@ -494,6 +540,7 @@ local function init()
 		UserInputService.InputEnded:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.Keyboard then
 				heldKeys[input.KeyCode] = nil
+				polledKeys[input.KeyCode] = nil
 				pressInputs[input.KeyCode] = nil
 				releaseComboLocksForKey(input.KeyCode)
 			end
@@ -507,14 +554,15 @@ local function init()
 				return
 			end
 
+			local alreadyFired = firedCombos[input.KeyCode]
 			task.defer(function()
 				if not initialized or lifecycle ~= epoch then
 					return
 				end
 
 				local key = input.KeyCode
-				local observed = observedPress[key]
-				observedPress[key] = nil
+				local observed = observedPress[input] or alreadyFired
+				observedPress[input] = nil
 				if
 					observed
 					or not configured[key]

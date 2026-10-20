@@ -191,9 +191,35 @@ function Display.update(folder, selected, visible)
 	local nextSelected = selected == nil and shape.selected or selected == true
 	local nextVisible = visible == nil and shape.visible ~= false or visible == true
 	local shown = nextVisible
-		and not require("Target").attachmentObject(shape.rig)
 		and not State.PresentationHidden
 		and not folder:GetAttribute("EclipsePlaybackHidden")
+		and not require("Target").attachmentObject(shape.rig)
+	if not shown then
+		 
+		 
+		if shape.selected ~= nextSelected then
+			shape.selected = nextSelected
+			shape.selectionDirty = true
+		end
+		shape.visible = nextVisible
+		if shape.shown ~= false then
+			for _, line in shape.lines do
+				line.Visible = false
+			end
+			shape.circle.Visible = false
+			shape.shown = false
+		end
+		if shape.targetShown ~= false then
+			folder.CamTarget_Bone.CanQuery = false
+			shape.fill.Visible = false
+			for _, edge in shape.targetLines do
+				edge.line.Visible = false
+			end
+			shape.targetShown = false
+		end
+		return
+	end
+
 	local cf, fov = CameraRig.displayFrame(shape.rig), CameraRig.fov(shape.rig)
 	local target = CameraRig.motor(shape.rig, "CamTarget")
 	if target then
@@ -237,7 +263,8 @@ function Display.update(folder, selected, visible)
 		shape.fov = fov
 	end
 
-	if shape.selected ~= nextSelected then
+	if shape.selectionDirty or shape.selected ~= nextSelected then
+		shape.selectionDirty = nil
 		for _, line in shape.lines do
 			line.Color3 = nextSelected and SELECTED or idle(shape.rig)
 		end

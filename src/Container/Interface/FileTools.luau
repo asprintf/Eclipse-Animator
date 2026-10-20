@@ -538,35 +538,47 @@ function Files.openSettings()
 	local footer = panel(f, "Footer", 12, 198, 336, 36)
 	footer.BackgroundTransparency = 1
 	footer:FindFirstChildOfClass("UIStroke").Enabled = false
-	Tool.button(footer, "Cancel", "CANCEL", UDim2.fromOffset(128, 4), UDim2.fromOffset(96, 28), function()
-		w:close()
-	end
-)
-	Tool.button(footer, "Apply", "APPLY", UDim2.fromOffset(232, 4), UDim2.fromOffset(104, 28), function()
-		local ok, err = pcall(function()
-			local rate = tonumber(fps.Text)
-			assert(tonumber(skip.Text), "Enter a whole number for Skip frames.")
-			assert(rate and rate >= 1, "Enter a valid FPS.")
-			Files.applySettings(
-				name.Text,
-				Files.parseEnd(ending.Text, rate),
-				rate,
-				priority,
-				stretch(),
-				tonumber(skip.Text),
-				assert(tonumber(start.Text), "Enter a whole number for Playback start.")
-			)
-		end)
-		if ok then
+	Tool.button(
+		footer,
+		"Cancel",
+		"CANCEL",
+		UDim2.fromOffset(128, 4),
+		UDim2.fromOffset(96, 28),
+		function()
 			w:close()
-		else
-			status.Text = tostring(err):gsub("^.-:%d+: ", "")
-			status.Visible = true
-			f.Size = UDim2.fromOffset(360, 272)
-			footer.Position = UDim2.fromOffset(12, 224)
 		end
-	end
-)
+	)
+	Tool.button(
+		footer,
+		"Apply",
+		"APPLY",
+		UDim2.fromOffset(232, 4),
+		UDim2.fromOffset(104, 28),
+		function()
+			local ok, err = pcall(function()
+				local rate = tonumber(fps.Text)
+				assert(tonumber(skip.Text), "Enter a whole number for Skip frames.")
+				assert(rate and rate >= 1, "Enter a valid FPS.")
+				Files.applySettings(
+					name.Text,
+					Files.parseEnd(ending.Text, rate),
+					rate,
+					priority,
+					stretch(),
+					tonumber(skip.Text),
+					assert(tonumber(start.Text), "Enter a whole number for Playback start.")
+				)
+			end)
+			if ok then
+				w:close()
+			else
+				status.Text = tostring(err):gsub("^.-:%d+: ", "")
+				status.Visible = true
+				f.Size = UDim2.fromOffset(360, 272)
+				footer.Position = UDim2.fromOffset(12, 224)
+			end
+		end
+	)
 	local cancel = f:FindFirstChild("Cancel", true)
 	if cancel then
 		cancel.BackgroundTransparency = 1
@@ -701,7 +713,14 @@ local function applyImport(rig, sequence, options)
 						key.Frame += offset
 						key.Id = Http:GenerateGUID(false)
 						for id, old in merged do
-							if old.Frame == key.Frame then
+							if
+								old.Frame == key.Frame
+								and (
+									field ~= "FaceKeys"
+									or require("LegacyFaces").channel(old)
+										== require("LegacyFaces").channel(key)
+								)
+							then
 								merged[id] = nil
 							end
 						end
@@ -714,6 +733,18 @@ local function applyImport(rig, sequence, options)
 				track[field] = merged
 			end
 
+			if not options.faces then
+				track.FaceChannels = require("LegacyFaces").copy(previous.FaceChannels)
+			elseif options.paste then
+				local merged = require("LegacyFaces").copy(previous.FaceChannels)
+				local incoming = require("LegacyFaces").copy(track.FaceChannels)
+				for _, name in require("LegacyFaces").names do
+					if incoming[name].Enabled then
+						merged[name] = incoming[name]
+					end
+				end
+				track.FaceChannels = merged
+			end
 			track.Enabled = previous.Enabled ~= false
 			track.FacesEnabled = options.faces
 					and (track.FacesEnabled == true or next(track.FaceKeys) ~= nil)
@@ -754,11 +785,15 @@ local function applyImport(rig, sequence, options)
 end
 
 function Files.applyImport(rig, sequence, options)
-    local native = Import.isR15(rig) and Import.nativeR15(sequence)
-    local result = table.pack(pcall(applyImport, rig, native or sequence, options))
-    if native then native:Destroy() end
-    if not result[1] then error(result[2], 0) end
-    return table.unpack(result, 2, result.n)
+	local native = Import.isR15(rig) and Import.nativeR15(sequence)
+	local result = table.pack(pcall(applyImport, rig, native or sequence, options))
+	if native then
+		native:Destroy()
+	end
+	if not result[1] then
+		error(result[2], 0)
+	end
+	return table.unpack(result, 2, result.n)
 end
 
 function Files.openImport()
@@ -985,11 +1020,17 @@ function Files.openImport()
 	end
 
 	for _, rig in refs.State.getAllRigs() do
-		local _, title = Tool.button(list, rig.Name, "", UDim2.new(), UDim2.new(1, -8, 0, 28), function()
-			target = rig
-			paint()
-		end
-)
+		local _, title = Tool.button(
+			list,
+			rig.Name,
+			"",
+			UDim2.new(),
+			UDim2.new(1, -8, 0, 28),
+			function()
+				target = rig
+				paint()
+			end
+		)
 		rows[rig] = title
 	end
 
@@ -1014,41 +1055,53 @@ function Files.openImport()
 	getPaste, setPaste = checkbox(f, "Paste", "Paste at playhead", 174, 392, false, 174, function()
 		mode(true)
 	end)
-	Tool.button(f, "Cancel", "CANCEL", UDim2.fromOffset(140, 426), UDim2.fromOffset(96, 28), function()
-		w:close()
-	end
-)
-	Tool.button(f, "Import", "IMPORT", UDim2.fromOffset(244, 426), UDim2.fromOffset(104, 28), function()
-		if busy then
-			return
-		end
-
-		busy = true
-		local ok, err = pcall(
-			Files.applyImport,
-			target,
-			staged,
-			{ paste = paste, group = group(), events = events(), faces = faces() }
-		)
-		busy = false
-		if ok then
+	Tool.button(
+		f,
+		"Cancel",
+		"CANCEL",
+		UDim2.fromOffset(140, 426),
+		UDim2.fromOffset(96, 28),
+		function()
 			w:close()
-			local previous = refs.State.ignoreSelectionChanged
-			refs.State.ignoreSelectionChanged = true
-			local cleared, selectionError = pcall(function()
-				game:GetService("Selection"):Set({})
-			end)
-			refs.State.ignoreSelectionChanged = previous
-			if not cleared then
-				warn("Eclipse could not clear the import source: " .. tostring(selectionError))
+		end
+	)
+	Tool.button(
+		f,
+		"Import",
+		"IMPORT",
+		UDim2.fromOffset(244, 426),
+		UDim2.fromOffset(104, 28),
+		function()
+			if busy then
+				return
 			end
 
-			require("UserInputService").focusEditor()
-		else
-			status.Text = tostring(err):gsub("^.-:%d+: ", "")
+			busy = true
+			local ok, err = pcall(
+				Files.applyImport,
+				target,
+				staged,
+				{ paste = paste, group = group(), events = events(), faces = faces() }
+			)
+			busy = false
+			if ok then
+				w:close()
+				local previous = refs.State.ignoreSelectionChanged
+				refs.State.ignoreSelectionChanged = true
+				local cleared, selectionError = pcall(function()
+					game:GetService("Selection"):Set({})
+				end)
+				refs.State.ignoreSelectionChanged = previous
+				if not cleared then
+					warn("Eclipse could not clear the import source: " .. tostring(selectionError))
+				end
+
+				require("UserInputService").focusEditor()
+			else
+				status.Text = tostring(err):gsub("^.-:%d+: ", "")
+			end
 		end
-	end
-)
+	)
 	local cancel = f:FindFirstChild("Cancel", true)
 	if cancel then
 		cancel.BackgroundTransparency = 1
@@ -1132,10 +1185,16 @@ function Files.openSaveAs()
 	local footer = panel(f, "Footer", 12, 104, 336, 36)
 	footer.BackgroundTransparency = 1
 	footer:FindFirstChildOfClass("UIStroke").Enabled = false
-	Tool.button(footer, "Cancel", "CANCEL", UDim2.fromOffset(128, 4), UDim2.fromOffset(96, 28), function()
-		w:close()
-	end
-)
+	Tool.button(
+		footer,
+		"Cancel",
+		"CANCEL",
+		UDim2.fromOffset(128, 4),
+		UDim2.fromOffset(96, 28),
+		function()
+			w:close()
+		end
+	)
 	Tool.button(footer, "Save", "SAVE", UDim2.fromOffset(232, 4), UDim2.fromOffset(104, 28), commit)
 	local cancel = f:FindFirstChild("Cancel", true)
 	if cancel then

@@ -44,12 +44,14 @@ local function ownsGui(gui)
 		return true
 	end
 
-    local owner = gui:GetAttribute("EclipseToolOwner")
-    if owner then
-        for root in ownGui do
-            if root:GetAttribute("EclipseInstance") == owner then return true end
-        end
-    end
+	local owner = gui:GetAttribute("EclipseToolOwner")
+	if owner then
+		for root in ownGui do
+			if root:GetAttribute("EclipseInstance") == owner then
+				return true
+			end
+		end
+	end
 	return gui.Name ~= "Eclipse Animator" and gui.Name ~= "Miscellaneous" and guiNames[gui.Name]
 end
 
@@ -129,7 +131,11 @@ end
 
 function Visibility.bonesHidden()
 	return State.PresentationHidden
-		and (State.LimbPointSetupActive ~= nil or not State.CameraPoseMode or State.CameraBonesHidden == true)
+		and (
+			State.LimbPointSetupActive ~= nil
+			or not State.CameraPoseMode
+			or State.CameraBonesHidden == true
+		)
 end
 
 local function posingRoot(root)
@@ -143,7 +149,7 @@ function Visibility.watch(root, gui)
 	if
 		not gui
 		and State.CameraPoseMode
-        and not State.LimbPointSetupActive
+		and not State.LimbPointSetupActive
 		and not State.CameraBonesHidden
 		and root
 		and posingRoot(root)
@@ -187,7 +193,9 @@ function Visibility.watch(root, gui)
 end
 
 function Visibility.isPlaybackActive()
-    if State.LimbPointSetupActive then return false end
+	if State.LimbPointSetupActive then
+		return false
+	end
 	local UI = require("UI")
 	if not State.PresentationHidden then
 		return UI.isAnimatorActive()
@@ -252,7 +260,9 @@ local function restoreHidden()
 end
 
 function Visibility.setHidden(hidden, refresh)
-    if State.LimbPointSetupActive and hidden ~= true then return end
+	if State.LimbPointSetupActive and hidden ~= true then
+		return
+	end
 	if hidden then
 		require("Connections").updateTransformVisibility(true)
 	end
@@ -359,7 +369,9 @@ function Visibility.setHidden(hidden, refresh)
 	if State.Axis then
 		local hide = Visibility.bonesHidden()
 			or (State.PivotEditor ~= nil and State.PivotEditor.isActive())
-		local playing = State.Timeline and State.Timeline:GetState().Playing == true and not State.Timeline:GetState().Recording
+		local playing = State.Timeline
+			and State.Timeline:GetState().Playing == true
+			and not State.Timeline:GetState().Recording
 		State.Axis:SetPlaybackHidden(hide or playing, hide)
 	end
 
@@ -458,7 +470,9 @@ function Visibility.setHUDHidden(hidden)
 end
 
 function Visibility.toggleHUD()
-    if State.LimbPointSetupActive then return end
+	if State.LimbPointSetupActive then
+		return
+	end
 	if State.PresentationHidden then
 		Visibility.setHidden(false)
 	end
@@ -467,7 +481,9 @@ function Visibility.toggleHUD()
 end
 
 function Visibility.toggle()
-    if State.LimbPointSetupActive then return end
+	if State.LimbPointSetupActive then
+		return
+	end
 	if State.CameraPoseMode then
 		if Visibility.beforeHide then
 			Visibility.beforeHide()
@@ -484,7 +500,9 @@ function Visibility.toggle()
 end
 
 function Visibility.input(input, heldKeys)
-	if State.LimbPointSetupActive then return true end
+	if State.LimbPointSetupActive then
+		return true
+	end
 	if handled[input] then
 		return true
 	end
@@ -552,6 +570,8 @@ function Visibility.input(input, heldKeys)
 		action = camera.togglePlayback
 	elseif State.PresentationHidden and Shortcuts.matches("TogglePlayback", input, modifiers) then
 		action = Visibility.togglePlayback
+	elseif Shortcuts.matches("ToggleCameraView", input, modifiers) and camera then
+		action = camera.toggleFull
 	elseif Shortcuts.matches("CycleCamera", input, modifiers) and camera then
 		action = camera.isFull() and camera.exitFull or camera.cycleFull
 	elseif
@@ -637,11 +657,23 @@ function Visibility.init(plugin, screen, helpers)
 				end
 			end
 
-			if not (State.PresentationHidden or State.HUDHidden) or Native:GetFocusedTextBox() then
+			if
+				not Input.isWindowFocused()
+				or not require("UI").isTransportActive()
+				or Native:GetFocusedTextBox()
+			then
 				return
 			end
 
-			for _, id in { "TogglePresentation", "ToggleHUD", "CycleCamera", "TogglePlayback" } do
+			for _, id in
+				{
+					"TogglePresentation",
+					"ToggleHUD",
+					"CycleCamera",
+					"ToggleCameraView",
+					"TogglePlayback",
+				}
+			do
 				local binding = Shortcuts.get(id)
 				local key = binding and binding.Key and Enum.KeyCode[binding.Key]
 				if key and Native:IsKeyDown(key) and not keyLatch[key] then

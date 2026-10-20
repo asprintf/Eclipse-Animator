@@ -197,7 +197,10 @@ function Model.sample(self: any, track, frame)
 
 	local scalar =
 		Curves.compile(self.Timeline:GetState().Keyframes[track.motor]).channels[track.channelId]
-	if scalar then
+	if
+		scalar
+		and not Curves.preservesRotation(scalar, frame / self.Timeline:GetState().FPS, loopEnd)
+	then
 		return Curves.value(scalar, frame / self.Timeline:GetState().FPS, loopEnd)
 	end
 
@@ -556,7 +559,7 @@ function Model.prepareDisplay(self: any, track, freezeScale)
 		elseif a.interpolation == "ConstantNext" then
 			append(a.frame, b.value)
 			append(b.frame, b.value)
-		elseif a.interpolation == "Linear" then
+		elseif a.interpolation == "Linear" and track.group ~= "Quaternion Rotation" then
 			append(b.frame, b.value)
 		else
 			local previous = Vector2.new(a.frame, a.value)
@@ -674,7 +677,7 @@ function Model.handles(self: any, track, key)
 	local fps = self.Timeline:GetState().FPS
 	local channel =
 		Curves.compile(self.Timeline:GetState().Keyframes[track.motor]).channels[track.channelId]
-	if channel then
+	if channel and not Curves.preservesRotation(channel, key.frame / fps) then
 		for index, point in ipairs(channel) do
 			if point.frame == key.frame then
 				local left, right = Curves.pointHandles(
@@ -785,7 +788,7 @@ function Model._adopt(self: any, track)
 		end
 	end
 
-	for _, key in ipairs(track.keys) do
+	for index, key in ipairs(track.keys) do
 		local data = bucket[key.frame]
 		if data then
 			data.GraphCurves = data.GraphCurves or {}
@@ -808,8 +811,8 @@ function Model._adopt(self: any, track)
 
 				if not ChannelEasing.isAutomaticBezier(source) then
 					point.HandleType = (point.HandleType == "Free" or point.HandleType == "Vector")
-						and "Free"
-					or "Aligned"
+							and "Free"
+						or "Aligned"
 				end
 				point.In = { (left.frame - key.frame) / state.FPS, left.value - key.value }
 				point.Out = { (right.frame - key.frame) / state.FPS, right.value - key.value }
@@ -833,6 +836,16 @@ function Model._adopt(self: any, track)
 					and data.Channels[track.channelId]
 					and data.Channels[track.channelId].Easing
 			)
+			if track.channelId:sub(1, 5) == "qrot_" then
+				point.LegacyRotation = {
+					data.C0,
+					point.Value,
+					point.Interpolation,
+					point.HandleType,
+					track.keys[index - 1] and track.keys[index - 1].id or false,
+					track.keys[index + 1] and track.keys[index + 1].id or false,
+				}
+			end
 			data.GraphCurves[track.channelId] = point
 		end
 	end
@@ -1031,8 +1044,12 @@ function Model.updateTransform(self: any, tx, transform)
 		for _, target in targets do
 			local track = target.original.item.track
 			local key = tx.working[track.motor][target.frame]
-			if key and key.GraphCurves and key.GraphCurves[track.channelId]
-				and not selected[track.id .. "/" .. target.frame] then
+			if
+				key
+				and key.GraphCurves
+				and key.GraphCurves[track.channelId]
+				and not selected[track.id .. "/" .. target.frame]
+			then
 				return false, "A key already exists on this channel at that frame"
 			end
 		end
@@ -1857,8 +1874,10 @@ function Model.copy(self: any, items)
 			local style = styleName(data and source.EasingStyle or Defaults.EasingStyle)
 			point = {
 				Value = key.value,
-				HandleType = style == "Bezier" and ChannelEasing.isAutomaticBezier(source)
-					and (source.HandleType or Defaults.HandleType or "AutoClamped") or "Free",
+				HandleType = style == "Bezier"
+						and ChannelEasing.isAutomaticBezier(source)
+						and (source.HandleType or Defaults.HandleType or "AutoClamped")
+					or "Free",
 				ChannelEasing = Curves.clone(
 					data
 						and data.Channels
@@ -1973,7 +1992,7 @@ function Model.paste(self: any, clipboard, atFrame)
 		local frame = math.max(0, atFrame + entry.offsetFrame)
 		local key = self:_ensureKey(entry.motor, frame)
 		local point = Curves.clone(entry.point)
-		point.Id, point.Empty = nextId(), nil
+		point.Id, point.Empty, point.LegacyRotation = nextId(), nil, nil
 		key.GraphCurves[entry.channelId] = point
 		if entry.group then
 			groupIds[entry.group] = groupIds[entry.group]
@@ -2080,7 +2099,13 @@ function Model.setRotationMode(self, motors, mode)
 			key.EulerRotationOrder = mode ~= "Quaternion" and mode or nil
 			if not key.GraphOnly then
 				for id, value in { loc_x = cf.X, loc_y = cf.Y, loc_z = cf.Z } do
-					if not key.GraphCurves[id] and (not KeyframePolicy.channelsEnabled() or not (key.Channels and key.Channels[id])) then
+					if
+						not key.GraphCurves[id]
+						and (
+							not KeyframePolicy.channelsEnabled()
+							or not (key.Channels and key.Channels[id])
+						)
+					then
 						local point = Curves.newPoint(key, id)
 						point.Id, point.Value = nextId(), value
 						key.GraphCurves[id] = point

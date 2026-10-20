@@ -1,4 +1,4 @@
--- riftkuro | Eclipse Animator
+ 
 
 local Players = game:GetService("Players")
 local Storage = game:GetService("ReplicatedStorage")
@@ -6,7 +6,8 @@ local Input = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-const folder = Storage:FindFirstChild("EclipseCutscenes") or Storage:WaitForChild("EclipseCutscenes", 30)
+const folder = Storage:FindFirstChild("EclipseCutscenes")
+	or Storage:WaitForChild("EclipseCutscenes", 30)
 if not folder then
 	return
 end
@@ -151,7 +152,10 @@ local function ensureGui()
 	layout.SortOrder = Enum.SortOrder.Name
 	layout.Parent = stack
 
-	table.insert(connections, layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(resize))
+	table.insert(
+		connections,
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(resize)
+	)
 	table.insert(connections, gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize))
 	table.insert(connections, Input.InputBegan:Connect(visibilityShortcut))
 	gui.Parent = playerGui
@@ -554,7 +558,8 @@ local function attach(package)
 			else
 				local cutscene = require(package)
 				local button = type(cutscene) == "table" and cutscene.Button
-				config = button and { Mode = "Button", ButtonLabel = button.Label, Theme = button.Theme }
+				config = button
+						and { Mode = "Button", ButtonLabel = button.Label, Theme = button.Theme }
 					or { Mode = "Scripting" }
 			end
 			if entry.removed or closed then

@@ -1,8 +1,8 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
---!native
 local AssetService = game:GetService("AssetService")
 local M = require("M")
 local Objects = {}

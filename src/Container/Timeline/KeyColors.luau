@@ -18,9 +18,19 @@ local palette = {
 	Bounce = Color3.fromRGB(230, 230, 150),
 	Elastic = Color3.fromRGB(145, 220, 200),
 }
-local aliases = { Sinusoidal = "Sine", Quadratic = "Quad", Quartic = "Quart", Quintic = "Quint", Exponential = "Expo", Circular = "Circ", ConstantNext = "Constant" }
+local aliases = {
+	Sinusoidal = "Sine",
+	Quadratic = "Quad",
+	Quartic = "Quart",
+	Quintic = "Quint",
+	Exponential = "Expo",
+	Circular = "Circ",
+	ConstantNext = "Constant",
+}
 function Colors.get(key, channel, hovered)
-	if not key or not Preferences.get("ColorKeysByInterpolation") then return nil end
+	if not key or not Preferences.get("ColorKeysByInterpolation") then
+		return nil
+	end
 	local source = channel and ChannelEasing.view(key, channel) or key
 	local style = source.EasingStyle or Defaults.EasingStyle
 	style = typeof(style) == "EnumItem" and style.Name or style

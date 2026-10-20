@@ -14,6 +14,10 @@ local Http = game:GetService("HttpService")
 local Motion = require("Motion")
 local Faces = { ICON = "" }
 
+local function mainFace(key)
+	return key ~= nil and (key.Channel == nil or key.Channel == "Face")
+end
+
 function Faces.attach(image, key)
 	return require("EventIcons").attach(image, key and "facekey" or "face")
 end
@@ -68,7 +72,7 @@ local function selectedKeys()
 		const keys = track and track.FaceKeys
 		for id in ids do
 			const key = keys and keys[id]
-			if key then
+			if mainFace(key) then
 				table.insert(result, { rig = rig, id = id, key = key })
 			end
 		end
@@ -98,6 +102,9 @@ function Faces.sample(track, frame)
 		entry = { revision = track.Revision, source = track.FaceKeys, keys = {} }
 		local frames = {}
 		for _, key in track.FaceKeys or {} do
+			if not mainFace(key) then
+				continue
+			end
 			if type(key.Frame) ~= "number" or key.Frame ~= key.Frame then
 				entry.invalid = true
 				break
@@ -135,6 +142,9 @@ function Faces.sample(track, frame)
 
 	local found
 	for _, key in track.FaceKeys or {} do
+		if not mainFace(key) then
+			continue
+		end
 		if
 			key.Frame <= frame
 			and (
@@ -297,13 +307,38 @@ local function commit(timeline, rig, mutate, label)
 	end, label)
 end
 
+function Faces.record(timeline, rig, frame)
+	if timeline:IsExportLocked() or State.LoadingProject then
+		return
+	end
+	local image = Faces.sample(Events.get(rig), frame)
+	if not image then
+		local head = rig:FindFirstChild("Head", true)
+		local decal = head and head:FindFirstChild("face")
+		if not (decal and decal:IsA("Decal") and decal.Face == Enum.NormalId.Front) then
+			decal = nil
+			for _, child in head and head:GetChildren() or {} do
+				if child:IsA("Decal") and child.Face == Enum.NormalId.Front then
+					decal = child
+					break
+				end
+			end
+		end
+		image = decal and decal.Texture
+	end
+	if image and image ~= "" then
+		return Faces.set(timeline, rig, frame, image)
+	end
+	Faces.pick(timeline, rig, frame)
+end
+
 function Faces.set(timeline, rig, frame, image, id)
 	frame = math.max(0, math.floor(frame + 0.5))
 	id = id or Http:GenerateGUID(false)
 	commit(timeline, rig, function(keys, track)
 		track.FacesEnabled = true
 		for old, key in keys do
-			if old ~= id and key.Frame == frame then
+			if mainFace(key) and old ~= id and key.Frame == frame then
 				keys[old] = nil
 			end
 		end
@@ -369,6 +404,9 @@ function Faces.move(timeline, moving, offset)
 				end
 
 				for other, key in keys do
+					if not mainFace(key) then
+						continue
+					end
 					if not movingIds[other] and targets[key.Frame] then
 						keys[other] = nil
 					end
@@ -426,7 +464,7 @@ local function pasteFaces(timeline, anchor, reverse)
 			track.FacesEnabled = true
 			for _, item in items do
 				for old, key in keys do
-					if key.Frame == item.frame then
+					if mainFace(key) and key.Frame == item.frame then
 						keys[old] = nil
 					end
 				end
@@ -504,10 +542,16 @@ function Faces.open(timeline, rig, id)
 			Faces.pick(timeline, rig, key.Frame, id)
 		end
 	)
-	Tool.button(frame, "Delete", "DELETE KEY", UDim2.fromOffset(12, 116), UDim2.new(1, -24, 0, 26), function()
-		Faces.delete(timeline, rig, id)
-	end
-)
+	Tool.button(
+		frame,
+		"Delete",
+		"DELETE KEY",
+		UDim2.fromOffset(12, 116),
+		UDim2.new(1, -24, 0, 26),
+		function()
+			Faces.delete(timeline, rig, id)
+		end
+	)
 	Theme.applyTree(frame)
 end
 
@@ -601,6 +645,9 @@ function Faces.refresh(timeline)
 		end
 
 		for id, key in keys do
+			if not mainFace(key) then
+				continue
+			end
 			local b = row.buttons[id]
 			if not b then
 				b = Instance.new("ImageButton")
@@ -625,10 +672,7 @@ function Faces.refresh(timeline)
 			b.Position = UDim2.new(0, timeline:FrameToVisibleX(key.Frame), 0.5, 0)
 			b.ZIndex = 10 + key.Frame
 			b.ImageTransparency = track.FacesEnabled == true and 0 or 0.6
-			b.ImageColor3 = Theme.get(
-				isSelected(rig, id) and "KfS" or "KfD",
-				Color3.new(1, 1, 1)
-			)
+			b.ImageColor3 = Theme.get(isSelected(rig, id) and "KfS" or "KfD", Color3.new(1, 1, 1))
 			if key.Frame > timeline:GetMaxFrame() then
 				timeline:EnsureTimelineEnd(key.Frame)
 			end
@@ -716,7 +760,7 @@ function Faces.bind(timeline, item)
 			local now = os.clock()
 			local frame = timeline:EventFrameAtPoint(Input:GetMouseLocation())
 			if now - row.lastClick < 0.32 and frame == row.lastFrame then
-				Faces.pick(timeline, rig, frame)
+				Faces.record(timeline, rig, frame)
 				row.lastClick = 0
 			else
 				row.lastClick = now
@@ -761,7 +805,10 @@ function Faces.setClipboard(entries, base)
 
 	clipboard = {}
 	for _, entry in entries do
-		table.insert(clipboard, { rig = entry.rig, offset = entry.frame - base, image = entry.image })
+		table.insert(
+			clipboard,
+			{ rig = entry.rig, offset = entry.frame - base, image = entry.image }
+		)
 	end
 end
 
@@ -815,7 +862,10 @@ function Faces.install(timeline)
 			local result = selectAll(self, ...)
 			for rig, track in Events.all() do
 				if rows[rig] then
-					for id in track.FaceKeys or {} do
+					for id, key in track.FaceKeys or {} do
+						if not mainFace(key) then
+							continue
+						end
 						setSelected(rig, id, true)
 					end
 				end

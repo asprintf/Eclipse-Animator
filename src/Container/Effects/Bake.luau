@@ -185,16 +185,27 @@ local function build(refs, options, progress)
 		if projectChanged then
 			reason = "animation history changed"
 		elseif raw.CurrentTime ~= time then
-			reason = "playhead changed from " .. tostring(time) .. " to " .. tostring(raw.CurrentTime)
+			reason = "playhead changed from "
+				.. tostring(time)
+				.. " to "
+				.. tostring(raw.CurrentTime)
 		elseif raw.FPS ~= fps then
 			reason = "FPS changed from " .. tostring(fps) .. " to " .. tostring(raw.FPS)
 		else
 			local matches, detail = snapshot:matches()
-			if not matches then reason = detail or "scene properties changed" end
+			if not matches then
+				reason = detail or "scene properties changed"
+			end
 		end
-		assert(not reason, "The project changed during export: " .. (reason or "unknown change") .. ". Your edit was kept; export again when ready.")
+		assert(
+			not reason,
+			"The project changed during export: "
+				.. (reason or "unknown change")
+				.. ". Your edit was kept; export again when ready."
+		)
 	end
 
+	local physicsHold = require("PhysicsExport").sampler(raw)
 	local function channel(source, property, kind, getter, smooth, attachmentCamera)
 		local id = typeof(source) == "string" and source or ids[source]
 		assert(id, "Unmapped animated object " .. tostring(source))
@@ -213,6 +224,7 @@ local function build(refs, options, progress)
 		table.insert(data.Tracks, row)
 		local entry = {
 			row = row,
+			source = source,
 			camera = attachmentCamera,
 			get = getter or function()
 				return source[property]
@@ -240,7 +252,7 @@ local function build(refs, options, progress)
 
 	local ok, message = xpcall(function()
 		if progress then
-			progress("Collecting project and actors…")
+			progress("Collecting project and actors...")
 		end
 
 		local armature = require("ArmatureRuntime")
@@ -254,7 +266,7 @@ local function build(refs, options, progress)
 
 		if hasArmature then
 			if progress then
-				progress("Resolving Blender render geometry…")
+				progress("Resolving Blender render geometry...")
 			end
 
 			restore = Snapshot.new(rigs, raw, {})
@@ -406,12 +418,13 @@ local function build(refs, options, progress)
 			end
 		end
 
-		for rig, track in Events.all() do
+		for _, track in Events.all() do
 			if Events.isEnabled(track) then
 				for _, event in track.Events do
 					if event.Enabled ~= false then
-						table.insert(scanQueue, { Source = event.CodeBegin or "", Rig = rig })
-						table.insert(scanQueue, { Source = event.CodeEnd or "", Rig = rig })
+						for _, field in { "CodeBegin", "CodeEnd" } do
+							table.insert(scanQueue, { Source = event[field] or "" })
+						end
 					end
 				end
 			end
@@ -420,13 +433,17 @@ local function build(refs, options, progress)
 		require("context").dependencies(context)
 		local captureRoots = table.clone(rigs)
 		for object, kind in rootKinds do
-			if kind == "Bound" and not table.find(captureRoots, object) then table.insert(captureRoots, object) end
+			if kind == "Bound" and not table.find(captureRoots, object) then
+				table.insert(captureRoots, object)
+			end
 		end
 		local referenceFields = context.referenceFields
 		local boundLinks = {}
 		local function bound(part)
 			while part do
-				if rootKinds[part] then return rootKinds[part] == "Bound" end
+				if rootKinds[part] then
+					return rootKinds[part] == "Bound"
+				end
 				part = part.Parent
 			end
 			return false
@@ -435,12 +452,28 @@ local function build(refs, options, progress)
 		repeat
 			linked = false
 			for source in copies do
-				if not (source:IsA("JointInstance") or source:IsA("WeldConstraint")) or not source.Enabled or not source.Part0 or not source.Part1 then continue end
+				if
+					not (source:IsA("JointInstance") or source:IsA("WeldConstraint"))
+					or not source.Enabled
+					or not source.Part0
+					or not source.Part1
+				then
+					continue
+				end
 				for _, reverse in { false, true } do
 					local parent = reverse and source.Part1 or source.Part0
 					local child = reverse and source.Part0 or source.Part1
-					if bound(child) and not boundLinks[child] and (not bound(parent) or boundLinks[parent]) then
-						boundLinks[child] = { joint = source, parent = parent, reverse = reverse, offset = parent.CFrame:ToObjectSpace(child.CFrame) }
+					if
+						bound(child)
+						and not boundLinks[child]
+						and (not bound(parent) or boundLinks[parent])
+					then
+						boundLinks[child] = {
+							joint = source,
+							parent = parent,
+							reverse = reverse,
+							offset = parent.CFrame:ToObjectSpace(child.CFrame),
+						}
 						linked = true
 					end
 				end
@@ -448,15 +481,21 @@ local function build(refs, options, progress)
 		until not linked
 		local function boundWorld(part, visiting)
 			local link = boundLinks[part]
-			if not link then return part.CFrame end
+			if not link then
+				return part.CFrame
+			end
 			visiting = visiting or {}
 			assert(not visiting[part], "Cycle in bound export parts: " .. part:GetFullName())
 			visiting[part] = true
 			local joint = link.joint
 			local offset = link.offset
 			if joint:IsA("JointInstance") then
-				offset = joint.C0 * (joint:IsA("Motor6D") and joint.Transform or CFrame.identity) * joint.C1:Inverse()
-				if link.reverse then offset = offset:Inverse() end
+				offset = joint.C0
+					* (joint:IsA("Motor6D") and joint.Transform or CFrame.identity)
+					* joint.C1:Inverse()
+				if link.reverse then
+					offset = offset:Inverse()
+				end
 			end
 			local result = boundWorld(link.parent, visiting) * offset
 			visiting[part] = nil
@@ -495,7 +534,17 @@ local function build(refs, options, progress)
 							"CastShadow",
 						}
 					do
-						channel(source, key, nil, key == "CFrame" and boundLinks[source] and function() return boundWorld(source) end or nil)
+						channel(
+							source,
+							key,
+							nil,
+							key == "CFrame"
+									and boundLinks[source]
+									and function()
+										return boundWorld(source)
+									end
+								or nil
+						)
 					end
 
 					channel(source, "LocalTransparencyModifier", nil, function()
@@ -867,12 +916,12 @@ local function build(refs, options, progress)
 			#channels * (last + 1) <= 12000000,
 			"This export is too large ("
 				.. #channels
-				.. " channels × "
+				.. " channels x "
 				.. (last + 1)
 				.. " frames). Shorten the range or split the cutscene."
 		)
 		if progress then
-			progress("Baking " .. (last + 1) .. " frames at " .. fps .. " FPS…")
+			progress("Baking " .. (last + 1) .. " frames at " .. fps .. " FPS...")
 		end
 
 		for motor, bucket in require("Layers").allTracks(raw) do
@@ -983,6 +1032,7 @@ local function build(refs, options, progress)
 				assert(value ~= nil, "Cannot sample " .. entry.row.Property)
 				local samples = entry.row.Samples
 				local n = #samples
+				local hold = physicsHold(entry.source, entry.row.Property, frame)
 				local camera = entry.camera
 					or entry.row.Target == "Camera" and entry.row.Property ~= "FieldOfView" and selectedCamera
 					or entry.row.Target == "Projection"
@@ -1002,10 +1052,16 @@ local function build(refs, options, progress)
 					end
 				end
 
-				if n >= 2 and equal(samples[n][2], value) and equal(samples[n - 1][2], value) then
+				if
+					n >= 2
+					and (samples[n][3] == true) == hold
+					and (samples[n - 1][3] == true) == hold
+					and equal(samples[n][2], value)
+					and equal(samples[n - 1][2], value)
+				then
 					samples[n][1] = frame
 				else
-					table.insert(samples, { frame, value })
+					table.insert(samples, { frame, value, hold or nil })
 				end
 			end
 
@@ -1016,7 +1072,7 @@ local function build(refs, options, progress)
 				if progress then
 					progress(
 						string.format(
-							"Baking %d / %d frames · %d FPS",
+							"Baking %d / %d frames | %d FPS",
 							math.floor(frame) + 1,
 							last + 1,
 							fps
@@ -1044,6 +1100,58 @@ local function build(refs, options, progress)
 		for _, track in data.Tracks do
 			if #track.Samples == 2 and equal(track.Samples[1][2], track.Samples[2][2]) then
 				table.remove(track.Samples)
+			end
+		end
+
+		local redundant = {}
+		local authoredTracks = require("Layers").allTracks(raw)
+		local globalRecords = {}
+		for _, record in data.Globals do
+			globalRecords[record.Id] = record
+		end
+		for _, entry in channels do
+			local row = entry.row
+			local copy = copies[entry.source]
+			local global = globalRecords[row.Target]
+			if global and #row.Samples == 1 and row.Kind == "Property" then
+				local authored = false
+				for _, motor in Properties.list(entry.source) do
+					local property = motor.PropertyId == "TimeOfDay" and "ClockTime"
+						or motor.PropertyId
+					if property == row.Property and next(authoredTracks[motor] or {}) then
+						authored = true
+						break
+					end
+				end
+				if not authored then
+					redundant[row] = true
+					global.Properties[row.Property] = nil
+				end
+			end
+			if
+				copy
+				and copy.Parent
+				and not bound(entry.source)
+				and #row.Samples == 1
+				and row.Kind == "Property"
+			then
+				local value = row.Samples[1][2]
+				local ok = pcall(function()
+					copy[row.Property] = value
+				end)
+				if ok then
+					redundant[row] = true
+				end
+			end
+		end
+		for i = #data.Tracks, 1, -1 do
+			if redundant[data.Tracks[i]] then
+				table.remove(data.Tracks, i)
+			end
+		end
+		for i = #data.Globals, 1, -1 do
+			if not next(data.Globals[i].Properties) then
+				table.remove(data.Globals, i)
 			end
 		end
 
@@ -1100,6 +1208,12 @@ local function build(refs, options, progress)
 			end
 		end
 
+		local afterimageSnapshot = Snapshot.new(rigs, raw, surfaces)
+		data.Afterimages = require("AfterimageExport").build(state, rigs, ids, root, function()
+			assert(not options.IsCancelled or not options.IsCancelled(), "Export cancelled")
+			checkProject(afterimageSnapshot, lastTime)
+		end, last)
+		Codec.encode(data.Afterimages)
 		Codec.encode(data.Events)
 		Codec.encode(data.Subtitles)
 	end, debug.traceback)
@@ -1130,8 +1244,10 @@ function Bake.build(refs, options, progress)
 		local recording = raw.Recording
 		raw.Recording = false
 		local result = table.pack(xpcall(function()
-			return require("Cache").withPreview(raw, function()
-				return build(refs, options, progress)
+			return require("EventPreview").withCleanScene(refs.State.Timeline, function()
+				return require("Cache").withPreview(raw, function()
+					return build(refs, options, progress)
+				end)
 			end)
 		end, debug.traceback))
 		raw.Recording = recording

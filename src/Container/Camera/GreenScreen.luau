@@ -17,94 +17,70 @@ function Green.isEnabled()
 end
 
 function Green.projection(cf, fov, width, height, x, y, w, h)
-    local tangent = math.tan(math.rad(fov) / 2)
-    local desired = tangent * h / height
-    local tileFov = math.clamp(math.deg(2 * math.atan(desired)), 1, 120)
-    local scale = math.tan(math.rad(tileFov) / 2) / desired
-    local cx = (2 * (x + w / 2) / width - 1) * tangent * width / height
-    local cy = (1 - 2 * (y + h / 2) / height) * tangent
-    return cf * CFrame.new(0, 0, 0, scale, 0, 0, 0, scale, 0, cx * scale, cy * scale, 1), tileFov
+	local tangent = math.tan(math.rad(fov) / 2)
+	local desired = tangent * h / height
+	local tileFov = math.clamp(math.deg(2 * math.atan(desired)), 1, 120)
+	local scale = math.tan(math.rad(tileFov) / 2) / desired
+	local cx = (2 * (x + w / 2) / width - 1) * tangent * width / height
+	local cy = (1 - 2 * (y + h / 2) / height) * tangent
+	return cf * CFrame.new(0, 0, 0, scale, 0, 0, 0, scale, 0, cx * scale, cy * scale, 1), tileFov
 end
 
 function Green.attachViewport(target)
-    local host = Instance.new("Frame")
-    host.Name = "GreenScreenPixels"
-    host.AnchorPoint = Vector2.new(0.5, 0.5)
-    host.BackgroundTransparency = 1
-    host.BorderSizePixel = 0
-    host.ClipsDescendants = true
-    host.Parent = target.Parent
-    local tiles, dimensions = {}, Vector2.zero
-    local alive = true
-    local hideAccessories = false
-    local originalTransparency = target.ImageTransparency
-    target.ImageTransparency = 1
-    local function clearTiles()
-        for _, tile in tiles do tile.scene.destroy() tile.viewport:Destroy() end
-        table.clear(tiles)
-    end
-    local function update(cf, fov, rigs)
-        if not alive then return end
-        host.AnchorPoint, host.Position, host.Size = target.AnchorPoint, target.Position, target.Size
-        host.Visible, host.ZIndex = target.Visible, target.ZIndex + 1
-        host.BackgroundColor3 = Green.color()
-        local pixels = Vector2.new(math.max(1, math.floor(target.AbsoluteSize.X + 0.5)), math.max(1, math.floor(target.AbsoluteSize.Y + 0.5)))
-        if dimensions ~= pixels then
-            clearTiles()
-            dimensions = pixels
-            local columns, rows = math.ceil(pixels.X / 1024), math.ceil(pixels.Y / 1024)
-            for row = 0, rows - 1 do
-                for column = 0, columns - 1 do
-                    local x, y = math.floor(column * pixels.X / columns), math.floor(row * pixels.Y / rows)
-                    local w, h = math.floor((column + 1) * pixels.X / columns) - x, math.floor((row + 1) * pixels.Y / rows) - y
-                    local view = Instance.new("ViewportFrame")
-                    view.Name = "Subjects" .. row .. "_" .. column
-                    view.AnchorPoint = Vector2.new(0.5, 0.5)
-                    view.Position = UDim2.fromScale((x + w / 2) / pixels.X, (y + h / 2) / pixels.Y)
-                    view.Size = UDim2.fromScale(w / pixels.X, h / pixels.Y)
-                    view.BorderSizePixel = 0
-                    view.Active, view.Interactable = false, false
-                    view.ZIndex = host.ZIndex
-                    view.Parent = host
-                    table.insert(tiles, {viewport = view, scene = Environment.attach(view, nil, { SubjectsOnly = true }), x = x, y = y, width = w, height = h})
-                end
-            end
-        end
-        for _, tile in tiles do
-            tile.viewport.BackgroundColor3 = Green.color()
-            local tileCF, tileFov = Green.projection(cf, fov, pixels.X, pixels.Y, tile.x, tile.y, tile.width, tile.height)
-            tile.scene.setHideAccessories(hideAccessories)
-            tile.scene.update(tileCF, tileFov, rigs)
-        end
-    end
-    local removed
-    local function destroy()
-        if not alive then return end
-        alive = false
-        if removed then removed:Disconnect() end
-        clearTiles()
-        target.ImageTransparency = originalTransparency
-        host:Destroy()
-    end
-    removed = target.Destroying:Connect(destroy)
-    host.Destroying:Once(destroy)
-    return {
-        update = update,
-        setHideAccessories = function(value) hideAccessories = value end,
-        destroy = destroy,
-    }
+	 
+	 
+	local preview = Environment.attach(target, nil, { SubjectsOnly = true })
+	local alive = true
+	local removed
+	local function destroy()
+		if not alive then
+			return
+		end
+		alive = false
+		if removed then
+			removed:Disconnect()
+		end
+		preview.destroy()
+	end
+	removed = target.Destroying:Connect(destroy)
+	return {
+		update = function(cf, fov, rigs)
+			if not alive then
+				return
+			end
+			target.BackgroundColor3 = Green.color()
+			preview.update(cf, fov, rigs)
+		end,
+		setHideAccessories = preview.setHideAccessories,
+		destroy = destroy,
+	}
 end
 
 local function clear()
-	if scene then scene.destroy() scene = nil end
-	if gui then gui:Destroy() gui, viewport = nil, nil end
+	if scene then
+		scene.destroy()
+		scene = nil
+	end
+	if gui then
+		gui:Destroy()
+		gui, viewport = nil, nil
+	end
 end
 
 local function update()
-	local active = refs and refs.ScreenGui.Parent and refs.ScreenGui.Enabled
-		and (refs.Active() or refs.State.PresentationHidden or refs.State.CameraPreview and refs.State.CameraPreview.isFull())
+	local active = refs
+		and refs.ScreenGui.Parent
+		and refs.ScreenGui.Enabled
+		and (
+			refs.Active()
+			or refs.State.PresentationHidden
+			or refs.State.CameraPreview and refs.State.CameraPreview.isFull()
+		)
 	local camera = workspace.CurrentCamera
-	if not enabled or not active or not camera then clear() return end
+	if not enabled or not active or not camera then
+		clear()
+		return
+	end
 	if not gui then
 		gui = Instance.new("ScreenGui")
 		gui.Name = "EclipseGreenScreen"
@@ -131,7 +107,9 @@ end
 function Green.set(value)
 	enabled = value == true
 	update()
-	if refs and refs.State.CameraPreview then refs.State.CameraPreview.refresh() end
+	if refs and refs.State.CameraPreview then
+		refs.State.CameraPreview.refresh()
+	end
 end
 
 function Green.toggle()
@@ -140,7 +118,10 @@ end
 
 function Green.destroy()
 	enabled = false
-	if connection then connection:Disconnect() connection = nil end
+	if connection then
+		connection:Disconnect()
+		connection = nil
+	end
 	clear()
 	refs = nil
 end

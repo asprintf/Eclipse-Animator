@@ -299,7 +299,9 @@ function Scene.capture(state)
 		end
 
 		local follow = rig:GetAttribute("EclipseIKLegsFollowTorso")
-		if follow == nil then follow = Preferences.get("IKLegsFollowTorso") end
+		if follow == nil then
+			follow = Preferences.get("IKLegsFollowTorso")
+		end
 		local entry = {
 			legsFollowTorso = follow,
 			individualParts = rig:GetAttribute("EclipseIndividualParts"),

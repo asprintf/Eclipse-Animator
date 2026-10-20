@@ -131,10 +131,17 @@ end
 
 local function outsideDriver(rig, motor)
 	local a, b = motor.Part0, motor.Part1
-	if not a or not b or not a:IsDescendantOf(rig) or b:IsDescendantOf(rig) then return false end
+	if not a or not b or not a:IsDescendantOf(rig) or b:IsDescendantOf(rig) then
+		return false
+	end
 	for _, other in b:GetJoints() do
-		if other ~= motor and other:IsA("Motor6D") and other.Part1 == b
-			and other.Part0 and not other.Part0:IsDescendantOf(rig) then
+		if
+			other ~= motor
+			and other:IsA("Motor6D")
+			and other.Part1 == b
+			and other.Part0
+			and not other.Part0:IsDescendantOf(rig)
+		then
 			return true
 		end
 	end
@@ -157,6 +164,11 @@ local function passiveMotors(rig, objects)
 			incoming[b] = incoming[b] or {}
 			table.insert(outgoing[a], motor)
 			table.insert(incoming[b], motor)
+		end
+
+		 
+		if motor:IsA("Motor6D") and (not motor.Part0 or not motor.Part1) then
+			external[motor] = true
 		end
 
 		if motor:IsA("BasePart") then
@@ -251,15 +263,28 @@ end
 local passiveCache = setmetatable({}, { __mode = "k" })
 
 function Tree.passiveMotors(rig, objects)
-	if objects or not rig then return passiveMotors(rig, objects) end
+	if objects or not rig then
+		return passiveMotors(rig, objects)
+	end
 	local cached = passiveCache[rig]
-	if cached and not cached.dirty then return cached.value end
+	if cached and not cached.dirty then
+		return cached.value
+	end
 	if cached then
-		for _, connection in cached.connections do connection:Disconnect() end
+		for _, connection in cached.connections do
+			connection:Disconnect()
+		end
 	end
 	local descendants, excluded = Tree.rigDescendants(rig)
-	cached = { value = passiveMotors(rig, descendants), objects = descendants, external = {}, connections = {} }
-	local function dirty() cached.dirty = true end
+	cached = {
+		value = passiveMotors(rig, descendants),
+		objects = descendants,
+		external = {},
+		connections = {},
+	}
+	local function dirty()
+		cached.dirty = true
+	end
 	local function watch(object, property)
 		table.insert(cached.connections, object:GetPropertyChangedSignal(property):Connect(dirty))
 	end
@@ -268,7 +293,11 @@ function Tree.passiveMotors(rig, objects)
 		if object:IsA("Motor6D") then
 			watch(object, "Part0")
 			watch(object, "Part1")
-			if object.Part0 and object.Part1 and (not object.Part0:IsDescendantOf(rig) or not object.Part1:IsDescendantOf(rig)) then
+			if
+				object.Part0
+				and object.Part1
+				and (not object.Part0:IsDescendantOf(rig) or not object.Part1:IsDescendantOf(rig))
+			then
 				table.insert(cached.external, object)
 				for _, part in { object.Part0, object.Part1 } do
 					watch(part, "Parent")
@@ -285,14 +314,23 @@ function Tree.passiveMotors(rig, objects)
 			end
 		end
 	end
-	for _, object in excluded or {} do watch(object, "Name") end
-	if rig:IsA("Model") then watch(rig, "PrimaryPart") end
+	for _, object in excluded or {} do
+		watch(object, "Name")
+	end
+	if rig:IsA("Model") then
+		watch(rig, "PrimaryPart")
+	end
 	table.insert(cached.connections, rig.DescendantAdded:Connect(dirty))
 	table.insert(cached.connections, rig.DescendantRemoving:Connect(dirty))
-	table.insert(cached.connections, rig.Destroying:Connect(function()
-		for _, connection in cached.connections do connection:Disconnect() end
-		passiveCache[rig] = nil
-	end))
+	table.insert(
+		cached.connections,
+		rig.Destroying:Connect(function()
+			for _, connection in cached.connections do
+				connection:Disconnect()
+			end
+			passiveCache[rig] = nil
+		end)
+	)
 	passiveCache[rig] = cached
 	return cached.value
 end

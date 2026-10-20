@@ -84,8 +84,12 @@ local function refreshIKPreferences(key)
 	end
 
 	if
-		(key ~= "SoftIKPercent" and key ~= "R6BendPercent" and key ~= "IKFeetPlanted" and key ~= "IKLegsFollowTorso")
-		or not State.Timeline
+		(
+			key ~= "SoftIKPercent"
+			and key ~= "R6BendPercent"
+			and key ~= "IKFeetPlanted"
+			and key ~= "IKLegsFollowTorso"
+		) or not State.Timeline
 	then
 		return
 	end
@@ -530,7 +534,10 @@ local function boot(plugin)
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	initModule("LimbPointSetup", { Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive })
+	initModule(
+		"LimbPointSetup",
+		{ Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive }
+	)
 	initModule("AnimationCleanup", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
@@ -564,8 +571,14 @@ local function boot(plugin)
 		State = State,
 		Active = UI.isAnimatorActive,
 	})
-	initModule("MovementGrid", {Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive})
-	initModule("GreenScreen", {Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive})
+	initModule(
+		"MovementGrid",
+		{ Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive }
+	)
+	initModule(
+		"GreenScreen",
+		{ Plugin = plugin, ScreenGui = UI.EclipseGUI, State = State, Active = UI.isAnimatorActive }
+	)
 	initModule("CameraControls", {
 		ScreenGui = UI.EclipseGUI,
 		State = State,
@@ -606,7 +619,8 @@ local function boot(plugin)
 		Batch = Project.batchStructure,
 		RefreshStructure = Project.refreshTimelineAfterStructureChange,
 	}
-	initModule("ModuleExporter",
+	initModule(
+		"ModuleExporter",
 		setmetatable(
 			{ Archive = Export.buildProjectArchive, Name = Project.getProjectExportName },
 			{ __index = creativeRefs }
@@ -621,15 +635,20 @@ local function boot(plugin)
 	initModule("Subtitles", creativeRefs)
 	initModule("MarkerHandles", creativeRefs)
 	initModule("PartRigging", creativeRefs)
-	initModule("ArmatureRemoval",
+	initModule(
+		"ArmatureRemoval",
 		setmetatable({ RigItemTemplate = UI.RigItemTemplate }, { __index = creativeRefs })
 	)
-	initModule("PropertySettings", setmetatable({
-		Remove = function(rig)
-			State.Rig.refs.RequestRemoveRig(rig)
-		end,
-	}, { __index = creativeRefs }))
-	initModule("PropertyGizmo",
+	initModule(
+		"PropertySettings",
+		setmetatable({
+			Remove = function(rig)
+				State.Rig.refs.RequestRemoveRig(rig)
+			end,
+		}, { __index = creativeRefs })
+	)
+	initModule(
+		"PropertyGizmo",
 		setmetatable(
 			{ Template = UI.EclipseGUI.Axis:FindFirstChild("Scale") },
 			{ __index = creativeRefs }
@@ -642,7 +661,10 @@ local function boot(plugin)
 	initModule("Effects", creativeRefs)
 	initModule("ObjectEditing", creativeRefs)
 	initModule("InterpolationPanel", creativeRefs)
-	initModule("LiveSession", setmetatable({ Save = Export.saveLiveProject }, { __index = creativeRefs }))
+	initModule(
+		"LiveSession",
+		setmetatable({ Save = Export.saveLiveProject }, { __index = creativeRefs })
+	)
 	initModule("ArmatureWorkflow", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
@@ -658,7 +680,10 @@ local function boot(plugin)
 			State.Rig:BuildRigHierarchy(State.currentRig)
 		end,
 	})
-	initModule("FileTools", { State = State, UI = UI, Plugin = plugin, Project = Project, Export = Export })
+	initModule(
+		"FileTools",
+		{ State = State, UI = UI, Plugin = plugin, Project = Project, Export = Export }
+	)
 	initModule("ExportResults", {
 		Plugin = plugin,
 		ScreenGui = UI.EclipseGUI,
@@ -839,6 +864,9 @@ local function boot(plugin)
 			end,
 			AnimationSettings = FileTools.openSettings,
 			Hide = Visibility.toggle,
+			CollapseAllTracks = function()
+				require("ExpandTracks").collapse(State.Rig)
+			end,
 			Undo = EditActions.Undo,
 			Redo = EditActions.Redo,
 			BakeAnimation = Export.openBake,
@@ -871,6 +899,15 @@ local function boot(plugin)
 				end
 			end,
 			AddCamera = addCamera,
+			AddBlenderCameraFOV = function()
+				require("BlenderFOV").open({
+					Plugin = plugin, ScreenGui = UI.EclipseGUI,
+					State = State, Active = UI.isAnimatorActive,
+				})
+			end,
+			AddAfterimage = function()
+				require("Afterimages").edit()
+			end,
 			AddVignette = function()
 				State.EffectsWindow.open("Vignette")
 			end,
@@ -915,6 +952,7 @@ local function boot(plugin)
 			SmartBone = require("SmartBone").toggle,
 			AutoIK = require("customRest").toggle,
 			LimbIKSetup = require("LimbPointSetup").open,
+			SaveActiveRigAnimation = Export.saveActiveRigAnimation,
 			SaveProject = Export.saveProject,
 			SaveProjectAs = FileTools.openSaveAs,
 			Recovery = require("Recovery").openAutosaves,
@@ -946,15 +984,21 @@ local function boot(plugin)
 		end,
 	})
 
-	guard("Recovery", require("Recovery").initAutosave, setmetatable({
-		HomeMenu = UI.MenuButtons,
-		Archive = Export.buildRecoveryArchive,
-		Name = Project.getProjectExportName,
-		Active = function()
-			return UI.isAnimatorActive()
-				or UI.PluginActiveBool.Value == true and UI.EclipseGUI.Parent ~= nil and State.Timeline ~= nil
-		end,
-	}, { __index = creativeRefs }))
+	guard(
+		"Recovery",
+		require("Recovery").initAutosave,
+		setmetatable({
+			HomeMenu = UI.MenuButtons,
+			Archive = Export.buildRecoveryArchive,
+			Name = Project.getProjectExportName,
+			Active = function()
+				return UI.isAnimatorActive()
+					or UI.PluginActiveBool.Value == true
+						and UI.EclipseGUI.Parent ~= nil
+						and State.Timeline ~= nil
+			end,
+		}, { __index = creativeRefs })
+	)
 
 	task.defer(function()
 		if State.Timeline then

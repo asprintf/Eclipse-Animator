@@ -144,11 +144,17 @@ local function commit(before, description, reason)
 	local epoch = generation
 	History.record(function()
 		if generation == epoch then
-			Organization.restore(before, reason == "enabled" and "enabled" or "undo")
+			Organization.restore(
+				before,
+				(reason == "enabled" or reason == "order") and reason or "undo"
+			)
 		end
 	end, function()
 		if generation == epoch then
-			Organization.restore(after, reason == "enabled" and "enabled" or "redo")
+			Organization.restore(
+				after,
+				(reason == "enabled" or reason == "order") and reason or "redo"
+			)
 		end
 	end, description)
 	notify(reason or "change")
@@ -333,6 +339,17 @@ function Organization.sync(entries)
 		end
 	end
 
+	 
+	local Binding = require("AfterimageBinding")
+	for key, entry in natural do
+		if
+			Binding.is(key)
+			and not Binding.validTarget(Organization.parent(key))
+			and Binding.validTarget(entry.parent)
+		then
+			placements[key] = { parent = entry.parent, order = entry.order }
+		end
+	end
 	normalizeCycles()
 	table.clear(enabledCache)
 	if imported then
@@ -620,6 +637,11 @@ function Organization.cameraHasShake(camera)
 end
 
 function Organization.move(keys, parent, index)
+	local valid, message = require("AfterimageBinding").validateMove(keys, parent, Organization)
+	if not valid then
+		require("Notification").show("AFTERIMAGE", message, 4)
+		return false
+	end
 	if not exists(parent) or natural[parent] and natural[parent].hidden then
 		return false
 	end
@@ -744,7 +766,7 @@ function Organization.move(keys, parent, index)
 	end
 
 	placeList(parent, target)
-	commit(before, "Move tracks")
+	commit(before, "Move tracks", "order")
 	return true
 end
 

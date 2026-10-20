@@ -149,7 +149,9 @@ function BoneMotor.isFacial(motor)
 	while parent and parent:IsA("Bone") do
 		parent = parent.Parent
 	end
-	return parent ~= nil and parent:IsA("BasePart") and parent:FindFirstChildOfClass("FaceControls") ~= nil
+	return parent ~= nil
+		and parent:IsA("BasePart")
+		and parent:FindFirstChildOfClass("FaceControls") ~= nil
 end
 
 local ikRootPart0 = setmetatable({}, {

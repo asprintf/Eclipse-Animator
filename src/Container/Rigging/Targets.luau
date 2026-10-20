@@ -245,6 +245,7 @@ function Targets.setOption(rig, attribute, value)
 end
 
 function Targets.canParent(rig, object)
+	object = object and require("rig").localOf(object)
 	return object == nil
 		or typeof(object) == "Instance"
 			and object.Parent ~= nil
@@ -257,6 +258,7 @@ function Targets.canParent(rig, object)
 end
 
 function Targets.setParent(rig, object)
+	object = object and require("rig").localOf(object)
 	assert(not Edit.blocked(), "Finish the current edit first")
 	assert(not State.Timeline:GetState().Playing, "Pause playback before changing the parent")
 	assert(Targets.canParent(rig, object), "Choose a scene part or bone outside this camera")
@@ -629,6 +631,7 @@ function Targets.dynamicCycle(motor, object, time)
 end
 
 function Targets.canChild(motor, object, time)
+	object = object and require("rig").localOf(object)
 	return typeof(object) == "Instance"
 		and object.Parent ~= nil
 		and (object:IsA("BasePart") or object:IsA("Bone"))
@@ -642,6 +645,7 @@ function Targets.canChild(motor, object, time)
 end
 
 function Targets.setChild(motor, rig, object, atFrame, worldMode)
+	object = object and require("rig").localOf(object)
 	assert(not Edit.blocked(), "Finish the current edit first")
 	local timeline = State.Timeline
 	local raw = timeline:GetState()
@@ -1190,8 +1194,12 @@ end
 local function ownerRig(object)
 	local owner
 	for _, rig in State.getAllRigs() do
-		if object == rig then return rig end
-		if object:IsDescendantOf(rig) and (not owner or rig:IsDescendantOf(owner)) then owner = rig end
+		if object == rig then
+			return rig
+		end
+		if object:IsDescendantOf(rig) and (not owner or rig:IsDescendantOf(owner)) then
+			owner = rig
+		end
 	end
 	return owner
 end
@@ -1205,10 +1213,15 @@ local function propertyTransform(rig)
 end
 
 function Targets.objectTarget(object)
-	if typeof(object) == "Instance" and (object:IsA("Model") or object:IsA("Tool") or object:IsA("Accessory")) then
+	if
+		typeof(object) == "Instance"
+		and (object:IsA("Model") or object:IsA("Tool") or object:IsA("Accessory"))
+	then
 		local master = object:IsA("Model") and Master.get(object)
-		object = master and master.Part1 or object:IsA("Model") and object.PrimaryPart
-			or object:FindFirstChild("Handle") or object:FindFirstChildWhichIsA("BasePart", true)
+		object = master and master.Part1
+			or object:IsA("Model") and object.PrimaryPart
+			or object:FindFirstChild("Handle")
+			or object:FindFirstChildWhichIsA("BasePart", true)
 	end
 
 	if not object or not object.Parent then
@@ -1482,7 +1495,9 @@ function Targets.parenterAction(kind)
 			picking = nil
 			if pickingOwner then
 				local selected = game:GetService("Selection"):Get()
-				if #selected == 1 and selected[1] ~= chosenParent then commitPick(selected[1]) end
+				if #selected == 1 and selected[1] ~= chosenParent then
+					commitPick(selected[1])
+				end
 			end
 			return
 		elseif kind == "selected" then
@@ -1705,10 +1720,16 @@ function Targets.openParenter()
 	local frame = parenter.frame
 	Tool.label(frame, "Owner", "", UDim2.fromOffset(12, 68), UDim2.new(1, -92, 0, 20)).TextTruncate =
 		Enum.TextTruncate.AtEnd
-	Tool.button(frame, "Pick", "PICK", UDim2.new(1, -72, 0, 68), UDim2.fromOffset(60, 20), function()
-		Targets.parenterAction("pick")
-	end
-)
+	Tool.button(
+		frame,
+		"Pick",
+		"PICK",
+		UDim2.new(1, -72, 0, 68),
+		UDim2.fromOffset(60, 20),
+		function()
+			Targets.parenterAction("pick")
+		end
+	)
 	Tool.label(frame, "TargetLabel", "Parent", UDim2.fromOffset(12, 34), UDim2.fromOffset(48, 24))
 	local browse = Tool.button(
 		frame,
@@ -1755,14 +1776,26 @@ function Targets.openParenter()
 			Targets.parenterAction("clearInverse")
 		end
 	)
-	Tool.button(frame, "Attach", "PARENT", UDim2.fromOffset(12, 98), UDim2.fromOffset(154, 26), function()
-		Targets.parenterAction("parent")
-	end
-)
-	Tool.button(frame, "World", "UNPARENT", UDim2.fromOffset(174, 98), UDim2.fromOffset(154, 26), function()
-		Targets.parenterAction("world")
-	end
-)
+	Tool.button(
+		frame,
+		"Attach",
+		"PARENT",
+		UDim2.fromOffset(12, 98),
+		UDim2.fromOffset(154, 26),
+		function()
+			Targets.parenterAction("parent")
+		end
+	)
+	Tool.button(
+		frame,
+		"World",
+		"UNPARENT",
+		UDim2.fromOffset(174, 98),
+		UDim2.fromOffset(154, 26),
+		function()
+			Targets.parenterAction("world")
+		end
+	)
 	Tool.label(
 		frame,
 		"Heading",

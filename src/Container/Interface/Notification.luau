@@ -152,6 +152,26 @@ local noticePreferences = {
 	["BLENDER CAMERA"] = "NotifyCameraTips",
 }
 
+ 
+ 
+function Notification.message(value)
+	local text = tostring(value or "")
+	for _ = 1, 8 do
+		local previous = text
+		text = text:gsub('^%s*%[string ".-"%]:%d+:%s*', "")
+		text = text:gsub("^%s*[%w_%. /\\%-]+:%d+:%s*", "")
+		text = text:gsub("^%s*ECLIPSE_ANIMATOR::[%w_%. /\\%-]+:%s*", "")
+		if text == previous then
+			break
+		end
+	end
+	local stack = text:find("\nstack traceback:", 1, true)
+	if stack then
+		text = text:sub(1, stack - 1)
+	end
+	return text
+end
+
 function Notification.show(header, description, duration, category)
 	local preference = category == "KeyframeAction" and "NotifyKeyframeActions"
 		or noticePreferences[header]
@@ -174,8 +194,15 @@ function Notification.show(header, description, duration, category)
 	)
 	notif.AnchorPoint = Vector2.new(0.5, 0.5)
 	local information = notif.Content.Information.Container.VerticalContent
-	information.Header.Header.Text = header
-	information.Description.Text = description
+	local heading = information.Header.Header
+	heading.TextWrapped = true
+	heading.TextScaled = false
+	heading.AutomaticSize = Enum.AutomaticSize.Y
+	heading.Size = UDim2.new(1, 0, 0, heading.TextSize)
+	information.Header.AutomaticSize = Enum.AutomaticSize.Y
+	information.Header.Size = UDim2.new(1, 0, 0, heading.TextSize)
+	information.Header.Header.Text = Notification.message(header)
+	information.Description.Text = Notification.message(description)
 	notif.Visible = true
 
 	local slot = Instance.new("Frame")
@@ -236,9 +263,15 @@ function Notification.show(header, description, duration, category)
 			and duration < math.huge
 			and duration
 		or Behavior.NotificationDuration
-	task.delay(math.min(lifetime, (category == "GreasePencilFirstOpen" or category == "UpdateAvailable") and 7 or 5), function()
-		Notification.remove(notif)
-	end)
+	task.delay(
+		math.min(
+			lifetime,
+			(category == "GreasePencilFirstOpen" or category == "UpdateAvailable") and 7 or 5
+		),
+		function()
+			Notification.remove(notif)
+		end
+	)
 	return notif
 end
 

@@ -105,7 +105,9 @@ function Library.apply(entry)
 		assert(faces.supports(rig), "Select a rig with a Head part to use this face.")
 		local timeline = refs.State.Timeline
 		faces.set(timeline, rig, timeline:TimeToFrame(timeline:GetState().CurrentTime), image)
-		if refs.RefreshStructure then refs.RefreshStructure() end
+		if refs.RefreshStructure then
+			refs.RefreshStructure()
+		end
 	else
 		Animation.apply(
 			data,

@@ -304,10 +304,8 @@ function Avatar.init(options)
 		local recording
 		if not inFile then
 			pcall(function()
-				recording = ChangeHistoryService:TryBeginRecording(
-					"EclipseReplaceAvatar",
-					"Replace avatar"
-				)
+				recording =
+					ChangeHistoryService:TryBeginRecording("EclipseReplaceAvatar", "Replace avatar")
 			end)
 			if not recording then
 				ChangeHistoryService:SetWaypoint("Before Eclipse Replace Avatar")
@@ -423,7 +421,10 @@ function Avatar.init(options)
 					const action = if not commit then "load" elseif rig then "replace" else "spawn"
 					card.TargetName.Text = "couldn't " .. action .. ": " .. message
 					warn(
-						"couldn't " .. action .. " the avatar: " .. message
+						"couldn't "
+							.. action
+							.. " the avatar: "
+							.. message
 							.. (if detail ~= nil then " (" .. reason(detail) .. ")" else "")
 					)
 				end

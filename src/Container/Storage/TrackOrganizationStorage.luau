@@ -18,11 +18,59 @@ end
 const SAVE_ROOTS = { "EclipseAnimator_Saves", "EclipseAnimator_Backups" }
 local liveCache
 
+local function loadStep()
+	local state = require("State")
+	local step = state.ProjectWorkStep
+	if step and state.LoadingProject and state.ProjectLoadThread == coroutine.running() then
+		return step
+	end
+
+	return nil
+end
+
+local function walkDescendants(scope, visit)
+	local step = loadStep()
+	if not step then
+		for _, item in scope:GetDescendants() do
+			visit(item)
+		end
+
+		return
+	end
+
+	local visited = 0
+	local function flush(list)
+		for _, item in list do
+			visited += 1
+			visit(item)
+			if visited % 2048 == 0 then
+				step()
+			end
+		end
+	end
+
+	for _, child in scope:GetChildren() do
+		visited += 1
+		visit(child)
+		for _, grandchild in child:GetChildren() do
+			visited += 1
+			visit(grandchild)
+			flush(grandchild:GetDescendants())
+			step()
+		end
+
+		step()
+	end
+end
+
 local function migrateIdentity(object, old, new)
 	object:SetAttribute(ID, new)
 	const saves = object:FindFirstChild("AnimSaves")
 	for _, sequence in saves and saves:GetChildren() or {} do
-		if sequence:IsA("KeyframeSequence") and sequence:GetAttribute("EclipseAuthoredRigId") == old then
+		if
+			sequence:IsA("KeyframeSequence")
+			and sequence:GetAttribute("EclipseAuthoredRigId") == old
+		then
 			sequence:SetAttribute("EclipseAuthoredRigId", new)
 		end
 	end
@@ -44,7 +92,12 @@ local function migrateIdentity(object, old, new)
 	const bakes = Root.get("EclipseCameraBakes", false)
 	for _, folder in bakes and bakes:GetChildren() or {} do
 		const link = folder:FindFirstChild("Camera")
-		if link and link:IsA("ObjectValue") and link.Value == object and folder:GetAttribute(ID) == old then
+		if
+			link
+			and link:IsA("ObjectValue")
+			and link.Value == object
+			and folder:GetAttribute(ID) == old
+		then
 			folder:SetAttribute(ID, new)
 		end
 	end
@@ -96,22 +149,21 @@ local function liveIndex()
 	const ids = {}
 	const Root = require("root")
 	const Preview = require("rig")
-	const step = require("State").ProjectWorkStep
-	for _, scope in { workspace, Root.get("EclipseCameras", false), Root.get("EclipseEffectStorage", false) } do
-		for index, candidate in scope and scope:GetDescendants() or {} do
-			if step and index % 4096 == 0 then
-				step()
-			end
-
-			const id = candidate:GetAttribute(ID)
-			if typeof(id) == "string" and id ~= "" and Preview.original(candidate) == candidate then
-				const list = ids[id]
-				if list then
-					table.insert(list, candidate)
-				else
-					ids[id] = { candidate }
+	for _, scope in
+		{ workspace, Root.get("EclipseCameras", false), Root.get("EclipseEffectStorage", false) }
+	do
+		if scope then
+			walkDescendants(scope, function(candidate)
+				const id = candidate:GetAttribute(ID)
+				if typeof(id) == "string" and id ~= "" and Preview.original(candidate) == candidate then
+					const list = ids[id]
+					if list then
+						table.insert(list, candidate)
+					else
+						ids[id] = { candidate }
+					end
 				end
-			end
+			end)
 		end
 	end
 
@@ -122,9 +174,27 @@ end
 local function linkedRigs()
 	const linked = {}
 	const folder = require("root").get(SAVE_ROOTS[1], false)
-	for _, value in folder and folder:GetDescendants() or {} do
+	local function visit(value)
 		if value.Name == "Rig" and value:IsA("ObjectValue") and value.Value then
 			linked[value.Value] = true
+		end
+	end
+
+	local step = loadStep()
+	for _, save in folder and folder:GetChildren() or {} do
+		local rigs = save:FindFirstChild("Rigs")
+		if rigs and save:GetAttribute("EclipseSave") == true then
+			for _, entry in rigs:GetChildren() do
+				for _, value in entry:GetChildren() do
+					visit(value)
+				end
+			end
+		else
+			walkDescendants(save, visit)
+		end
+
+		if step then
+			step()
 		end
 	end
 
@@ -144,7 +214,11 @@ function Storage.claimIdentity(object)
 
 	const holders = {}
 	for _, candidate in liveIndex()[id] or {} do
-		if candidate ~= object and candidate:GetAttribute(ID) == id and candidate:IsDescendantOf(game) then
+		if
+			candidate ~= object
+			and candidate:GetAttribute(ID) == id
+			and candidate:IsDescendantOf(game)
+		then
 			table.insert(holders, candidate)
 		end
 	end
@@ -338,11 +412,22 @@ local function pathFrom(root, object)
 end
 
 function Storage.bindingPath(rig, object, cache)
-	local state = require("State")
-	local rigs = state.getAllRigs and state.getAllRigs() or {}
+	local rigs = cache and cache.rigSet
+	if not rigs then
+		local state = require("State")
+		rigs = {}
+		for _, item in state.getAllRigs and state.getAllRigs() or {} do
+			rigs[item] = true
+		end
+
+		if cache then
+			cache.rigSet = rigs
+		end
+	end
+
 	local ancestor = object
 	while ancestor do
-		if table.find(rigs, ancestor) then
+		if rigs[ancestor] then
 			if ancestor ~= rig then
 				return nil
 			end
@@ -403,14 +488,18 @@ function Storage.resolveRigs(folder, scope)
 		end
 
 		models = {}
+		local step = loadStep()
+		local visited = 0
 
 		local function visit(object)
-			if object:IsA("Model") or object:IsA("BasePart") or #Properties.catalog(object) > 0 then
-				table.insert(models, object)
-			end
-
+			table.insert(models, object)
 			for _, child in object:GetChildren() do
 				if traversable(child) then
+					visited += 1
+					if step and visited % 512 == 0 then
+						step()
+					end
+
 					visit(child)
 				end
 			end
@@ -454,7 +543,15 @@ function Storage.resolveRigs(folder, scope)
 		local savedId = entry:GetAttribute("RigId")
 
 		local function matchingCamera(candidate)
-			if grid and not (candidate:IsA("NumberValue") and candidate:GetAttribute("EclipseMovementGrid") == true) then return false end
+			if
+				grid
+				and not (
+					candidate:IsA("NumberValue")
+					and candidate:GetAttribute("EclipseMovementGrid") == true
+				)
+			then
+				return false
+			end
 			return not camera
 				or CameraRig.isRig(candidate)
 					and (not savedId or candidate:GetAttribute(ID) == savedId)
@@ -482,16 +579,38 @@ function Storage.resolveRigs(folder, scope)
 				entry:GetAttribute("RigId"), entry:GetAttribute("RigName") or entry.Name
 			local class = entry:GetAttribute("RigClass")
 			local byId, byName = {}, {}
-			for _, candidate in candidates() do
+			local scanStep = loadStep()
+			for index, candidate in candidates() do
+				if scanStep and index % 2048 == 0 then
+					scanStep()
+				end
+
+				local idMatch = id ~= nil and candidate:GetAttribute(ID) == id
+				local nameMatch = candidate.Name == name
+					and (not class or candidate.ClassName == class)
+				if not idMatch and not nameMatch then
+					continue
+				end
+
+				if
+					not (
+						candidate:IsA("Model")
+						or candidate:IsA("BasePart")
+						or #Properties.catalog(candidate) > 0
+					)
+				then
+					continue
+				end
+
 				if not matchingCamera(candidate) then
 					continue
 				end
 
-				if id and candidate:GetAttribute(ID) == id then
+				if idMatch then
 					table.insert(byId, candidate)
 				end
 
-				if candidate.Name == name and (not class or candidate.ClassName == class) then
+				if nameMatch then
 					table.insert(byName, candidate)
 				end
 			end
@@ -509,7 +628,11 @@ function Storage.resolveRigs(folder, scope)
 				rig = byId[1]
 			else
 				local atPath = follow(scope, entry:GetAttribute("RigPath"))
-				if atPath and table.find(#byId > 0 and byId or byName, atPath) and unclaimed(atPath) then
+				if
+					atPath
+					and table.find(#byId > 0 and byId or byName, atPath)
+					and unclaimed(atPath)
+				then
 					rig = atPath
 				elseif #byId == 0 and #byName == 1 and unclaimed(byName[1]) then
 					rig = byName[1]
@@ -523,7 +646,11 @@ function Storage.resolveRigs(folder, scope)
 				rig = require("MovementGrid").restore(entry, scope)
 			end
 		end
-		if rig and rig:IsA("NumberValue") and type(entry:GetAttribute("EclipseGridSettings")) == "string" then
+		if
+			rig
+			and rig:IsA("NumberValue")
+			and type(entry:GetAttribute("EclipseGridSettings")) == "string"
+		then
 			rig:SetAttribute("EclipseMovementGrid", true)
 			rig:SetAttribute("EclipseGridSettings", entry:GetAttribute("EclipseGridSettings"))
 		end

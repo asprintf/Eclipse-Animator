@@ -59,12 +59,140 @@ Rig._boneToRigPartCache = Rig._boneToRigPartCache or setmetatable({}, { __mode =
 Rig._cachedRigForBones = nil
 Rig._cachedBonesFolder = nil
 
+local function installTrackSearch(self)
+	local scroll = self.refs.RigListScroll
+	if not scroll then
+		return
+	end
+	local bar = Instance.new("Frame")
+	bar.Name = "TrackSearch"
+	bar.BackgroundTransparency = 1
+	bar.ZIndex = scroll.ZIndex + 1
+	bar.Size = UDim2.new(1, 0, 0, 26)
+	bar.Parent = scroll.Parent
+	local position, size = scroll.Position, scroll.Size
+	local input = Instance.new("TextBox")
+	input.Name = "Search"
+	input.Position, input.Size = UDim2.fromOffset(4, 3), UDim2.new(1, -8, 0, 20)
+	input.BorderSizePixel = 0
+	input.BackgroundTransparency = 1
+	input.TextColor3 = Color3.fromRGB(244, 244, 244)
+	input.PlaceholderColor3 = input.TextColor3
+	local label = self.refs.RigItemTemplate
+		and self.refs.RigItemTemplate:FindFirstChild("Title", true)
+	input.TextSize = label and label.TextSize or 12
+	input.FontFace = label and label.FontFace or Font.fromEnum(Enum.Font.Code)
+	input.TextXAlignment = Enum.TextXAlignment.Left
+	input.Text, input.PlaceholderText = "", "SEARCH TRACKS..."
+	input.ClearTextOnFocus = false
+	input:SetAttribute("ThemeTxt", "Txt")
+	input:SetAttribute("ThemePlaceholderMatch", true)
+	input.ZIndex = bar.ZIndex
+	input.Parent = bar
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 6), UDim.new(0, 23)
+	padding.Parent = input
+	local background = Instance.new("Frame")
+	background.Name = "SearchBackground"
+	background.Position, background.Size = input.Position, input.Size
+	background.BorderSizePixel = 0
+	background.BackgroundTransparency = 0.85
+	background.BackgroundColor3 = Color3.fromRGB(25, 30, 35)
+	background:SetAttribute("ThemeBg", "Bg")
+	background:SetAttribute("ThemeBgTransparency", 0.85)
+	background.ZIndex = bar.ZIndex
+	background.Parent = bar
+	input.ZIndex = bar.ZIndex + 1
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius, corner.Parent = UDim.new(0, 3), background
+	local clear = Instance.new("TextButton")
+	clear.Name, clear.Text = "Clear", "×"
+	clear.Size, clear.Position = UDim2.fromOffset(20, 20), UDim2.new(1, -24, 0, 3)
+	clear.BackgroundTransparency = 1
+	clear.TextColor3, clear.TextSize = input.TextColor3, 16
+	clear:SetAttribute("ThemeTxt", "Txt")
+	clear.ZIndex = bar.ZIndex + 2
+	clear.Visible = false
+	clear.Parent = bar
+	require("Theme").applyInstance(background)
+	require("Theme").applyInstance(input)
+	require("Theme").applyInstance(clear)
+	local generation = 0
+	local normalizing = false
+	local connections = {}
+	connections[#connections + 1] = input:GetPropertyChangedSignal("Text"):Connect(function()
+		if normalizing then
+			return
+		end
+		local upper = string.upper(input.Text)
+		if input.Text ~= upper then
+			local cursor, selection = input.CursorPosition, input.SelectionStart
+			normalizing = true
+			input.Text = upper
+			input.CursorPosition, input.SelectionStart = cursor, selection
+			normalizing = false
+		end
+		clear.Visible = input.Text ~= ""
+		generation += 1
+		local current = generation
+		task.delay(0.08, function()
+			if current ~= generation or not bar.Parent or not bar.Visible then
+				return
+			end
+			self.trackSearch = string.lower(input.Text:match("^%s*(.-)%s*$"))
+			scroll.CanvasPosition = Vector2.new(scroll.CanvasPosition.X, 0)
+			self:RefreshSelectionFilter()
+		end)
+	end)
+	connections[#connections + 1] = clear.Activated:Connect(function()
+		input.Text = ""
+		input:CaptureFocus()
+	end)
+	connections[#connections + 1] = input.InputBegan:Connect(function(key)
+		if key.KeyCode == Enum.KeyCode.Escape then
+			input.Text = ""
+			input:ReleaseFocus()
+		end
+	end)
+	local function updateVisibility(refresh)
+		local enabled = Preferences.get("ShowTrackSearch") == true
+		bar.Visible = enabled
+		scroll.Position = enabled and position + UDim2.fromOffset(0, 26) or position
+		scroll.Size = enabled and size - UDim2.fromOffset(0, 26) or size
+		if not enabled then
+			input:ReleaseFocus()
+			input.Text = ""
+			generation += 1
+			self.trackSearch = ""
+			clear.Visible = false
+		end
+		if refresh then
+			self:RefreshSelectionFilter()
+		end
+	end
+	updateVisibility(false)
+	local unsubscribe = Preferences.subscribe(function(key)
+		if key == "ShowTrackSearch" then
+			updateVisibility(true)
+		end
+	end)
+	bar.Destroying:Connect(function()
+		unsubscribe()
+		generation += 1
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+	end)
+	self.trackSearchInput = input
+end
+
 function Rig.Initialize(data)
 	local self = setmetatable({}, { __index = Rig })
 	self.refs = data or {}
 	self._masterItems = {}
 	self._ownedBoneFolders = setmetatable({}, { __mode = "kv" })
 	baseItem.rigModule = self
+	installTrackSearch(self)
 	return self
 end
 
@@ -459,13 +587,19 @@ function Rig:GetMotorForPart(currentRig, part)
 
 	local passive = RigTraversal.passiveMotors(currentRig)
 	local cached = self._partToMotorCache[part]
-	if cached and cached.Parent and cached.Part1 == part and not passive[cached] then
+	if
+		cached
+		and cached.Parent
+		and cached.Part0
+		and cached.Part1 == part
+		and not passive[cached]
+	then
 		return cached
 	end
 
 	local cache, found = self._partToMotorCache, nil
 	for _, m in ipairs(RigTraversal.rigDescendants(currentRig)) do
-		if m:IsA("Motor6D") and not passive[m] then
+		if m:IsA("Motor6D") and m.Part0 and m.Part1 and not passive[m] then
 			local target = m.Part1
 			if target == part and not found then
 				found = m
@@ -484,7 +618,7 @@ function Rig:GetMotorForPart(currentRig, part)
 		if extraRig ~= currentRig and extraRig.Parent then
 			passive = RigTraversal.passiveMotors(extraRig)
 			for _, m in ipairs(RigTraversal.rigDescendants(extraRig)) do
-				if m:IsA("Motor6D") and not passive[m] then
+				if m:IsA("Motor6D") and m.Part0 and m.Part1 and not passive[m] then
 					local target = m.Part1
 					if target == part and not found then
 						found = m
@@ -1296,6 +1430,13 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 		end
 
 		if bone:GetAttribute("EclipseMasterMarker") then
+			local wire = bone:FindFirstChild("MasterCircle")
+			local visible = bone.CanQuery
+				and not require("Visibility").bonesHidden()
+				and not bonesFolder:GetAttribute("EclipsePlaybackHidden")
+			if wire and wire.Visible ~= visible then
+				wire.Visible = visible
+			end
 			local master = MasterControl.get(currentRig)
 			if master then
 				bone.CFrame = master.Part0.CFrame * master.C0
@@ -1638,6 +1779,35 @@ function Rig:RefreshSelectionFilter()
 
 	local filtered = self.onlyShowSelected and next(selected) ~= nil
 
+	local query = self.trackSearch or ""
+	local searching = query ~= ""
+	local searchMatches = {}
+	if searching then
+		local function match(item, inherited)
+			local title = item.centerDiv and item.centerDiv:FindFirstChild("Title")
+			local text = title and title.Text or item.trackName or ""
+			local own = inherited or string.find(string.lower(text), query, 1, true) ~= nil
+			local any = own
+			for _, child in item.childItems do
+				if match(child, own) then
+					any = true
+				end
+			end
+			if item.transformChannelsOpen then
+				for _, channel in item.transformChannelItems or {} do
+					if match(channel, own) then
+						any = true
+					end
+				end
+			end
+			searchMatches[item] = any
+			return any
+		end
+		for _, root in self._rootItems or self._masterItems do
+			match(root, false)
+		end
+	end
+
 	local function visit(listItem, parentOpen, hidden)
 		local source = listItem.linkedRigInstance
 		local controlHidden = source
@@ -1667,6 +1837,10 @@ function Rig:RefreshSelectionFilter()
 
 		if listItem.trackIsMaster then
 			show = parentOpen or filtered
+		end
+
+		if searching then
+			show = show and searchMatches[listItem] == true
 		end
 
 		if hidden or controlHidden then
@@ -1708,7 +1882,8 @@ function Rig:RefreshSelectionFilter()
 					child,
 					parentOpen
 						and (
-							listItem.openedState
+							searching
+							or listItem.openedState
 							or controlHidden
 							or TrackHierarchy.flatBone(listItem)
 								and TrackHierarchy.flatBone(child)
@@ -1725,12 +1900,16 @@ function Rig:RefreshSelectionFilter()
 			local visible = not hideChildren
 				and show
 				and listItem.transformChannelsOpen
-				and (filtered or listItem.openedState)
+				and (searching or filtered or listItem.openedState)
+				and (not searching or searchMatches[channel] == true)
 			channel.uiElement.Visible = visible == true
 			channel.trackElement.Visible = visible == true
 			channelsShown = channelsShown or visible
 		end
 
+		if searching and childrenShown and not hidden and not controlHidden then
+			show = true
+		end
 		listItem:setMoreButtonVisibility(listItem:hasExpandableChildren())
 		listItem.appearDetails.Visible = show
 		local guide = listItem.childContainer:FindFirstChild("ListMonger")
@@ -1743,7 +1922,7 @@ function Rig:RefreshSelectionFilter()
 		listItem.childContainer.Visible = childrenShown or channelsShown
 		if listItem.trackIsMaster then
 			listItem.trackElement.TrackContainers.Visible = not self._organizationReady
-				and (filtered or listItem.openedState)
+				and (searching or filtered or listItem.openedState)
 		end
 
 		return show or childrenShown
@@ -1797,7 +1976,9 @@ function Rig:StartSelectionSync(currentRig)
 				local matchingKey = matchingItem and TrackHierarchy.key(matchingItem)
 				self._explicitSelectedKeys = matchingKey and { [matchingKey] = true } or {}
 				if matchingItem then
-					if not self._selectedItems[matchingItem] then self._selectedItems = { [matchingItem] = true } end
+					if not self._selectedItems[matchingItem] then
+						self._selectedItems = { [matchingItem] = true }
+					end
 					self._lastClickedItem = matchingItem
 					require("PoseSliders").focus(matchingItem:fetchMotor())
 				end
@@ -1954,18 +2135,26 @@ function Rig:_PickPrimaryBone()
 end
 
 function Rig:SelectKeysForSelectedParts()
-	if not require("Preferences").get("SelectKeysWithRigParts") then return end
+	if not require("Preferences").get("SelectKeysWithRigParts") then
+		return
+	end
 	local timeline = self.refs.Timeline
-	if not timeline or timeline:IsExportLocked() then return end
+	if not timeline or timeline:IsExportLocked() then
+		return
+	end
 	local state = require("State")
 	local raw = timeline:GetState()
-	if state.LoadingProject or raw.Playing then return end
+	if state.LoadingProject or raw.Playing then
+		return
+	end
 	local keys, motors = {}, {}
 	for item in self._selectedItems do
 		local motor = item:fetchMotor()
 		if motor and not motors[motor] then
 			motors[motor] = true
-			for _, key in raw.Keyframes[motor] or {} do table.insert(keys, key) end
+			for _, key in raw.Keyframes[motor] or {} do
+				table.insert(keys, key)
+			end
 		end
 	end
 	timeline:SetSelectedKeyframes(keys)
@@ -1974,7 +2163,9 @@ end
 function Rig:_SyncAxisToPrimary()
 	require("SceneSync").deselect()
 	local item = self._lastClickedItem
-	if item and self._selectedItems[item] then require("PoseSliders").focus(item:fetchMotor()) end
+	if item and self._selectedItems[item] then
+		require("PoseSliders").focus(item:fetchMotor())
+	end
 	local owner = item and (item.grandpa or item)
 	if owner and owner.itemKind ~= "origin" and typeof(owner.linkedRigInstance) == "Instance" then
 		self._lastEventRig = owner.linkedRigInstance
@@ -2031,7 +2222,8 @@ function Rig:_SyncAxisToPrimary()
 		local primary = self._lastClickedItem and self._lastClickedItem:fetchMotor()
 		if #properties > 0 and #bones > 0 and self.refs.Axis.SelectBonesWithProperties then
 			self.refs.PropertySelection(nil)
-			local lead = Properties.is(primary) and primary.PropertyId == "CFrame" and primary or nil
+			local lead = Properties.is(primary) and primary.PropertyId == "CFrame" and primary
+				or nil
 			self.refs.Axis:SelectBonesWithProperties(bones, properties, lead)
 		elseif #group > 1 then
 			self.refs.PropertySelection(primary or group[1], group)
@@ -2078,7 +2270,10 @@ function Rig:SelectPropertyPart(part)
 			local item = self:PropertyItem(rig, "CFrame")
 			if item then
 				local input = require("UserInputService")
-				if input:IsKeyDown(Enum.KeyCode.LeftControl) or input:IsKeyDown(Enum.KeyCode.RightControl) then
+				if
+					input:IsKeyDown(Enum.KeyCode.LeftControl)
+					or input:IsKeyDown(Enum.KeyCode.RightControl)
+				then
 					self:ToggleItemSelection(item)
 				else
 					self:SetSingleItemSelection(item)
@@ -2368,7 +2563,7 @@ function Rig:SelectMaster(masterItem, additive, useRange)
 			self._selectedItems = newSet
 			self._lastClickedItem = ordered[#ordered]
 			self:_SyncAxisToPrimary()
-	self:SelectKeysForSelectedParts()
+			self:SelectKeysForSelectedParts()
 			self:RefreshHierarchySelectionVisuals()
 			return
 		end
@@ -2556,6 +2751,16 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 	self._primaryRigInstance = rig
 
 	local previous = {}
+	local rowStates = {}
+	local scrollBefore = self.refs.RigListScroll.CanvasPosition
+	for _, item in self._organizationItems or {} do
+		local key = item.organizationKey or item.linkedRigInstance
+		if key then
+			rowStates[key] = rowStates[key] or {}
+			rowStates[key][(item.itemKind or "") .. ":" .. (item.trackName or "")] =
+				item.openedState
+		end
+	end
 	local previousChannels = {}
 	local selectedKeys = {}
 	for item, selected in self._selectedItems do
@@ -2860,7 +3065,13 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 				local parent = propertyFolder
 				if motor.Definition.facial then
 					if not faceFolder then
-						faceFolder = addLeafItem(Properties.faceControls(targetRig), masterItem, 1, "properties", "Dynamic Head")
+						faceFolder = addLeafItem(
+							Properties.faceControls(targetRig),
+							masterItem,
+							1,
+							"properties",
+							"Dynamic Head"
+						)
 						faceFolder.centerDiv.Title.Text = "DYNAMIC HEAD"
 						faceFolder.openedState = false
 						faceFolder.childContainer.Visible = false
@@ -2873,27 +3084,57 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 						eye.Text, eye.LayoutOrder = "", 20
 						local eyeIcon = icons.dynamic(eye, "eye", 16)
 						for _, button in { controls, eye } do
-                            local aspect = button:FindFirstChildOfClass("UIAspectRatioConstraint")
-                            if aspect then aspect:Destroy() end
-                            button.Size = UDim2.new(0, 17, 1, 0)
-                        end
-                        local enabled = right:FindFirstChild("Disable")
+							local aspect = button:FindFirstChildOfClass("UIAspectRatioConstraint")
+							if aspect then
+								aspect:Destroy()
+							end
+							button.Size = UDim2.new(0, 17, 1, 0)
+						end
+						local enabled = right:FindFirstChild("Disable")
 						enabled.Visible, enabled.LayoutOrder = true, 30
 						local titleIcon = faceFolder.centerDiv:FindFirstChild("ImgContainer")
 						titleIcon = titleIcon and titleIcon:FindFirstChildWhichIsA("ImageButton")
-						if titleIcon then titleIcon.Image = "" icons.dynamic(titleIcon, "controls") end
+						if titleIcon then
+							titleIcon.Image = ""
+							icons.dynamic(titleIcon, "controls")
+						end
 						local function paint()
 							local handles = require("FaceHandles")
-							enabled:SetAttribute("ThemeImg", handles.enabled(targetRig) and "TrackOn" or "TrackOff")
+							enabled:SetAttribute(
+								"ThemeImg",
+								handles.enabled(targetRig) and "TrackOn" or "TrackOff"
+							)
 							eyeIcon.Visible = true
-							eyeIcon:SetAttribute("ThemeImgTransparency", handles.visible(targetRig) and 0 or 0.65)
+							eyeIcon:SetAttribute(
+								"ThemeImgTransparency",
+								handles.visible(targetRig) and 0 or 0.65
+							)
 							require("Theme").applyTree(right)
 						end
 						controls:SetAttribute("Tooltip", "Open dynamic head sliders")
 						eye:SetAttribute("Tooltip", "Show or hide dynamic head handles")
-						table.insert(faceFolder.connections, controls.Activated:Connect(function() require("PropertySettings").openFaceControls(targetRig) end))
-						table.insert(faceFolder.connections, eye.Activated:Connect(function() local handles = require("FaceHandles") handles.setVisible(targetRig, not handles.visible(targetRig)) paint() end))
-						table.insert(faceFolder.connections, enabled.Activated:Connect(function() local handles = require("FaceHandles") handles.setEnabled(targetRig, not handles.enabled(targetRig)) paint() end))
+						table.insert(
+							faceFolder.connections,
+							controls.Activated:Connect(function()
+								require("PropertySettings").openFaceControls(targetRig)
+							end)
+						)
+						table.insert(
+							faceFolder.connections,
+							eye.Activated:Connect(function()
+								local handles = require("FaceHandles")
+								handles.setVisible(targetRig, not handles.visible(targetRig))
+								paint()
+							end)
+						)
+						table.insert(
+							faceFolder.connections,
+							enabled.Activated:Connect(function()
+								local handles = require("FaceHandles")
+								handles.setEnabled(targetRig, not handles.enabled(targetRig))
+								paint()
+							end)
+						)
 						local unsubscribe = require("History").subscribe(paint)
 						table.insert(faceFolder.connections, { Disconnect = unsubscribe })
 						paint()
@@ -3098,6 +3339,15 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 	require("Subtitles").buildRows(self, baseItem)
 	self.refs.Timeline:RegisterSummaryTracks(self._masterItems)
 	maxDepth = math.max(maxDepth, TrackHierarchy.build(self, baseItem, previous))
+	for _, item in self._organizationItems or {} do
+		local key = item.organizationKey or item.linkedRigInstance
+		local rows = key and rowStates[key]
+		local state = rows and rows[(item.itemKind or "") .. ":" .. (item.trackName or "")]
+		if state ~= nil then
+			item:setOpenState(state, true)
+		end
+	end
+
 	self.refs.Timeline:RebindTrackRows(self._organizationItems)
 	createdItems = self._organizationItems
 	for _, item in createdItems do
@@ -3154,6 +3404,7 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 	self:RefreshIKChildren(rig)
 	self:BindDisplayPreferences()
 	self:RefreshSelectionFilter()
+	self.refs.RigListScroll.CanvasPosition = scrollBefore
 end
 
 function Rig:RefreshIKChildren(rig)

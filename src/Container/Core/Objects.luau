@@ -40,6 +40,9 @@ function Objects.kind(model)
 end
 
 function Objects.catalog(model)
+	if Objects.kind(model) == "Afterimage" then
+		return require("AfterimageConfig").catalog()
+	end
 	if Objects.kind(model) == "Camera Shake" then
 		return {
 			{ id = "Strength", label = "Strength", kind = "number" },
@@ -107,7 +110,18 @@ function Objects.catalog(model)
 end
 
 function Objects.read(model, id)
-	if id == "Depth" then return model:GetAttribute("EffectDepth") or model:GetAttribute("EffectReferenceDepth") or 1.2 end
+	if Objects.kind(model) == "Afterimage" then
+		local value = model:GetAttribute("Effect" .. id)
+		if value == nil then
+			return require("AfterimageConfig").defaults[id]
+		end
+		return value
+	end
+	if id == "Depth" then
+		return model:GetAttribute("EffectDepth")
+			or model:GetAttribute("EffectReferenceDepth")
+			or 1.2
+	end
 	if id == "ZIndex" then
 		return model:GetAttribute("EffectZIndex")
 			or (model:GetAttribute("EffectStyle") == "Solid" and 0 or 1)
@@ -127,6 +141,11 @@ function Objects.read(model, id)
 end
 
 function Objects.write(model, id, value)
+	if Objects.kind(model) == "Afterimage" then
+		assert(require("AfterimageConfig").valid(id, value), "Invalid afterimage property")
+		model:SetAttribute("Effect" .. id, value)
+		return
+	end
 	if id:sub(-4) == "Size" and id ~= "Size" then
 		local part = model:FindFirstChild(id:sub(1, -5))
 		if part then
@@ -192,6 +211,9 @@ local function safePart(part)
 end
 
 function Objects.build(value, camera, aspect)
+	if value.kind == "Afterimage" then
+		return require("Afterimages").build(value)
+	end
 	local model = Instance.new("Model")
 	model.Name = value.name
 	model:SetAttribute("EclipseEffectObject", 1)
@@ -458,6 +480,9 @@ function Objects.followRatio(model)
 end
 
 function Objects.paint(model, visible, time)
+	if Objects.kind(model) == "Afterimage" then
+		return
+	end
 	local data = info(model)
 	local color = Objects.read(model, "Color")
 	local alpha = visible and 1 - math.clamp(Objects.read(model, "Transparency"), 0, 1) or 0
@@ -471,7 +496,10 @@ function Objects.paint(model, visible, time)
 		local fov = model:GetAttribute("EffectReferenceFOV") or 70
 		local height = 2 * depth * math.tan(math.rad(math.clamp(fov, 1, 120)) * 0.5)
 		if topPart and topPart:IsA("BasePart") and height > 0 then
-			model:SetAttribute("EffectReferenceAspect", math.max(0.01, topPart.Size.X / height / 1.2))
+			model:SetAttribute(
+				"EffectReferenceAspect",
+				math.max(0.01, topPart.Size.X / height / 1.2)
+			)
 		end
 	end
 	local top = Objects.read(model, "AlwaysOnTop") ~= false
@@ -520,7 +548,14 @@ function Objects.paint(model, visible, time)
 				end
 			end
 
-			layer.update(part, alpha > 0, z, true, not top and Objects.read(model, "Depth") or nil, model:GetAttribute("EffectReferenceAspect"))
+			layer.update(
+				part,
+				alpha > 0,
+				z,
+				true,
+				not top and Objects.read(model, "Depth") or nil,
+				model:GetAttribute("EffectReferenceAspect")
+			)
 		else
 			part.Transparency = 1
 			local original = part:GetAttribute("EffectOriginalSize")
@@ -598,6 +633,10 @@ function Objects.paint(model, visible, time)
 			layer.update(part, alpha > 0 and top, z)
 		end
 	end
+end
+
+function Objects.previewVFX(model, part, parent, time)
+	require("EffectSampler").paint(part, info(model).visuals, true, time, parent)
 end
 
 function Objects.impactImage(value)

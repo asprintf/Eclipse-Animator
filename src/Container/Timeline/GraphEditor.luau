@@ -1766,10 +1766,18 @@ action = function(name, payload)
 			motors[item.track.motor] = true
 		end
 
-		if not next(motors) and channel then motors[channel.motor] = true end
-		if not next(motors) and type(payload) == "table" and payload.motor then motors[payload.motor] = true end
+		if not next(motors) and channel then
+			motors[channel.motor] = true
+		end
+		if not next(motors) and type(payload) == "table" and payload.motor then
+			motors[payload.motor] = true
+		end
 		if not next(motors) then
-			for _, track in s.channels do if s.focusChannels[track.id] then motors[track.motor] = true end end
+			for _, track in s.channels do
+				if s.focusChannels[track.id] then
+					motors[track.motor] = true
+				end
+			end
 		end
 		if not next(motors) and s.activeTrack then
 			motors[s.activeTrack.motor] = true
@@ -1797,10 +1805,18 @@ action = function(name, payload)
 			motors[item.track.motor] = true
 		end
 
-		if not next(motors) and channel then motors[channel.motor] = true end
-		if not next(motors) and type(payload) == "table" and payload.motor then motors[payload.motor] = true end
+		if not next(motors) and channel then
+			motors[channel.motor] = true
+		end
+		if not next(motors) and type(payload) == "table" and payload.motor then
+			motors[payload.motor] = true
+		end
 		if not next(motors) then
-			for _, track in s.channels do if s.focusChannels[track.id] then motors[track.motor] = true end end
+			for _, track in s.channels do
+				if s.focusChannels[track.id] then
+					motors[track.motor] = true
+				end
+			end
 		end
 		if not next(motors) and s.activeTrack then
 			motors[s.activeTrack.motor] = true
@@ -2385,23 +2401,26 @@ local function keyboard(s, input)
 					motors[track.motor] = true
 				end
 
-				s.panel:_record(choice == "make" and "Make Cyclic" or "Clear Cyclic", motors, function()
-					for _, track in tracks do
-						local entry = Mods.ensure(track.motor, track.channelId)
-						if choice == "make" then
-							if not Mods.cycleType(entry) and #entry.Stack == 0 then
-								Mods.add(entry, "Cycles")
-							end
-						else
-							for i = #entry.Stack, 1, -1 do
-								if entry.Stack[i].Type == "Cycles" then
-									table.remove(entry.Stack, i)
+				s.panel:_record(
+					choice == "make" and "Make Cyclic" or "Clear Cyclic",
+					motors,
+					function()
+						for _, track in tracks do
+							local entry = Mods.ensure(track.motor, track.channelId)
+							if choice == "make" then
+								if not Mods.cycleType(entry) and #entry.Stack == 0 then
+									Mods.add(entry, "Cycles")
+								end
+							else
+								for i = #entry.Stack, 1, -1 do
+									if entry.Stack[i].Type == "Cycles" then
+										table.remove(entry.Stack, i)
+									end
 								end
 							end
 						end
 					end
-				end
-)
+				)
 			end,
 			"SET KEYFRAME EXTRAPOLATION"
 		)
@@ -2615,7 +2634,6 @@ local function keyboard(s, input)
 		s.view:openMenu(mousePosition(), "interpolation")
 	elseif Shortcuts.matches("GraphHandles", input, heldKeys) then
 		s.view:openMenu(mousePosition(), "handles")
-
 	elseif Shortcuts.matches("GraphPreviousKeyframe", input, heldKeys) then
 		local frame = State.Timeline:GetJumpKeyframe(currentFrame(), "Left", 1)
 		if frame then
@@ -3277,7 +3295,9 @@ function Editor.init(options)
 				State.Timeline:RefreshAllKeyframeVisuals()
 				State.Timeline:RefreshAllChannelDiamondColors()
 			end
-			if session then session.dataDirty = true end
+			if session then
+				session.dataDirty = true
+			end
 			return
 		end
 		if key == "GraphAutoSmoothing" then

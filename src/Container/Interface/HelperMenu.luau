@@ -498,8 +498,13 @@ function HelperMenu.init()
 		end
 
 		if UI.isAnimatorActive() then
-			local ok, count =
-				pcall(require("PartRigging").bindTargets, anchorPart, targetInstances, inPlace, animatable)
+			local ok, count = pcall(
+				require("PartRigging").bindTargets,
+				anchorPart,
+				targetInstances,
+				inPlace,
+				animatable
+			)
 			if not ok then
 				feedback(tostring(count):gsub("^.-:%d+: ", ""))
 				return

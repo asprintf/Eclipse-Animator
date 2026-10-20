@@ -219,6 +219,8 @@ function Parenting.newEvaluator(
 
 	local Target = require("Target")
 	local samples = {}
+	local samplePool, sampleCount = {}, 0
+	local timePool, timeCount = {}, 0
 	local worldAt, localAt, parentAt
 	local masters = {}
 
@@ -274,9 +276,35 @@ function Parenting.newEvaluator(
 	end
 
 	local childMotors = {}
+	local stabilizerFree = {}
+
+	local function stabilized(motor, bucket, time)
+		if not bucket then
+			return false
+		end
+
+		local free = stabilizerFree[bucket]
+		if free == nil then
+			free = true
+			for _, key in bucket do
+				if typeof(key.HS) == "boolean" then
+					free = false
+					break
+				end
+			end
+
+			stabilizerFree[bucket] = free
+		end
+
+		if free then
+			return false
+		end
+
+		return HeadStabilizerMode.isEnabled(motor, bucket, time)
+	end
 
 	local function keyIsParented(motor, key)
-		if HeadStabilizerMode.isEnabled(motor, keys[motor], key.Time) then
+		if stabilized(motor, keys[motor], key.Time) then
 			return true
 		end
 
@@ -333,7 +361,14 @@ function Parenting.newEvaluator(
 	local function sampleAt(motor, time)
 		local atTime = samples[time]
 		if not atTime then
-			atTime = {}
+			if timeCount > 0 then
+				atTime = timePool[timeCount]
+				timePool[timeCount] = nil
+				timeCount -= 1
+			else
+				atTime = {}
+			end
+
 			samples[time] = atTime
 		end
 
@@ -344,16 +379,41 @@ function Parenting.newEvaluator(
 				childMotors[motor] = linked
 			end
 
-			sample = {
-				previous = previous,
-				following = following,
-				parented = HeadStabilizerMode.isEnabled(motor, keys[motor], time)
-					or Parenting.keyIsParented(motor, previous, parentingDefaults[motor]),
-			}
+			local parented = stabilized(motor, keys[motor], time)
+				or Parenting.keyIsParented(motor, previous, parentingDefaults[motor])
+			if sampleCount > 0 then
+				sample = samplePool[sampleCount]
+				samplePool[sampleCount] = nil
+				sampleCount -= 1
+				sample.previous, sample.following, sample.parented = previous, following, parented
+			else
+				sample = { previous = previous, following = following, parented = parented }
+			end
+
 			atTime[motor] = sample
 		end
 
 		return sample
+	end
+
+	local function reset()
+		table.clear(masters)
+		for _, atTime in samples do
+			for _, sample in atTime do
+				sample.previous, sample.following, sample.localCF, sample.world = nil, nil, nil, nil
+				sample.evaluating, sample.child = nil, nil
+				sampleCount += 1
+				samplePool[sampleCount] = sample
+			end
+
+			table.clear(atTime)
+			timeCount += 1
+			timePool[timeCount] = atTime
+		end
+
+		table.clear(samples)
+		parentAt = Target.parentSampler(worldAt)
+		return parentAt
 	end
 
 	local function childAt(motor, time)
@@ -731,7 +791,7 @@ function Parenting.newEvaluator(
 	end
 
 	parentAt = Target.parentSampler(worldAt)
-	return {
+	local evaluator = {
 		parentAt = parentAt,
 		worldAt = worldAt,
 		localAt = localAt,
@@ -741,6 +801,10 @@ function Parenting.newEvaluator(
 			return sampleAt(motor, time).parented
 		end,
 	}
+	evaluator.reset = function()
+		evaluator.parentAt = reset()
+	end
+	return evaluator
 end
 
 return Parenting

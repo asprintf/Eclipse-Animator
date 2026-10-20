@@ -362,6 +362,10 @@ function Physics.simulate(settings, checkpoint, previous)
 	local rig, motors, entries = Physics.targets(settings.mode)
 	local raw = timeline:GetState()
 	settings = table.clone(settings)
+	local Options = require("PhysicsOptions")
+	for name, value in Options.copy(settings) do
+		settings[name] = value
+	end
 	settings.fps = raw.FPS
 	Scene.snapshot(settings, entries)
 	local rigs, owners, ragdolls = {}, {}, {}
@@ -562,12 +566,27 @@ function Physics.simulate(settings, checkpoint, previous)
 				const from, to = before[part], arriving[part]
 				local axis, angle = from:ToObjectSpace(to):ToAxisAngle()
 				scales[motor] = timeline:EvaluateMotorScale(motor, settings.first / raw.FPS)
+				local partId, rigId = Options.identity({ rig = owners[motor], motor = motor })
+				local depth, ancestor, visited = 0, motor, {}
+				while ancestor and not visited[ancestor] do
+					visited[ancestor] = true
+					depth += 1
+					ancestor = byPart[Parenting.realPart0(ancestor)]
+				end
 				table.insert(bodies, {
+					partId = partId,
+					rigId = rigId,
+					basisPriority = depth,
+					basis = owners[motor]:IsA("Model") and owners[motor]:GetPivot()
+						or Scene.world(owners[motor]),
 					part = part,
 					frame = start[part],
 					size = Scene.size(part),
 					velocity = limit((to.Position - from.Position) / elapsed, MAX_INHERITED_SPEED),
-					angular = limit(from:VectorToWorldSpace(axis) * (angle / elapsed), MAX_INHERITED_SPIN),
+					angular = limit(
+						from:VectorToWorldSpace(axis) * (angle / elapsed),
+						MAX_INHERITED_SPIN
+					),
 					motor = motor,
 					group = ragdolls[motor] and owners[motor] or part,
 				})
@@ -599,7 +618,12 @@ function Physics.simulate(settings, checkpoint, previous)
 					})
 				elseif
 					byPart[parent]
-					and boxesOverlap(start[parent], Scene.size(parent), start[part], Scene.size(part))
+					and boxesOverlap(
+						start[parent],
+						Scene.size(parent),
+						start[part],
+						Scene.size(part)
+					)
 				then
 					table.insert(links, { a = parent, b = part, loose = true })
 				end
@@ -813,10 +837,14 @@ function Physics.simulate(settings, checkpoint, previous)
 			end
 
 			if
-				frame == settings.first
-				or frame == settings.last
-				or world ~= samples[frame - 1]
-				or world ~= samples[frame + 1]
+				Options.keep(settings, frame, body.partId, body.rigId)
+				and (
+					settings.style == "Constant"
+					or frame == settings.first
+					or frame == settings.last
+					or world ~= samples[frame - 1]
+					or world ~= samples[frame + 1]
+				)
 			then
 				const value =
 					key(motor, frame, raw.FPS, inverse * world * motor.C1, world, scales[motor])
@@ -834,6 +862,13 @@ function Physics.simulate(settings, checkpoint, previous)
 	end
 
 	matchCurves(raw, clip, budget)
+	for _, keys in clip.tracks do
+		for frame, value in keys do
+			if frame >= settings.first and frame <= settings.last then
+				Options.styleKey(settings, value)
+			end
+		end
+	end
 	clip.still = not moved
 	if clip.still then
 		local ragdolled = false
@@ -841,14 +876,19 @@ function Physics.simulate(settings, checkpoint, previous)
 			ragdolled = ragdolled or entry.ragdoll == true
 		end
 
-		const pushed = settings.velocity.Magnitude > 0 or #(settings.forces or {}) > 0
+		const pushed = settings.velocity.Magnitude > 0
+			or settings.angularVelocity.Magnitude > 0
+			or #(settings.forces or {}) > 0
+			or #settings.events > 0
 		clip.stillReason = if report.removed > 0
 			then "removed"
 			elseif report.held > 0 then "hold"
 			elseif report.reanchored > 0 then "anchored"
 			elseif report.frozen then "frozen"
 			elseif settings.gravity == 0 and not pushed then "gravity"
-			elseif not ragdolled then (if settings.mode == "Ragdoll" then "limbs" else "objects")
+			elseif not ragdolled then (if settings.mode == "Ragdoll"
+				then "limbs"
+				else "objects")
 			else "resting"
 	end
 

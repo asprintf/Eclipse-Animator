@@ -184,16 +184,16 @@ function M.scale(a: Matrix): Vector3
 	return Vector3.new(x.Magnitude, y.Magnitude, z.Magnitude) * sign
 end
 
-function M.toCFrame(a: Matrix): CFrame
+local function orthonormalRotation(a: Matrix, level: number)
 	if not M.isFinite(a) then
-		error("Armature contains a non-finite transform", 2)
+		error("Armature contains a non-finite transform", level)
 	end
 
 	local x, y, z = M.column(a, 1), M.column(a, 2), M.column(a, 3)
 	if x.Magnitude < 1e-10 or y.Magnitude < 1e-10 or z.Magnitude < 1e-10 then
 		local collapsed = CFrame.new(M.position(a))
 		if not M.isFiniteCFrame(collapsed) then
-			error("Armature position could not be resolved", 2)
+			error("Armature position could not be resolved", level)
 		end
 
 		return collapsed
@@ -209,7 +209,7 @@ function M.toCFrame(a: Matrix): CFrame
 			Vector3.new(r1, r5, r9), Vector3.new(r2, r6, r10), Vector3.new(r3, r7, r11)
 		local det = rx:Dot(ry:Cross(rz))
 		if det ~= det or math.abs(det) == math.huge or math.abs(det) < 1e-12 then
-			error("Armature contains a singular transform", 2)
+			error("Armature contains a singular transform", level)
 		end
 
 		local ix, iy, iz = ry:Cross(rz) / det, rz:Cross(rx) / det, rx:Cross(ry) / det
@@ -240,10 +240,24 @@ function M.toCFrame(a: Matrix): CFrame
 		Vector3.new(r3, r7, r11)
 	):Orthonormalize()
 	if not M.isRigidCFrame(result) then
-		error("Armature rotation could not be resolved", 2)
+		error("Armature rotation could not be resolved", level)
 	end
 
+	return result, r1, r2, r3, r5, r6, r7, r9, r10, r11
+end
+
+function M.toCFrame(a: Matrix): CFrame
+	local result = orthonormalRotation(a, 3)
 	return result
+end
+
+function M.toCFrameAndRotation(a: Matrix): (CFrame, Matrix)
+	local result, r1, r2, r3, r5, r6, r7, r9, r10, r11 = orthonormalRotation(a, 3)
+	if r1 == nil then
+		return result, M.identity()
+	end
+
+	return result, { r1, r2, r3, 0, r5, r6, r7, 0, r9, r10, r11, 0, 0, 0, 0, 1 }
 end
 
 function M.compose(cf: CFrame, scale: Vector3): Matrix

@@ -404,6 +404,10 @@ function Live.advance(dt)
 		return false
 	end
 
+	if refs.State.CameraPreview and refs.State.CameraPreview.isViewRotating() then
+		return true
+	end
+
 	local timeline = refs.State.Timeline
 	local raw = timeline:GetState()
 	if timeline._playbackPreparation then
@@ -505,7 +509,12 @@ function Live.advance(dt)
 				timeline:ApplyPoseAtTime(refs.State.currentRig, raw.CurrentTime)
 			end
 
-			if target ~= actor or shown or previewShown or math.abs(raw.CurrentTime - before) > 1e-7 then
+			if
+				target ~= actor
+				or shown
+				or previewShown
+				or math.abs(raw.CurrentTime - before) > 1e-7
+			then
 				remoteDrivenAt = os.clock()
 			end
 
@@ -665,11 +674,17 @@ refresh = function()
 					refresh()
 				end
 			)
-			Tool.button(row, "Sync", "SYNC", UDim2.new(1, -58, 0, 14), UDim2.fromOffset(54, 24), function()
-				Live.syncPlayhead(person.id)
-				refresh()
-			end
-)
+			Tool.button(
+				row,
+				"Sync",
+				"SYNC",
+				UDim2.new(1, -58, 0, 14),
+				UDim2.fromOffset(54, 24),
+				function()
+					Live.syncPlayhead(person.id)
+					refresh()
+				end
+			)
 			Tool.label(row, "Creator", "", UDim2.fromOffset(62, 6), UDim2.new(1, -194, 0, 22))
 			local joined = Tool.label(
 				row,
@@ -714,39 +729,79 @@ end
 
 local function focusedEdit()
 	local box = Input:GetFocusedTextBox()
-	if not box then return nil end
-	if box:IsDescendantOf(refs.ScreenGui) then return box end
+	if not box then
+		return nil
+	end
+	if box:IsDescendantOf(refs.ScreenGui) then
+		return box
+	end
 	local owner = box:FindFirstAncestorWhichIsA("LayerCollector")
-	if owner and owner:GetAttribute("EclipseOwnedUI") then return box end
+	if owner and owner:GetAttribute("EclipseOwnedUI") then
+		return box
+	end
 	return nil
 end
 
 busy = function()
-	if refs.State.PoseSliders and refs.State.PoseSliders.isEditing() then return "Finish the pose slider edit." end
+	if refs.State.PoseSliders and refs.State.PoseSliders.isEditing() then
+		return "Finish the pose slider edit."
+	end
 	local state = refs.State
 	local axis = state.Axis
-	if not synchronizing and Live.isExporting() then return "Wait for module export to finish." end
-	if state.PhysicsSimulating then return "Wait for physics to finish or cancel it." end
-	if state.PresentationHidden then return "Show Eclipse before joining Live." end
-	if not refs.Active() then return "Open an Eclipse file and close any confirmation dialog." end
-	if focusedEdit() then return "Finish typing in the Eclipse text field." end
-	if state.Timeline._eventDrag then return "Finish dragging the event on the timeline." end
-	if state.GraphEditor and state.GraphEditor.isInteracting() then return "Confirm or cancel the current graph edit." end
-	if Raw.KeyframeDrag.draggingKeyframe then return "Finish dragging the keyframe." end
-	if Raw.KeyframeTransform.active then return "Confirm or cancel the keyframe transform." end
-	if Raw.PlayheadDrag.draggingPlayhead then return "Release the playhead before joining Live." end
-	if axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode()) then
+	if state.CameraPreview and state.CameraPreview.isViewRotating() then
+		return "Finish moving the camera in preview."
+	end
+	if not synchronizing and Live.isExporting() then
+		return "Wait for module export to finish."
+	end
+	if state.PhysicsSimulating then
+		return "Wait for physics to finish or cancel it."
+	end
+	if state.PresentationHidden then
+		return "Show Eclipse before joining Live."
+	end
+	if not refs.Active() then
+		return "Open an Eclipse file and close any confirmation dialog."
+	end
+	if focusedEdit() then
+		return "Finish typing in the Eclipse text field."
+	end
+	if state.Timeline._eventDrag then
+		return "Finish dragging the event on the timeline."
+	end
+	if state.GraphEditor and state.GraphEditor.isInteracting() then
+		return "Confirm or cancel the current graph edit."
+	end
+	if Raw.KeyframeDrag.draggingKeyframe then
+		return "Finish dragging the keyframe."
+	end
+	if Raw.KeyframeTransform.active then
+		return "Confirm or cancel the keyframe transform."
+	end
+	if Raw.PlayheadDrag.draggingPlayhead then
+		return "Release the playhead before joining Live."
+	end
+	if
+		axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
+	then
 		return "Confirm or cancel the rig transform."
 	end
 	for _, name in { "PropertyGizmo", "EffectHandles", "CameraControls", "PoseSliders" } do
-		if state[name] and state[name].isEditing() then return "Finish the active property, effect, or camera edit." end
+		if state[name] and state[name].isEditing() then
+			return "Finish the active property, effect, or camera edit."
+		end
 	end
-	if state.GreasePencil and state.GreasePencil.isStrokeActive() then return "Finish the grease pencil stroke." end
+	if state.GreasePencil and state.GreasePencil.isStrokeActive() then
+		return "Finish the grease pencil stroke."
+	end
 	return nil
 end
 
 local function finishForLive()
-	assert(not refs.State.Timeline:GetState().Playing, "Pause playback before joining or saving Live.")
+	assert(
+		not refs.State.Timeline:GetState().Playing,
+		"Pause playback before joining or saving Live."
+	)
 	local box = focusedEdit()
 	if box then
 		box:ReleaseFocus()
@@ -755,9 +810,13 @@ local function finishForLive()
 	local state = refs.State
 	for _, name in { "PropertyGizmo", "EffectHandles", "CameraControls", "PoseSliders" } do
 		local control = state[name]
-		if control and control.isEditing() then control.finish(false) end
+		if control and control.isEditing() then
+			control.finish(false)
+		end
 	end
-	if Raw.KeyframeTransform.active then state.Timeline:ConfirmBlenderKeyframeTransform() end
+	if Raw.KeyframeTransform.active then
+		state.Timeline:ConfirmBlenderKeyframeTransform()
+	end
 	refs.Finalize()
 	local reason = busy()
 	assert(not reason, reason)
@@ -811,7 +870,9 @@ local function ownerResolved(key)
 		return adapter.motors[motorId] ~= nil
 	end
 
-	const rigId = key:match("^e|(.*)|[^|]+$") or key:match("^faces|(.*)$") or key:match("^enabled|(.*)$")
+	const rigId = key:match("^e|(.*)|[^|]+$")
+		or key:match("^faces|(.*)$")
+		or key:match("^enabled|(.*)$")
 	if rigId then
 		return adapter.rigs[rigId] ~= nil
 	end
@@ -1089,37 +1150,46 @@ function Live.saveAndLeave()
 end
 
 function Live.leave(saved)
-    if leaving then return end
-    leaving = true
-    generation += 1
-    while synchronizing do task.wait() end
-    local raw = refs and refs.State and refs.State.Timeline and refs.State.Timeline:GetState()
-    if session and adapter and document and raw and not raw.Exporting then
-        local ok, issue = pcall(function()
-            refs.Finalize()
-            document:edit(adapter:capture())
-            if actor and actor.Parent and not session:GetAttribute("Closed") then
-                publish()
-            end
-            local peers = session:FindFirstChild("Peers")
-            for _, peer in peers and peers:GetChildren() or {} do
-                if peer ~= actor then
-                    local packet = readPacket(peer)
-                    if packet then document:merge(packet) end
-                end
-            end
-            local values = document:values()
-            if not Document.equal(values, document.observed) then
-                applyShared(values, document.observed)
-                document.observed = values
-                refs.State.currentProjectSaved = false
-            end
-        end)
-        if not ok then
-            warn("[Eclipse Live] Final synchronization: " .. tostring(issue))
-            Notification.show("LIVE", "Live ended with unsynchronized edits. Your loaded animation is retained; save a recovery copy before closing.")
-        end
-    end
+	if leaving then
+		return
+	end
+	leaving = true
+	generation += 1
+	while synchronizing do
+		task.wait()
+	end
+	local raw = refs and refs.State and refs.State.Timeline and refs.State.Timeline:GetState()
+	if session and adapter and document and raw and not raw.Exporting then
+		local ok, issue = pcall(function()
+			refs.Finalize()
+			document:edit(adapter:capture())
+			if actor and actor.Parent and not session:GetAttribute("Closed") then
+				publish()
+			end
+			local peers = session:FindFirstChild("Peers")
+			for _, peer in peers and peers:GetChildren() or {} do
+				if peer ~= actor then
+					local packet = readPacket(peer)
+					if packet then
+						document:merge(packet)
+					end
+				end
+			end
+			local values = document:values()
+			if not Document.equal(values, document.observed) then
+				applyShared(values, document.observed)
+				document.observed = values
+				refs.State.currentProjectSaved = false
+			end
+		end)
+		if not ok then
+			warn("[Eclipse Live] Final synchronization: " .. tostring(issue))
+			Notification.show(
+				"LIVE",
+				"Live ended with unsynchronized edits. Your loaded animation is retained; save a recovery copy before closing."
+			)
+		end
+	end
 	if session and refs and refs.State and refs.State.Timeline then
 		local raw = refs.State.Timeline:GetState()
 		raw.Playing = false
@@ -1178,6 +1248,7 @@ function Live.leave(saved)
 	remoteSource = nil
 	remoteRevision = nil
 	stream = nil
+	remoteDrivenAt = -math.huge
 	previewShown = nil
 	streamEditing = nil
 	if renderConnection then
@@ -1207,12 +1278,15 @@ function Live.leave(saved)
 end
 
 function Live.recoveryToken()
-    if leaving or synchronizing or applying or pendingSince or streamEditing or previewShown then return nil end
-    return tostring(generation) .. ":" .. tostring(editVersion) .. ":" .. tostring(sharedVersion)
+	if leaving or synchronizing or applying or pendingSince or streamEditing or previewShown then
+		return nil
+	end
+	return tostring(generation) .. ":" .. tostring(editVersion) .. ":" .. tostring(sharedVersion)
 end
 
 function Live.isApplying()
-	return applying or previewShown == true or os.clock() - remoteDrivenAt < REMOTE_GRACE
+	return session ~= nil
+		and (applying or previewShown == true or os.clock() - remoteDrivenAt < REMOTE_GRACE)
 end
 
 local function endClosedSession()
@@ -1402,7 +1476,7 @@ local function join(selectedRoom, attempt)
 			local axis = state.Axis
 			local editing = not state.PhysicsSimulating
 					and not state.Timeline:GetState().Playing
-					and (axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode()) or state.PropertyGizmo and state.PropertyGizmo.isEditing() or state.EffectHandles and state.EffectHandles.isEditing() or state.CameraControls and state.CameraControls.isEditing())
+					and (axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode()) or state.PropertyGizmo and state.PropertyGizmo.isEditing() or state.EffectHandles and state.EffectHandles.isEditing() or state.CameraControls and state.CameraControls.isEditing() or state.CameraPreview and state.CameraPreview.isViewRotating())
 				or false
 			if editing and not streamEditing then
 				transportDirty = true
@@ -1721,11 +1795,17 @@ local function discover(manual)
 
 	dismissed[room.Name] = true
 	invitedRoom = room
-	invitation = Tool.new(refs, "EclipseLiveInvite", "JOIN LIVE", Vector2.new(360, 158), false, function()
-		invitation = nil
-		invitedRoom = nil
-	end
-)
+	invitation = Tool.new(
+		refs,
+		"EclipseLiveInvite",
+		"JOIN LIVE",
+		Vector2.new(360, 158),
+		false,
+		function()
+			invitation = nil
+			invitedRoom = nil
+		end
+	)
 	local people = members(room)
 	local text = (people[1] and people[1].name or "Someone")
 		.. " is editing "
@@ -2021,4 +2101,3 @@ function Live.init(options)
 end
 
 return Live
-

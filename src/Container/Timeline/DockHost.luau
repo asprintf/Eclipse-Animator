@@ -11,31 +11,41 @@ local suppressed = false
 local hidden = {}
 
 local function suppress(widget, restore)
-    if hidden[widget] then return end
-    local entry = { enabled = restore == true }
-    hidden[widget] = entry
-    entry.connection = widget:GetPropertyChangedSignal("Enabled"):Connect(function()
-        if suppressed and widget.Enabled then widget.Enabled = false end
-    end)
-    widget.Enabled = false
+	if hidden[widget] then
+		return
+	end
+	local entry = { enabled = restore == true }
+	hidden[widget] = entry
+	entry.connection = widget:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if suppressed and widget.Enabled then
+			widget.Enabled = false
+		end
+	end)
+	widget.Enabled = false
 end
 
 function Host.setSuppressed(value)
-    value = value == true
-    if suppressed == value then return end
-    suppressed = value
-    if value then
-        for widget in widgets do suppress(widget, widget.Enabled) end
-    else
-        local previous = hidden
-        hidden = {}
-        for widget, entry in previous do
-            entry.connection:Disconnect()
-            if widgets[widget] then
-                pcall(function() widget.Enabled = entry.enabled end)
-            end
-        end
-    end
+	value = value == true
+	if suppressed == value then
+		return
+	end
+	suppressed = value
+	if value then
+		for widget in widgets do
+			suppress(widget, widget.Enabled)
+		end
+	else
+		local previous = hidden
+		hidden = {}
+		for widget, entry in previous do
+			entry.connection:Disconnect()
+			if widgets[widget] then
+				pcall(function()
+					widget.Enabled = entry.enabled
+				end)
+			end
+		end
+	end
 end
 
 function Host.acquire(plugin, id, info)
@@ -82,14 +92,19 @@ function Host.acquire(plugin, id, info)
 
 		slot.widget = result
 		widgets[result] = slot
-        if suppressed then suppress(result, false) end
+		if suppressed then
+			suppress(result, false)
+		end
 		result.Destroying:Once(function()
 			if slot.widget == result then
 				slot.widget = nil
 			end
 
-            local entry = hidden[result]
-            if entry then entry.connection:Disconnect() hidden[result] = nil end
+			local entry = hidden[result]
+			if entry then
+				entry.connection:Disconnect()
+				hidden[result] = nil
+			end
 			widgets[result] = nil
 		end)
 	end
@@ -107,7 +122,8 @@ function Host.show(widget, current)
 	local version = slot and slot.version
 
 	local function valid()
-		return not suppressed and (not slot or slot.widget == widget and slot.version == version)
+		return not suppressed
+			and (not slot or slot.widget == widget and slot.version == version)
 			and (not current or current())
 	end
 
@@ -156,7 +172,9 @@ function Host.release(widget)
 	end
 
 	slot.version += 1
-    if hidden[widget] then hidden[widget].enabled = false end
+	if hidden[widget] then
+		hidden[widget].enabled = false
+	end
 	widget:BindToClose(function()
 		widget.Enabled = false
 	end)

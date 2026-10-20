@@ -629,22 +629,28 @@ function Rigging.openBoneControls()
 		end
 
 		table.insert(painters, paint)
-		button, label = Tool.button(list, "Bone" .. i, "", UDim2.new(), UDim2.new(1, -6, 0, 26), function()
-			if
-				host.closed
-				or not refs.Active()
-				or not anchor.Parent
-				or refs.State.currentRig ~= rig
-			then
-				return
-			end
+		button, label = Tool.button(
+			list,
+			"Bone" .. i,
+			"",
+			UDim2.new(),
+			UDim2.new(1, -6, 0, 26),
+			function()
+				if
+					host.closed
+					or not refs.Active()
+					or not anchor.Parent
+					or refs.State.currentRig ~= rig
+				then
+					return
+				end
 
-			refs.Finalize()
-			org.setPartWidget(anchor, not org.usesPartWidget(anchor))
-			refs.State.currentProjectSaved = false
-			paint()
-		end
-)
+				refs.Finalize()
+				org.setPartWidget(anchor, not org.usesPartWidget(anchor))
+				refs.State.currentProjectSaved = false
+				paint()
+			end
+		)
 		button.LayoutOrder = i
 		button.Interactable = true
 		label.TextTransparency = 0

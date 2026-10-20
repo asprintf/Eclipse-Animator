@@ -55,7 +55,10 @@ return function(require)
 		if Objects.kind(model) == "Letterbox" then
 			table.insert(result, { id = "FollowFOV", label = "Follow FOV", kind = "boolean" })
 			table.insert(result, { id = "AlwaysOnTop", label = "Always on top", kind = "boolean" })
-			table.insert(result, { id = "Depth", label = "Depth", kind = "number", optional = true })
+			table.insert(
+				result,
+				{ id = "Depth", label = "Depth", kind = "number", optional = true }
+			)
 			table.insert(
 				result,
 				{ id = "ZIndex", label = "ZIndex", kind = "number", optional = true }
@@ -78,7 +81,11 @@ return function(require)
 		return result
 	end
 	function Objects.read(model, id)
-		if id == "Depth" then return model:GetAttribute("EffectDepth") or model:GetAttribute("EffectReferenceDepth") or 1.2 end
+		if id == "Depth" then
+			return model:GetAttribute("EffectDepth")
+				or model:GetAttribute("EffectReferenceDepth")
+				or 1.2
+		end
 		if id == "ZIndex" then
 			return model:GetAttribute("EffectZIndex")
 				or (model:GetAttribute("EffectStyle") == "Solid" and 0 or 1)
@@ -181,7 +188,10 @@ return function(require)
 						props[id] = decode(row[id])
 					end
 				end
-				if model:GetAttribute('EffectStyle')=='DoubleColors/4'and v:IsA('Beam')then props.Width0=math.min(props.Width0,.4);props.Width1=math.min(props.Width1,.4)end
+				if model:GetAttribute("EffectStyle") == "DoubleColors/4" and v:IsA("Beam") then
+					props.Width0 = math.min(props.Width0, 0.4)
+					props.Width1 = math.min(props.Width1, 0.4)
+				end
 				table.insert(result.visuals, { object = v, props = props })
 			end
 		end
@@ -204,7 +214,10 @@ return function(require)
 			local fov = model:GetAttribute("EffectReferenceFOV") or 70
 			local height = 2 * depth * math.tan(math.rad(math.clamp(fov, 1, 120)) * 0.5)
 			if topPart and topPart:IsA("BasePart") and height > 0 then
-				model:SetAttribute("EffectReferenceAspect", math.max(0.01, topPart.Size.X / height / 1.2))
+				model:SetAttribute(
+					"EffectReferenceAspect",
+					math.max(0.01, topPart.Size.X / height / 1.2)
+				)
 			end
 		end
 		local top = Objects.read(model, "AlwaysOnTop") ~= false
@@ -257,7 +270,14 @@ return function(require)
 						surface.Fill.UIGradient.Rotation = rotation
 					end
 				end
-				layer.update(part, alpha > 0, z, true, not top and Objects.read(model, "Depth") or nil, model:GetAttribute("EffectReferenceAspect"))
+				layer.update(
+					part,
+					alpha > 0,
+					z,
+					true,
+					not top and Objects.read(model, "Depth") or nil,
+					model:GetAttribute("EffectReferenceAspect")
+				)
 			else
 				part.Transparency = 1
 				local original = part:GetAttribute("EffectOriginalSize")
@@ -337,31 +357,82 @@ return function(require)
 		end
 	end
 	function Objects.impactImage(value)
- local builtins={['builtin:White']=true,['builtin:Black']=true,['builtin:Burst']=true,['builtin:Inverse']=true}
- if value==''or builtins[value]then return value end
- local id=tostring(value):match('^%s*(%d+)%s*$')or tostring(value):match('^rbxassetid://(%d+)$')
- assert(id and #id<=20 and tonumber(id)>0,'Enter an image asset ID or choose a built-in frame.')
- return 'rbxassetid://'..id
-end
-function Objects.paintImpact(frame,image,color,transparency)
- local current=frame:FindFirstChild('ImpactImage')
- if frame:GetAttribute('ImpactImage')~=image then
-  if current then current:Destroy()end
-  frame:SetAttribute('ImpactImage',image)
-  current=Instance.new('CanvasGroup');current.Name='ImpactImage';current.Size=UDim2.fromScale(1,1);current.BackgroundTransparency=1;current.BorderSizePixel=0;current.ClipsDescendants=true;current.Parent=frame
-  if image:sub(1,8)=='builtin:'then
-   local inverse=image=='builtin:Inverse';local white=image=='builtin:White'
-   current.BackgroundTransparency=0;current.BackgroundColor3=(white or inverse)and Color3.new(1,1,1)or Color3.new()
-   if image=='builtin:Burst'or inverse then
-    for n=0,23 do local ray=Instance.new('Frame');ray.Name='Ray';ray.AnchorPoint=Vector2.new(.5,.5);ray.Position=UDim2.fromScale(.5,.5);ray.Size=UDim2.fromScale(2,n%3==0 and .045 or .012);ray.Rotation=n*15+7;ray.BorderSizePixel=0;ray.BackgroundColor3=inverse and Color3.new()or Color3.new(1,1,1);ray.Parent=current end
-    local core=Instance.new('Frame');core.Name='Core';core.AnchorPoint=Vector2.new(.5,.5);core.Position=UDim2.fromScale(.5,.5);core.Size=UDim2.fromScale(.18,.3);core.BorderSizePixel=0;core.BackgroundColor3=current.BackgroundColor3;core.Parent=current;local corner=Instance.new('UICorner');corner.CornerRadius=UDim.new(1,0);corner.Parent=core
-   end
-  elseif image~=''then
-   local picture=Instance.new('ImageLabel');picture.Name='Picture';picture.Size=UDim2.fromScale(1,1);picture.BackgroundTransparency=1;picture.Image=image;picture.ScaleType=Enum.ScaleType.Stretch;picture.Parent=current
-  end
- end
- if current then current.GroupTransparency=image==''and 1 or transparency;current.GroupColor3=color end
-end
+		local builtins = {
+			["builtin:White"] = true,
+			["builtin:Black"] = true,
+			["builtin:Burst"] = true,
+			["builtin:Inverse"] = true,
+		}
+		if value == "" or builtins[value] then
+			return value
+		end
+		local id = tostring(value):match("^%s*(%d+)%s*$")
+			or tostring(value):match("^rbxassetid://(%d+)$")
+		assert(
+			id and #id <= 20 and tonumber(id) > 0,
+			"Enter an image asset ID or choose a built-in frame."
+		)
+		return "rbxassetid://" .. id
+	end
+	function Objects.paintImpact(frame, image, color, transparency)
+		local current = frame:FindFirstChild("ImpactImage")
+		if frame:GetAttribute("ImpactImage") ~= image then
+			if current then
+				current:Destroy()
+			end
+			frame:SetAttribute("ImpactImage", image)
+			current = Instance.new("CanvasGroup")
+			current.Name = "ImpactImage"
+			current.Size = UDim2.fromScale(1, 1)
+			current.BackgroundTransparency = 1
+			current.BorderSizePixel = 0
+			current.ClipsDescendants = true
+			current.Parent = frame
+			if image:sub(1, 8) == "builtin:" then
+				local inverse = image == "builtin:Inverse"
+				local white = image == "builtin:White"
+				current.BackgroundTransparency = 0
+				current.BackgroundColor3 = (white or inverse) and Color3.new(1, 1, 1)
+					or Color3.new()
+				if image == "builtin:Burst" or inverse then
+					for n = 0, 23 do
+						local ray = Instance.new("Frame")
+						ray.Name = "Ray"
+						ray.AnchorPoint = Vector2.new(0.5, 0.5)
+						ray.Position = UDim2.fromScale(0.5, 0.5)
+						ray.Size = UDim2.fromScale(2, n % 3 == 0 and 0.045 or 0.012)
+						ray.Rotation = n * 15 + 7
+						ray.BorderSizePixel = 0
+						ray.BackgroundColor3 = inverse and Color3.new() or Color3.new(1, 1, 1)
+						ray.Parent = current
+					end
+					local core = Instance.new("Frame")
+					core.Name = "Core"
+					core.AnchorPoint = Vector2.new(0.5, 0.5)
+					core.Position = UDim2.fromScale(0.5, 0.5)
+					core.Size = UDim2.fromScale(0.18, 0.3)
+					core.BorderSizePixel = 0
+					core.BackgroundColor3 = current.BackgroundColor3
+					core.Parent = current
+					local corner = Instance.new("UICorner")
+					corner.CornerRadius = UDim.new(1, 0)
+					corner.Parent = core
+				end
+			elseif image ~= "" then
+				local picture = Instance.new("ImageLabel")
+				picture.Name = "Picture"
+				picture.Size = UDim2.fromScale(1, 1)
+				picture.BackgroundTransparency = 1
+				picture.Image = image
+				picture.ScaleType = Enum.ScaleType.Stretch
+				picture.Parent = current
+			end
+		end
+		if current then
+			current.GroupTransparency = image == "" and 1 or transparency
+			current.GroupColor3 = color
+		end
+	end
 
 	function Objects.overlay(model, parent)
 		local frame = Instance.new("CanvasGroup")
@@ -418,7 +489,7 @@ end
 		frame.Position = UDim2.fromScale(0.5 + position.X, 0.5 + position.Y)
 		frame.Rotation = Objects.kind(model) == "Vignette" and 0 or Objects.read(model, "Rotation")
 		if Objects.kind(model) == "Impact Frames" then
-			Objects.paintImpact(frame, Objects.read(model,"Image") or "", color, transparency)
+			Objects.paintImpact(frame, Objects.read(model, "Image") or "", color, transparency)
 		elseif Objects.kind(model) == "Screen Cover" then
 			frame.BackgroundColor3 = color
 			frame.BackgroundTransparency = transparency

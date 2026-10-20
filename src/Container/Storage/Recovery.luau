@@ -250,7 +250,10 @@ local function restore(camera, expected)
 	if camera.Parent and typeof(fov) == "number" and fov == fov and fov >= 1 and fov <= 120 then
 		local mode = camera:GetAttribute(FOV_MODE)
 		for _, value in Enum.FieldOfViewMode:GetEnumItems() do
-			if value.Name == mode then camera.FieldOfViewMode = value break end
+			if value.Name == mode then
+				camera.FieldOfViewMode = value
+				break
+			end
 		end
 		camera.FieldOfView = fov
 	end
@@ -272,6 +275,9 @@ end
 
 function Recovery.acquire(camera)
 	local entry = cameras[camera]
+	if entry and (not entry.lease.Parent or entry.lease:GetAttribute("Token") ~= entry.token) then
+		entry = nil
+	end
 	if not entry then
 		local lease = leaseFor(camera, true)
 		local previous = lease:GetAttribute("Before")
@@ -285,8 +291,12 @@ function Recovery.acquire(camera)
 		lease:SetAttribute("Token", entry.token)
 		lease:SetAttribute("Before", entry.kind.Name)
 		cameras[camera] = entry
-		if camera:GetAttribute(FOV) == nil then camera:SetAttribute(FOV, camera.FieldOfView) end
-		if camera:GetAttribute(FOV_MODE) == nil then camera:SetAttribute(FOV_MODE, camera.FieldOfViewMode.Name) end
+		if camera:GetAttribute(FOV) == nil then
+			camera:SetAttribute(FOV, camera.FieldOfView)
+		end
+		if camera:GetAttribute(FOV_MODE) == nil then
+			camera:SetAttribute(FOV_MODE, camera.FieldOfViewMode.Name)
+		end
 		camera:SetAttribute(TYPE, entry.kind.Name)
 		camera:SetAttribute(OWNED, true)
 		camera:SetAttribute(LEASE, entry.token)
@@ -307,6 +317,9 @@ function Recovery.acquire(camera)
 
 		cameras[camera] = nil
 		restore(camera, entry.token)
+	end, function()
+		return not released and cameras[camera] == entry and entry.lease.Parent ~= nil
+			and entry.lease:GetAttribute("Token") == entry.token
 	end
 end
 
@@ -371,7 +384,9 @@ function Recovery.recover(scope, localOnly)
 		return legacy
 	end
 
-	if not localOnly then functionScan(scope) end
+	if not localOnly then
+		functionScan(scope)
+	end
 	for _, object in scope:GetChildren() do
 		if not object:IsA("Camera") then
 			continue
@@ -390,7 +405,9 @@ function Recovery.recover(scope, localOnly)
 		end
 	end
 
-	if localOnly then return { removed = removed, restored = restored } end
+	if localOnly then
+		return { removed = removed, restored = restored }
+	end
 
 	for _, object in require("RigTraversal").descendants(scope) do
 		if not poses[object] and not joints[object] then
@@ -1636,7 +1653,12 @@ end
 local autosave, recoveryWindow
 
 function Recovery.migrateSession(session)
-	if session.stopped or not session.journal or session.legacyImported or session.migratingLegacy then
+	if
+		session.stopped
+		or not session.journal
+		or session.legacyImported
+		or session.migratingLegacy
+	then
 		return
 	end
 
@@ -1670,7 +1692,9 @@ function Recovery.checkpoint()
 		or not refs.Active()
 		or state.LoadingProject
 		or state.PhysicsSimulating
-		or state.LiveSession and state.LiveSession.recoveryToken and state.LiveSession.recoveryToken() == nil
+		or state.LiveSession
+			and state.LiveSession.recoveryToken
+			and state.LiveSession.recoveryToken() == nil
 	then
 		return false
 	end
@@ -1972,10 +1996,16 @@ function Recovery.openAutosaves()
 		)
 	end
 
-	Tool.button(w.frame, "Close", "CLOSE", UDim2.new(1, -112, 1, -36), UDim2.fromOffset(100, 26), function()
-		w:close()
-	end
-)
+	Tool.button(
+		w.frame,
+		"Close",
+		"CLOSE",
+		UDim2.new(1, -112, 1, -36),
+		UDim2.fromOffset(100, 26),
+		function()
+			w:close()
+		end
+	)
 	require("Theme").applyTree(w.frame)
 	return w
 end
@@ -2012,7 +2042,8 @@ function Recovery.initAutosave(refs)
 		session.journal = journal
 	else
 		session.due = math.huge
-		session.status = "Recovery copies could not be opened in this place. Save the project and the Studio place manually."
+		session.status =
+			"Recovery copies could not be opened in this place. Save the project and the Studio place manually."
 		warn("[Eclipse recovery] " .. tostring(journal))
 	end
 

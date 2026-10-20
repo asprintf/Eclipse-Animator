@@ -457,7 +457,11 @@ function Geometry.update(anchor, shape)
 	local solid = anchor:FindFirstChild("EclipseSolidShape")
 	local state = meshes[anchor]
 	if state and shape then
-		state.pendingShape = not state.mesh and table.clone(shape) or nil
+		if state.mesh then
+			state.pendingShape = nil
+		elseif not state.pendingShape or changed(state.pendingShape, shape) then
+			state.pendingShape = table.clone(shape)
+		end
 	end
 
 	if solid then

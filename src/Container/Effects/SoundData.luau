@@ -39,7 +39,17 @@ function Data.playback(sound)
 end
 
 function Data.new()
-	return { AudioId = "", Volume = 0.5, Speed = 1, Duration = 0, Looped = false, StartOffset = 0, PlayDuration = 0, FadeIn = 0, FadeOut = 0 }
+	return {
+		AudioId = "",
+		Volume = 0.5,
+		Speed = 1,
+		Duration = 0,
+		Looped = false,
+		StartOffset = 0,
+		PlayDuration = 0,
+		FadeIn = 0,
+		FadeOut = 0,
+	}
 end
 
 function Data.copy(sounds)
@@ -58,7 +68,7 @@ function Data.copy(sounds)
 				Volume = Data.volume(sound.Volume),
 				Speed = Data.speed(sound.Speed),
 				Duration = number(sound.Duration, 0, 0, 86400),
-                Looped = sound.Looped == true,
+				Looped = sound.Looped == true,
 			})
 		end
 	end
@@ -93,7 +103,7 @@ function Data.write(parent, sounds)
 		item:SetAttribute("Volume", sound.Volume)
 		item:SetAttribute("Speed", sound.Speed)
 		item:SetAttribute("Duration", sound.Duration)
-        item:SetAttribute("Looped", sound.Looped == true)
+		item:SetAttribute("Looped", sound.Looped == true)
 		item.Parent = folder
 	end
 
@@ -118,7 +128,7 @@ function Data.read(parent)
 			Volume = Data.volume(item:GetAttribute("Volume")),
 			Speed = Data.speed(item:GetAttribute("Speed")),
 			Duration = number(item:GetAttribute("Duration"), 0, 0, 86400),
-            Looped = item:GetAttribute("Looped") == true,
+			Looped = item:GetAttribute("Looped") == true,
 		})
 	end
 
@@ -129,10 +139,7 @@ function Data.frames(sounds, fps)
 	local frames = 0
 	for _, sound in sounds or {} do
 		if Data.asset(sound.AudioId) or LocalAudio.is(sound.AudioId) then
-			frames = math.max(
-				frames,
-				math.ceil(Timing.duration(sound, nil, true) * fps)
-			)
+			frames = math.max(frames, math.ceil(Timing.duration(sound, nil, true) * fps))
 		end
 	end
 

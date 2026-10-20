@@ -161,14 +161,19 @@ return function(Timeline)
 				if not saved or saved.revision ~= revision then
 					local ending
 					for frameNumber, key in bucket do
-						if (not ending or frameNumber > ending) and GraphCurves.hasKeyContent(bucket, key) then
+						if
+							(not ending or frameNumber > ending)
+							and GraphCurves.hasKeyContent(bucket, key)
+						then
 							ending = frameNumber
 						end
 					end
 					saved = { revision = revision, frame = ending }
 					lastKeyFrames[bucket] = saved
 				end
-				if saved.frame and (not lastFrame or saved.frame > lastFrame) then lastFrame = saved.frame end
+				if saved.frame and (not lastFrame or saved.frame > lastFrame) then
+					lastFrame = saved.frame
+				end
 			end
 		end
 

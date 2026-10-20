@@ -268,7 +268,12 @@ function hover:latchToInstance(otherFrame: Frame, info: any, options)
 				return
 			end
 
-			if self.open or self.dragOwner or not otherFrame.Parent or not self:_hovering(otherFrame) then
+			if
+				self.open
+				or self.dragOwner
+				or not otherFrame.Parent
+				or not self:_hovering(otherFrame)
+			then
 				return
 			end
 
@@ -332,7 +337,9 @@ function hover:_format(options, literal)
 	label.AutomaticSize = if options and options.maxWidth
 		then Enum.AutomaticSize.Y
 		else defaults.AutomaticSize
-	label.Size = if options and options.maxWidth then UDim2.fromOffset(math.max(1, options.maxWidth), 0) else defaults.Size
+	label.Size = if options and options.maxWidth
+		then UDim2.fromOffset(math.max(1, options.maxWidth), 0)
+		else defaults.Size
 end
 
 function hover:_pointer()
@@ -362,8 +369,16 @@ function hover:_position(point)
 	if surface then
 		local start, size = surface.AbsolutePosition, surface.AbsoluteSize
 		point = Vector2.new(
-			math.clamp(point.X, start.X, math.max(start.X, start.X + size.X - self.ui.AbsoluteSize.X - 10 * scale)),
-			math.clamp(point.Y, start.Y, math.max(start.Y, start.Y + size.Y - self.ui.AbsoluteSize.Y - 10 * scale))
+			math.clamp(
+				point.X,
+				start.X,
+				math.max(start.X, start.X + size.X - self.ui.AbsoluteSize.X - 10 * scale)
+			),
+			math.clamp(
+				point.Y,
+				start.Y,
+				math.max(start.Y, start.Y + size.Y - self.ui.AbsoluteSize.Y - 10 * scale)
+			)
 		)
 	end
 	return UDim2.fromOffset(
@@ -407,7 +422,8 @@ function hover:_show(info, owner, options, literal)
 	self.generation += 1
 	self.hoverEpoch += 1
 	self:_cancelPosition()
-	local surface = typeof(owner) == "Instance" and owner:FindFirstAncestorWhichIsA("LayerCollector")
+	local surface = typeof(owner) == "Instance"
+		and owner:FindFirstAncestorWhichIsA("LayerCollector")
 	if surface and surface ~= self.ui:FindFirstAncestorWhichIsA("LayerCollector") then
 		self.ui.Parent = surface
 	end

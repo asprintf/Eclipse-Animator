@@ -1,9 +1,9 @@
 --!nocheck
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
 local RigTraversal = require("RigTraversal")
---!native
 local HttpService = game:GetService("HttpService")
 local M = require("M")
 local Binding = require("Binding")
@@ -110,6 +110,214 @@ local anchorEntries = setmetatable({}, { __mode = "k" })
 local stableAdapters = setmetatable({}, { __mode = "k" })
 local nativeEntries = setmetatable({}, { __mode = "k" })
 local absent = setmetatable({}, { __mode = "k" })
+local recorder = nil
+local recorderSkip = nil
+
+local function depend(owner, key)
+	local list = recorder
+	if not list or recorderSkip[owner] then
+		return
+	end
+
+	local n = #list
+	list[n + 1] = owner
+	list[n + 2] = key
+	list[n + 3] = owner[key]
+end
+
+local function matricesEqual(a, b)
+	if a == b then
+		return a ~= nil
+	end
+
+	if not a or not b then
+		return false
+	end
+
+	for i = 1, 12 do
+		if a[i] ~= b[i] then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function stableBase(node, base)
+	local current = node.base
+	if current and matricesEqual(base, current) then
+		return current
+	end
+
+	local committed = node.committedBase
+	if committed and matricesEqual(base, committed) then
+		return committed
+	end
+
+	return base
+end
+
+local rigidDeltas = setmetatable({}, { __mode = "k" })
+
+local function isRigid(a)
+	local x, y, z = M.column(a, 1), M.column(a, 2), M.column(a, 3)
+	return math.abs(x:Dot(x) - 1) < 1e-6
+		and math.abs(y:Dot(y) - 1) < 1e-6
+		and math.abs(z:Dot(z) - 1) < 1e-6
+		and math.abs(x:Dot(y)) < 1e-6
+		and math.abs(x:Dot(z)) < 1e-6
+		and math.abs(y:Dot(z)) < 1e-6
+		and x:Dot(y:Cross(z)) > 0
+end
+
+local function rigidDelta(current, committed)
+	if not committed or not M.isFinite(current) or not M.isFinite(committed) then
+		return false
+	end
+
+	local delta = M.mul(current, M.inverse(committed))
+	if not M.isFinite(delta) then
+		return false
+	end
+
+	if isRigid(delta) then
+		rigidDeltas[delta] = true
+	end
+
+	return delta
+end
+
+local function deltaOf(node)
+	local world, committed = node.world, node.committedWorld
+	if world == committed then
+		return nil
+	end
+
+	local delta = node.frameDelta
+	if delta == nil then
+		delta = rigidDelta(world, committed)
+		node.frameDelta = delta
+	end
+
+	return delta
+end
+
+local function baseDeltaOf(node)
+	local base, committed = node.base, node.committedBase
+	if base == committed then
+		return nil
+	end
+
+	if node.propagated then
+		return node.frameDelta
+	end
+
+	local delta = node.baseDelta
+	if delta == nil then
+		local parent = node.parent
+		if
+			parent
+			and parent.status == "done"
+			and not node.laggedParent
+			and node.inheritRotation ~= false
+			and (node.data.inherit_scale or "FULL") == "FULL"
+		then
+			delta = deltaOf(parent) or false
+		else
+			delta = rigidDelta(base, committed)
+		end
+
+		node.baseDelta = delta
+	end
+
+	return delta
+end
+
+local function localSpace(space)
+	return space == "LOCAL"
+end
+
+local function rigidSpace(space)
+	return space == nil or space == "WORLD" or space == "LOCAL"
+end
+
+local function allAxes(c)
+	return c.use_x ~= false
+		and c.use_y ~= false
+		and c.use_z ~= false
+		and not c.invert_x
+		and not c.invert_y
+		and not c.invert_z
+end
+
+local function constraintPropagable(c)
+	local kind = c.type
+	if kind == "IK" then
+		return true
+	end
+
+	local ownerSpace, targetSpace = c.owner_space, c.target_space
+	if not rigidSpace(ownerSpace) or not rigidSpace(targetSpace) then
+		return false
+	end
+
+	local ownerLocal, targetLocal = localSpace(ownerSpace), localSpace(targetSpace)
+	local bothLocal = ownerLocal and targetLocal
+	local sameKind = ownerLocal == targetLocal
+	if kind == "COPY_TRANSFORMS" then
+		return bothLocal or (sameKind and (c.mix_mode or "REPLACE") == "REPLACE")
+	elseif kind == "COPY_LOCATION" then
+		return bothLocal or (sameKind and allAxes(c) and not c.use_offset)
+	elseif kind == "COPY_ROTATION" then
+		local mode = c.mix_mode or (c.use_offset and "OFFSET" or "REPLACE")
+		return bothLocal or (sameKind and mode == "REPLACE" and allAxes(c))
+	elseif kind == "TRACK_TO" then
+		return c.use_target_z == true
+	elseif kind == "LIMIT_LOCATION" or kind == "LIMIT_ROTATION" or kind == "LIMIT_SCALE" then
+		return ownerLocal
+	elseif kind == "TRANSFORM" then
+		return bothLocal
+	end
+
+	return kind == "COPY_SCALE"
+		or kind == "DAMPED_TRACK"
+		or kind == "LOCKED_TRACK"
+		or kind == "STRETCH_TO"
+		or kind == "LIMIT_DISTANCE"
+		or kind == "MAINTAIN_VOLUME"
+end
+
+local function nodePropagable(node)
+	local inherit = node.data.inherit_scale
+	if inherit ~= nil and inherit ~= "FULL" then
+		return false
+	end
+
+	for _, c in node.constraints do
+		if not constraintPropagable(c) then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function objectUniform(object)
+	local matrix = object.matrix
+	if object.uniformSource ~= matrix then
+		local x, y, z = M.column(matrix, 1), M.column(matrix, 2), M.column(matrix, 3)
+		local sx, sy, sz = x.Magnitude, y.Magnitude, z.Magnitude
+		object.uniform = sx > 1e-12
+			and math.abs(sx - sy) < 1e-9 * sx
+			and math.abs(sx - sz) < 1e-9 * sx
+			and math.abs(x:Dot(y)) < 1e-9 * sx * sx
+			and math.abs(x:Dot(z)) < 1e-9 * sx * sx
+			and math.abs(y:Dot(z)) < 1e-9 * sx * sx
+		object.uniformSource = matrix
+	end
+
+	return object.uniform
+end
 
 local function dirty(entry)
 	entry.inputRevision = (entry.inputRevision or 0) + 1
@@ -625,6 +833,7 @@ function Runtime.attach(arm, rig, data, fit, scale)
 
 		node.restObject = M.mul(M.inverse(node.object.original), node.rest)
 		node.restRelative = node.parent and M.mul(M.inverse(node.parent.rest), node.rest)
+		node.propagable = nodePropagable(node)
 		node.visualOwner = entry.nodes[node.data.visual_owner] or node
 		if node.anchor then
 			local visual = node.anchor:GetAttribute("EclipseArmatureVisualOffset")
@@ -922,6 +1131,8 @@ function Runtime.attach(arm, rig, data, fit, scale)
 	return entry
 end
 
+local brokenArms = setmetatable({}, { __mode = "k" })
+
 local function getEntry(rig)
 	if not rig then
 		return nil
@@ -958,12 +1169,30 @@ local function getEntry(rig)
 	end
 
 	local value = arm:FindFirstChild("EclipseArmatureGraph")
-	local ok, data = pcall(HttpService.JSONDecode, HttpService, ArmatureData.read(value))
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(ArmatureData.read(value))
+	end)
 	if not ok then
 		return nil
 	end
 
-	return Runtime.attach(arm, rig, data)
+	if brokenArms[arm] then
+		return nil
+	end
+
+	local attached, result = pcall(Runtime.attach, arm, rig, data)
+	if not attached then
+		brokenArms[arm] = true
+		warn(
+			"[Eclipse] The armature of "
+				.. rig.Name
+				.. " could not be prepared and is ignored until it is fixed: "
+				.. tostring(result)
+		)
+		return nil
+	end
+
+	return result
 end
 
 function Runtime.isRig(rig)
@@ -991,7 +1220,13 @@ end
 
 local function parentWorldFor(node)
 	local parent = node.parent
-	return node.laggedParent and (parent.constraintPrevious or parent.initialWorld) or parent.world
+	if node.laggedParent then
+		depend(parent, "constraintPrevious")
+		return parent.constraintPrevious or parent.initialWorld
+	end
+
+	depend(parent, "world")
+	return parent.world
 end
 
 local function basisFor(entry, node)
@@ -1001,6 +1236,7 @@ local function basisFor(entry, node)
 
 	local parent = node.parent
 	if not parent then
+		depend(node.object, "matrix")
 		return M.mul(node.object.matrix, node.restObject)
 	end
 
@@ -1014,6 +1250,8 @@ local function basisFor(entry, node)
 		return result
 	end
 
+	depend(node.object, "matrix")
+	depend(parent.object, "matrix")
 	local parentPose = (inherit ~= "FULL" or node.inheritRotation == false)
 		and M.mul(objectInverse(parent.object), parentWorld)
 	if inherit == "NONE_LEGACY" then
@@ -1300,6 +1538,10 @@ local function sameMatrix(a, b)
 		return false
 	end
 
+	if a == b then
+		return true
+	end
+
 	for i = 1, 12 do
 		if a[i] ~= b[i] then
 			return false
@@ -1385,6 +1627,11 @@ function Runtime.evaluate(rig, force)
 	end
 
 	entry.evaluating = true
+	if force or not entry.memoEpoch then
+		entry.memoEpoch = (entry.memoEpoch or 0) + 1
+	end
+
+	local memoEpoch = entry.memoEpoch
 	local inputRevision = entry.inputRevision
 	if entry.constraintRevision ~= inputRevision then
 		for _, node in entry.list do
@@ -1405,6 +1652,216 @@ function Runtime.evaluate(rig, force)
 		if not presentationOnly then
 			local evaluateNode, solveGroup
 			local driverValues = {}
+			local transformMemo = entry.transformMemo
+			if not transformMemo then
+				transformMemo = {}
+				entry.transformMemo = transformMemo
+			end
+
+			local function sameInfluence(a, b)
+				if a == b then
+					return true
+				end
+
+				if not a or not b then
+					return false
+				end
+
+				for key, value in a do
+					if b[key] ~= value then
+						return false
+					end
+				end
+
+				for key in b do
+					if a[key] == nil then
+						return false
+					end
+				end
+
+				return true
+			end
+
+			local function inputsUnchanged(node, memo)
+				if
+					not memo
+					or memo.epoch ~= memoEpoch
+					or memo.basis ~= node.basis
+					or memo.rotationOverride ~= node.rotationOverride
+					or memo.inheritRotation ~= node.inheritRotation
+					or memo.laggedParent ~= node.laggedParent
+					or not sameInfluence(memo.influence, driverValues[node])
+				then
+					return false
+				end
+
+				local effective = node.effectiveBasis
+				if effective == node.basis then
+					if memo.effective ~= memo.basis then
+						return false
+					end
+				elseif
+					memo.effective == memo.basis or not matricesEqual(effective, memo.effective)
+				then
+					return false
+				end
+
+				local revisions = entry.constraintRevisions
+				local remembered = memo.revisions
+				for index, c in node.constraints do
+					if (revisions[c] or 0) ~= remembered[index] then
+						return false
+					end
+				end
+
+				return true
+			end
+
+			local function snapshotInputs(node, memo)
+				if not memo then
+					memo = { revisions = {} }
+				end
+
+				memo.epoch = nil
+				memo.world = nil
+				memo.basis = node.basis
+				memo.effective = node.effectiveBasis
+				memo.rotationOverride = node.rotationOverride
+				memo.inheritRotation = node.inheritRotation
+				memo.laggedParent = node.laggedParent
+				memo.influence = driverValues[node]
+				local revisions = entry.constraintRevisions
+				local remembered = memo.revisions
+				table.clear(remembered)
+				for index, c in node.constraints do
+					remembered[index] = revisions[c] or 0
+				end
+
+				return memo
+			end
+
+			local function restoreNode(node)
+				node.world = node.committedWorld
+				node.editWorld = node.committedEditWorld
+				node.base = node.committedBase
+				node.locationBase = node.committedLocationBase
+				node.status = "done"
+			end
+
+			local function analyzeDeps(deps)
+				if not deps then
+					return true, false
+				end
+
+				local outerRecorder, outerSkip = recorder, recorderSkip
+				recorder, recorderSkip = nil, nil
+				local unchanged, common, static = true, nil, false
+				for i = 1, #deps, 3 do
+					local owner, key, remembered = deps[i], deps[i + 1], deps[i + 2]
+					local value = owner[key]
+					local delta
+					if key == "world" then
+						if owner.status == nil then
+							evaluateNode(owner)
+						end
+
+						if owner.status ~= "done" then
+							unchanged, common = false, false
+							break
+						end
+
+						value = owner.world
+						if value ~= remembered then
+							delta = deltaOf(owner)
+						end
+					elseif key == "base" then
+						if value == nil then
+							if owner.parent then
+								evaluateNode(owner.parent)
+							end
+
+							owner.base = stableBase(owner, basisFor(entry, owner))
+							value = owner.base
+						end
+
+						if value ~= remembered then
+							delta = baseDeltaOf(owner)
+						end
+					end
+
+					if value ~= remembered then
+						unchanged = false
+						if common ~= false then
+							if not delta or (common and common ~= delta) then
+								common = false
+							else
+								common = delta
+							end
+						end
+					elseif key ~= "matrix" then
+						static = true
+					end
+				end
+
+				recorder, recorderSkip = outerRecorder, outerSkip
+				if unchanged or static or not common then
+					return unchanged, false
+				end
+
+				return false, common
+			end
+
+			local function refreshDeps(deps)
+				if not deps then
+					return
+				end
+
+				for i = 1, #deps, 3 do
+					deps[i + 2] = deps[i][deps[i + 1]]
+				end
+			end
+
+			local function propagateNode(node, delta)
+				node.world = M.mul(delta, node.committedWorld)
+				node.editWorld = M.mul(delta, node.committedEditWorld)
+				local locationBase = node.committedLocationBase
+				node.locationBase = locationBase and M.mul(delta, locationBase) or nil
+				node.frameDelta = delta
+				node.propagated = true
+				node.status = "done"
+				refreshDeps(node.deps)
+			end
+
+			local function groupClean(group, influence)
+				local memo = group.memo
+				if not memo or memo.epoch ~= memoEpoch or memo.influence ~= influence then
+					return false, false
+				end
+
+				for node, world in memo.outputs do
+					if node.committedWorld ~= world then
+						return false, false
+					end
+				end
+
+				local propagable = objectUniform(group.owner.object)
+				for node, inputs in memo.inputs do
+					if not inputsUnchanged(node, inputs) then
+						return false, false
+					end
+
+					if not node.propagable or node.inheritRotation == false then
+						propagable = false
+					end
+				end
+
+				local unchanged, common = analyzeDeps(group.deps)
+				if unchanged then
+					return true, false
+				end
+
+				return false, propagable and common and rigidDeltas[common] == true
+			end
 			for _, object in entry.objects do
 				object.hide_viewport = object.data.hide_viewport == true
 				object.followed = nil
@@ -1435,6 +1892,9 @@ function Runtime.evaluate(rig, force)
 				end
 
 				node.effectiveBasis = node.basis
+				node.frameDelta = nil
+				node.baseDelta = nil
+				node.propagated = nil
 				node.drivenChannels = nil
 				node.inheritRotation = node.data.inherit_rotation
 				node.rotationOverride = nil
@@ -1520,34 +1980,73 @@ function Runtime.evaluate(rig, force)
 					))]
 					local objectEntry = not node and entry.objects[object]
 					if node or objectEntry then
-						local matrix, order
+						local matrix, order, source, extra, space
 						if node then
-							matrix = node.effectiveBasis or node.basis
-							if t.transform_space == "WORLD_SPACE" then
-								matrix = M.mul(M.inverse(WORLD), evaluateNode(node))
-							elseif t.transform_space == "LOCAL_SPACE" then
-								local world = evaluateNode(node)
-								matrix = M.mul(M.inverse(node.base), world)
+							space = t.transform_space
+							if space == "WORLD_SPACE" then
+								source = evaluateNode(node)
+							elseif space == "LOCAL_SPACE" then
+								source = evaluateNode(node)
+								extra = node.base
+							else
+								source = node.effectiveBasis or node.basis
+								space = nil
 							end
 
 							order = node.data.rotation_mode
 						else
 							local basis = objectEntry.data.matrix_basis
-							matrix = if t.transform_space ~= "WORLD_SPACE"
-									and typeof(basis) == "table"
-									and #basis == 16
-								then M.read(basis)
-								else M.mul(M.inverse(WORLD), objectEntry.matrix)
+							if
+								t.transform_space ~= "WORLD_SPACE"
+								and typeof(basis) == "table"
+								and #basis == 16
+							then
+								source = basis
+								space = "BASIS"
+							else
+								source = objectEntry.matrix
+								space = "WORLD_SPACE"
+							end
+
 							order = objectEntry.data.rotation_mode
 						end
 
-						return transformChannel(
+						local memo = transformMemo[t]
+						if
+							memo
+							and memo.source == source
+							and memo.extra == extra
+							and memo.order == order
+							and memo.space == space
+						then
+							return memo.value
+						end
+
+						if space == "WORLD_SPACE" then
+							matrix = M.mul(M.inverse(WORLD), source)
+						elseif space == "LOCAL_SPACE" then
+							matrix = M.mul(M.inverse(extra), source)
+						elseif space == "BASIS" then
+							matrix = M.read(source)
+						else
+							matrix = source
+						end
+
+						local value = transformChannel(
 							matrix,
 							t.transform_type or "LOC_X",
 							t.rotation_mode or "AUTO",
 							order,
 							tonumber(entry.data.scale) or 1
 						)
+						transformMemo[t] = {
+							source = source,
+							extra = extra,
+							order = order,
+							space = space,
+							value = value,
+						}
+						return value
 					end
 				else
 					report(entry, "Unsupported driver variable type " .. tostring(variable.type))
@@ -1566,7 +2065,19 @@ function Runtime.evaluate(rig, force)
 					local delayed = owner
 						and entry.cycleTargets[owner.id]
 						and entry.cycleTargets[owner.id][node.id]
-					local world = delayed and node.constraintPrevious or evaluateNode(node)
+					local world
+					if delayed then
+						depend(node, "constraintPrevious")
+						world = node.constraintPrevious
+					end
+
+					if not world then
+						world = evaluateNode(node)
+					end
+
+					if c.weight ~= nil then
+						depend(node.object, "matrix")
+					end
 					local offset = (tonumber(c.head_tail) or 0) * (tonumber(node.data.length) or 0)
 					if offset ~= 0 then
 						world = M.withPosition(world, M.point(world, Vector3.new(0, offset, 0)))
@@ -1577,6 +2088,10 @@ function Runtime.evaluate(rig, force)
 
 				local name = c.target and (c.target.object or c.target.id)
 				local object = entry.objects[name]
+				if object then
+					depend(object, "matrix")
+				end
+
 				return nil, object and object.matrix, object and object.data.rotation_mode
 			end
 
@@ -1589,7 +2104,13 @@ function Runtime.evaluate(rig, force)
 					end
 
 					local name = c.space_object and (c.space_object.object or c.space_object.id)
-					return entry.objects[name] and entry.objects[name].matrix or WORLD
+					local object = entry.objects[name]
+					if object then
+						depend(object, "matrix")
+						return object.matrix
+					end
+
+					return WORLD
 				end
 
 				if not node or space == nil or space == "WORLD" then
@@ -1597,10 +2118,12 @@ function Runtime.evaluate(rig, force)
 				end
 
 				if space == "POSE" then
+					depend(node.object, "matrix")
 					return node.object.matrix
 				end
 
 				if space == "LOCAL_WITH_PARENT" then
+					depend(node.object, "matrix")
 					return M.mul(node.object.matrix, node.restObject)
 				end
 
@@ -1610,9 +2133,10 @@ function Runtime.evaluate(rig, force)
 							evaluateNode(node.parent)
 						end
 
-						node.base = basisFor(entry, node)
+						node.base = stableBase(node, basisFor(entry, node))
 					end
 
+					depend(node, "base")
 					return node.base
 				end
 
@@ -1644,7 +2168,7 @@ function Runtime.evaluate(rig, force)
 					evaluateNode(node.parent, group)
 				end
 
-				node.base = basisFor(entry, node)
+				node.base = stableBase(node, basisFor(entry, node))
 				local world = applyBasis(node)
 				node.world = world
 				local last = group.ends and group.ends[node] and group.ends[node].index - 1
@@ -1676,6 +2200,71 @@ function Runtime.evaluate(rig, force)
 					indices[node] = i
 				end
 
+				local groupInfluence = ctx.influence(group.owner, group.constraint)
+				local checkRecorder, checkSkip = recorder, recorderSkip
+				recorder, recorderSkip = nil, nil
+				for _, node in group.chain do
+					node.status = "running"
+					preNode(node, group)
+				end
+
+				local clean, common = groupClean(group, groupInfluence)
+				recorder, recorderSkip = checkRecorder, checkSkip
+				if clean or common then
+					local outputs = group.memo.outputs
+					for node in outputs do
+						if clean then
+							restoreNode(node)
+						else
+							propagateNode(node, common)
+							outputs[node] = node.world
+						end
+					end
+
+					if common then
+						refreshDeps(group.deps)
+					end
+
+					group.status = "done"
+					for _, member in group.members or { group } do
+						member.status = "done"
+					end
+
+					return
+				end
+
+				local groupMemo = group.memo
+				if not groupMemo then
+					groupMemo = { outputs = {}, inputs = {} }
+					group.memo = groupMemo
+				end
+
+				groupMemo.epoch = nil
+				local skip = table.clone(indices)
+				local groupInputs = groupMemo.inputs
+				for _, node in group.chain do
+					groupInputs[node] = snapshotInputs(node, groupInputs[node])
+				end
+
+				for _, member in group.members or { group } do
+					local owner = member.owner
+					skip[owner] = skip[owner] or true
+					if not indices[owner] then
+						groupInputs[owner] = snapshotInputs(owner, groupInputs[owner])
+					end
+				end
+
+				local outerRecorder, outerSkip = recorder, recorderSkip
+				local deps = group.deps
+				if deps then
+					table.clear(deps)
+				else
+					deps = {}
+					group.deps = deps
+				end
+
+				recorder, recorderSkip = deps, skip
+				depend(group.owner.object, "matrix")
 				local objectMatrix = group.owner.object.matrix
 				local objectInverse = objectInverse(group.owner.object)
 				local solverRoot, solverInverse
@@ -1751,7 +2340,7 @@ function Runtime.evaluate(rig, force)
 
 				local c = group.constraint
 				local _, target = targetOf(c)
-				local influence = ctx.influence(group.owner, c)
+				local influence = groupInfluence
 				if target and influence > 0 and c.enabled ~= false and not c.mute then
 					local pole = entry.nodes[c.pole_target_id]
 					local polePosition = pole
@@ -1905,23 +2494,47 @@ function Runtime.evaluate(rig, force)
 						applyConstraints(member.owner, member.owner.world, member.index + 1)
 					)
 				end
+
+				recorder, recorderSkip = outerRecorder, outerSkip
+				local outputs = groupMemo.outputs
+				table.clear(outputs)
+				for _, node in group.chain do
+					local committed = node.committedWorld
+					if
+						committed
+						and node.world ~= committed
+						and matricesEqual(node.world, committed)
+					then
+						node.world = committed
+					end
+
+					outputs[node] = node.world
+				end
+
+				groupMemo.influence = groupInfluence
+				groupMemo.epoch = memoEpoch
 			end
 
 			local function followObject(object)
-				const follow = object.follow
+				local follow = object.follow
 				if follow and not object.followed then
 					object.followed = true
-					object.matrix = M.mul(evaluateNode(follow.node), follow.offset)
+					local matrix = M.mul(evaluateNode(follow.node), follow.offset)
+					if not matricesEqual(matrix, object.matrix) then
+						object.matrix = matrix
+					end
 				end
 			end
 
 			evaluateNode = function(node, skipGroup)
 				if node.status == "done" then
+					depend(node, "world")
 					return node.world
 				end
 
 				if node.status == "running" then
 					if node.world then
+						depend(node, "world")
 						return node.world
 					end
 
@@ -1941,23 +2554,85 @@ function Runtime.evaluate(rig, force)
 					then
 						solveGroup(group)
 						if node.world then
+							depend(node, "world")
 							return node.world
 						end
 					end
 				end
 
+				local memo = node.memo
+				local clean = memo ~= nil
+					and node.committedWorld ~= nil
+					and node.committedWorld == memo.world
+					and inputsUnchanged(node, memo)
+				if not clean then
+					memo = snapshotInputs(node, memo)
+					node.memo = memo
+				end
+
+				local selfSet = node.selfSet
+				if not selfSet then
+					selfSet = { [node] = true }
+					node.selfSet = selfSet
+				end
+
+				local outerRecorder, outerSkip = recorder, recorderSkip
+				local scratch = node.scratch
+				if scratch then
+					table.clear(scratch)
+				else
+					scratch = {}
+					node.scratch = scratch
+				end
+
+				recorder, recorderSkip = scratch, selfSet
 				node.status = "running"
 				if node.parent and not node.laggedParent then
 					evaluateNode(node.parent, skipGroup)
 				end
 
-				node.base = basisFor(entry, node)
+				node.base = stableBase(node, basisFor(entry, node))
 				local world = applyBasis(node)
 				node.world = world
+				if clean then
+					local unchanged, common = analyzeDeps(node.deps)
+					if unchanged then
+						recorder, recorderSkip = outerRecorder, outerSkip
+						restoreNode(node)
+						depend(node, "world")
+						return node.world
+					end
+
+					if
+						common
+						and node.propagable
+						and node.inheritRotation ~= false
+						and (rigidDeltas[common] or #node.constraints == 0)
+					then
+						recorder, recorderSkip = outerRecorder, outerSkip
+						propagateNode(node, common)
+						memo.world = node.world
+						depend(node, "world")
+						return node.world
+					end
+				end
+
+				recorder, recorderSkip = scratch, selfSet
 				world = applyConstraints(node, world)
 				node.editWorld = world
-				node.world, node.status = connectedHead(node, world), "done"
-				return node.world
+				world = connectedHead(node, world)
+				local committed = node.committedWorld
+				if committed and world ~= committed and matricesEqual(world, committed) then
+					world = committed
+				end
+
+				node.world, node.status = world, "done"
+				node.deps, node.scratch = scratch, node.deps
+				recorder, recorderSkip = outerRecorder, outerSkip
+				memo.world = world
+				memo.epoch = memoEpoch
+				depend(node, "world")
+				return world
 			end
 
 			local function component(vector, index, value)
@@ -2248,7 +2923,12 @@ function Runtime.evaluate(rig, force)
 			if not samplingRigs[rig] and anchor and anchor.Parent then
 				local hidden = node.candidateHidden
 				local visual = node.visualCache
-				if
+				if hidden and not force then
+					if visual then
+						node.visualCache = nil
+						node.visualPending = nil
+					end
+				elseif
 					force
 					or not visual
 					or visual.fit ~= entry.fitMatrix
@@ -2269,7 +2949,7 @@ function Runtime.evaluate(rig, force)
 						)
 						local unscaled = table.clone(node.display)
 						unscaled.custom_shape_scale_xyz = Vector3.one
-						local rotation = M.toCFrame(
+						local rotationFrame, rotationMatrix = M.toCFrameAndRotation(
 							Display.matrix(
 								node.data,
 								node.visualOwner.world,
@@ -2278,14 +2958,13 @@ function Runtime.evaluate(rig, force)
 								entry.data.scale,
 								unscaled
 							)
-						).Rotation
+						)
+						local rotation = rotationFrame.Rotation
 						local rawCenter = anchor:GetAttribute("EclipseArmatureRawCenter")
 							or Vector3.zero
 						anchor.CFrame = CFrame.new(M.point(shape, rawCenter)) * rotation
-						localShape = M.mul(
-							M.fromCFrame(rotation:Inverse()),
-							M.withPosition(shape, Vector3.zero)
-						)
+						localShape =
+							M.mul(M.inverse(rotationMatrix), M.withPosition(shape, Vector3.zero))
 						localShape = M.withPosition(localShape, -M.vector(localShape, rawCenter))
 						local rawSize = anchor:GetAttribute("EclipseArmatureRawSize")
 						if typeof(rawSize) == "Vector3" then
@@ -2293,7 +2972,7 @@ function Runtime.evaluate(rig, force)
 								M.column(localShape, 1),
 								M.column(localShape, 2),
 								M.column(localShape, 3)
-							anchor.Size = Vector3.new(
+							local size = Vector3.new(
 								math.max(
 									0.05,
 									math.abs(x.X) * rawSize.X
@@ -2313,6 +2992,9 @@ function Runtime.evaluate(rig, force)
 										+ math.abs(z.Z) * rawSize.Z
 								)
 							)
+							if (anchor.Size - size).Magnitude > 1e-6 then
+								anchor.Size = size
+							end
 						end
 					elseif node.visualOriginal then
 						local shape = M.mul(
@@ -2322,8 +3004,12 @@ function Runtime.evaluate(rig, force)
 							),
 							node.visualOriginal
 						)
-						anchor.CFrame = M.toCFrame(shape)
-						localShape = M.mul(M.inverse(M.fromCFrame(anchor.CFrame)), shape)
+						local frame, rotationMatrix = M.toCFrameAndRotation(shape)
+						anchor.CFrame = frame
+						localShape = M.mul(
+							M.inverse(M.withPosition(rotationMatrix, M.position(shape))),
+							shape
+						)
 					end
 
 					anchor.PivotOffset = anchor.CFrame:ToObjectSpace(node.candidateFrame)
@@ -2338,9 +3024,9 @@ function Runtime.evaluate(rig, force)
 					node.pendingVisualCache = {
 						fit = entry.fitMatrix,
 						cframe = anchor.CFrame,
-						owner = table.clone(node.visualOwner.world),
-						bone = table.clone(node.world),
-						display = node.display and table.clone(node.display),
+						owner = node.visualOwner.world,
+						bone = node.world,
+						display = node.display,
 					}
 				end
 
@@ -2447,12 +3133,14 @@ function Runtime.evaluate(rig, force)
 			end
 		end
 
-		Skinning.update(entry.skinning, entry.nodes, force, entry.shapeKeys)
+		Skinning.update(entry.skinning, entry.nodes, force, entry.shapeKeys, deltaOf)
 		RigidGeometry.update(entry.rigidGeometry, entry.nodes, force)
 		ObjectGeometry.update(entry.objectGeometry)
 		for _, node in entry.list do
 			node.committedWorld = node.world
 			node.committedEditWorld = node.editWorld or node.world
+			node.committedBase = node.base
+			node.committedLocationBase = node.locationBase
 			node.outputFrame = node.candidateFrame
 			node.frameSource = node.world
 			node.frameFit = entry.fitMatrix
@@ -2518,12 +3206,14 @@ function Runtime.evaluate(rig, force)
 	end
 
 	local ok, result = pcall(run)
+	recorder, recorderSkip = nil, nil
 	entry.evaluating = false
 	if entry.disposed then
 		return false
 	end
 
 	if not ok then
+		entry.memoEpoch = memoEpoch + 1
 		for key, value in previousShapes do
 			key.value = value
 		end

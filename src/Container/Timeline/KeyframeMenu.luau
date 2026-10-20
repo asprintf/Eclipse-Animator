@@ -321,9 +321,12 @@ local function resolveSelectedOptionForSubMenu(subMenuName)
 				if
 					not (source._MixedFields and source._MixedFields[field])
 					and asString(source[field] or Defaults[field]) == row.apply.value
-					and not (field == "EasingDirection" and row.apply.value == "Automatic"
+					and not (
+						field == "EasingDirection"
+						and row.apply.value == "Automatic"
 						and Easing.styleName(source.EasingStyle or Defaults.EasingStyle) == "Bezier"
-						and not ChannelEasing.isAutomaticBezier(source))
+						and not ChannelEasing.isAutomaticBezier(source)
+					)
 				then
 					return row.id
 				end
@@ -990,7 +993,23 @@ local function setButtonText(btn, text)
 	end
 end
 
+local function selectedAfterimage()
+	local found
+	for _, key in frozenSelection or {} do
+		local motor = key.Motor
+		local candidate = require("Properties").is(motor) and motor.Rig
+		if not require("AfterimageBinding").is(candidate) or found and found ~= candidate then
+			return nil
+		end
+		found = candidate
+	end
+	return found
+end
+
 local function updateLabelsForMain()
+	if mainButtonRefs.EditAfterimage then
+		mainButtonRefs.EditAfterimage.Parent.Visible = selectedAfterimage() ~= nil
+	end
 	local stretch, fill = require("fill").availability(State.Timeline)
 	for id, enabled in { StretchFrames = stretch, FillFrames = fill } do
 		local button = mainButtonRefs[id]
@@ -1307,6 +1326,12 @@ local function getDefaultBezierPoints()
 	return { bp[1], bp[2], bp[3], bp[4] }
 end
 
+local function getSavedBezierPoints()
+	local saved = SavedDefaults.get()
+	local bp = SavedDefaults.normalize("BezierPoints", saved and saved.BezierPoints)
+	return bp or getDefaultBezierPoints()
+end
+
 local function getParamValue(kd, key)
 	if key == "BezierX1" then
 		return (kd.BezierPoints and kd.BezierPoints[1]) or getDefaultBezierPoints()[1]
@@ -1367,7 +1392,9 @@ refreshParametersUI = function()
 	local source = getEffectiveCurveSource()
 	local style = resolveSelectedOptionForSubMenu("InterpolationMode")
 	local layout = PARAM_LAYOUTS[style]
-	if resetBezierButton then resetBezierButton.Visible = style == "Bezier" end
+	if resetBezierButton then
+		resetBezierButton.Visible = style == "Bezier"
+	end
 
 	if parametersEmptyLabel then
 		parametersEmptyLabel.Visible = (layout == nil)
@@ -1393,8 +1420,9 @@ refreshParametersUI = function()
 			if input and input:IsA("TextBox") and not input:IsFocused() then
 				local v = source and getParamValue(source, entry.key) or 0
 				local field = entry.key:sub(1, 6) == "Bezier" and "BezierPoints" or entry.key
-				input.Text = source and source._MixedFields and source._MixedFields[field] and ""
-					or formatParamNumber(v)
+				local mixedField = source and source._MixedFields and source._MixedFields[field]
+				input.Text = mixedField and "" or formatParamNumber(v)
+				input.PlaceholderText = mixedField and "Mixed" or ""
 			end
 		end
 	end
@@ -1439,26 +1467,39 @@ local function recordParameterHistory(before, after, description)
 end
 
 function KeyframeMenu.resetBezier()
-    if not opened then return end
-    if editingDefaults then
-        setCurveSetting("BezierPoints", getDefaultBezierPoints())
-        defaultCurveDraft = curveSettings()
-    else
-        if not frozenSelection or #frozenSelection == 0 then return end
-        local before, after = {}, {}
-        for _, kd in frozenSelection do before[kd] = snapshotKeyDataEasing(kd) end
-        editEasingTargets(function(kd)
-            if Easing.styleName(kd.EasingStyle or Defaults.EasingStyle) == "Bezier" then kd.BezierPoints = getDefaultBezierPoints() end
-        end)
-        for _, kd in frozenSelection do after[kd] = snapshotKeyDataEasing(kd) end
-        if snapshotsDiffer(before, after) then
-            State.currentProjectSaved = false
-            recordParameterHistory(before, after, "Reset Bezier parameters")
-        end
-    end
-    refreshParametersUI()
-    refreshCurveGraph(true)
-    if not editingDefaults then refreshAnimationAfterEasingChange() end
+	if not opened then
+		return
+	end
+	if editingDefaults then
+		setCurveSetting("BezierPoints", getDefaultBezierPoints())
+		defaultCurveDraft = curveSettings()
+	else
+		if not frozenSelection or #frozenSelection == 0 then
+			return
+		end
+		local before, after = {}, {}
+		for _, kd in frozenSelection do
+			before[kd] = snapshotKeyDataEasing(kd)
+		end
+		local points = getSavedBezierPoints()
+		editEasingTargets(function(kd)
+			if Easing.styleName(kd.EasingStyle or Defaults.EasingStyle) == "Bezier" then
+				kd.BezierPoints = { points[1], points[2], points[3], points[4] }
+			end
+		end)
+		for _, kd in frozenSelection do
+			after[kd] = snapshotKeyDataEasing(kd)
+		end
+		if snapshotsDiffer(before, after) then
+			State.currentProjectSaved = false
+			recordParameterHistory(before, after, "Reset Bezier parameters")
+		end
+	end
+	refreshParametersUI()
+	refreshCurveGraph(true)
+	if not editingDefaults then
+		refreshAnimationAfterEasingChange()
+	end
 end
 
 local function onBezierHandleChange(phase, idx, gx, gy)
@@ -1785,7 +1826,14 @@ function KeyframeMenu.init(refs)
 		local paramsHeader = paramsFrame and paramsFrame:FindFirstChild("Header")
 		if paramsHeader then
 			local label
-			resetBezierButton, label = require("Tool").button(paramsHeader, "ResetBezier", "RESET", UDim2.new(), UDim2.new(0, 46, 1, -4), KeyframeMenu.resetBezier)
+			resetBezierButton, label = require("Tool").button(
+				paramsHeader,
+				"ResetBezier",
+				"RESET",
+				UDim2.new(),
+				UDim2.new(0, 46, 1, -4),
+				KeyframeMenu.resetBezier
+			)
 			resetBezierButton.AnchorPoint = Vector2.new(0.5, 0.5)
 			resetBezierButton.Position = UDim2.new(1, -27, 0.5, 0)
 			label.TextSize = 9
@@ -2001,6 +2049,13 @@ function KeyframeMenu.init(refs)
 	end
 
 	local ACTION_FUNCTIONS = {
+		EditAfterimage = function()
+			local target = selectedAfterimage()
+			if target then
+				close()
+				require("Afterimages").edit(target)
+			end
+		end,
 		StretchFrames = function()
 			require("fill").open("stretch")
 		end,

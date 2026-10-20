@@ -33,7 +33,7 @@ function Audio.parent()
 	return widget
 end
 
-function Audio.preload(sounds, isCurrent)
+function Audio.preload(sounds, isCurrent, timeout)
 	if not isCurrent() then
 		return false
 	end
@@ -51,7 +51,7 @@ function Audio.preload(sounds, isCurrent)
 
 		done = true
 	end)
-	local deadline = os.clock() + PRELOAD_TIMEOUT
+	local deadline = os.clock() + (timeout or PRELOAD_TIMEOUT)
 	while not done and isCurrent() and os.clock() < deadline do
 		task.wait()
 	end

@@ -19,7 +19,6 @@ module.AutoGetMotor6D = AutoGetMotor6D
 module.KeyFrameSequanceToTable = ConvertToTable
 
 local IDENTITY = CFrame.new()
-const PREVIEW_INTERVAL = 1 / 60
 const easingScratch = {}
 
 local function lerpAlpha(timePos, t0, t1, easingStyle, easingDir)
@@ -296,7 +295,8 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 			end
 
 			const Storage = require("KeyframeStorage")
-			const stamped = typeof(motor) == "Instance" and motor:GetAttribute("EclipseAnimatorDefaultC0")
+			const stamped = typeof(motor) == "Instance"
+				and motor:GetAttribute("EclipseAnimatorDefaultC0")
 			const live = typeof(stamped) == "CFrame" and stamped or motor.C0
 			const rebase = Storage.restRebase(rig, sequence, saved, motor, live)
 			local bucket = {}
@@ -372,18 +372,56 @@ local function buildPreviewSamplers(rig, sequence, motors, eligible)
 	return result
 end
 
+ 
+ 
+local function updatePreviewPlacement(track)
+	local anchor = track._placementAnchor
+	if not anchor or not anchor.Parent or not anchor:IsDescendantOf(track._rig) then
+		return false
+	end
+
+	local current = anchor.CFrame
+	local previous = track._placementFrame
+	track._placementFrame = current
+	if not previous or current == previous or current:FuzzyEq(previous, 1e-6) then
+		return false
+	end
+
+	local delta = (current * previous:Inverse()):Orthonormalize()
+	track._placementDelta = (delta * track._placementDelta):Orthonormalize()
+	if typeof(track._importPivot) == "CFrame" then
+		track._importPivot = delta * track._importPivot
+	end
+
+	for item, properties in track._originalPose or {} do
+		if item:IsA("BasePart") then
+			properties.CFrame = delta * properties.CFrame
+		end
+	end
+
+	return true
+end
+
+local function rememberPreviewPlacement(track)
+	local anchor = track._placementAnchor
+	if anchor and anchor.Parent then
+		track._placementFrame = anchor.CFrame
+	end
+end
+
 local function applyPoseToRig(track, timePos)
 	if not track.Motor6D then
 		return
 	end
 
 	local fps = track._previewFPS
-	if fps then
-		local step = track._previewFrameStep or 1
+	local step = track._previewFrameStep or 1
+	if fps and step > 1 then
 		timePos = math.floor(math.max(0, timePos) * fps / step + 1e-7) * step / fps
 	end
 
-	if track._poseApplied and track._poseTime == timePos then
+	local moved = updatePreviewPlacement(track)
+	if track._poseApplied and track._poseTime == timePos and not moved then
 		return
 	end
 
@@ -490,15 +528,21 @@ local function applyPoseToRig(track, timePos)
 		end
 	end
 
-	if track._facial then track._facial.apply(timePos) end
+	if track._facial then
+		track._facial.apply(timePos)
+	end
 	if track._rig then
 		NativeJoints.flush(track._rig)
 		RigPose.assemble(track._rig)
 	end
+	rememberPreviewPlacement(track)
 end
 
 local function resetTrackPose(track)
-    if track._facial then track._facial.restore() end
+	updatePreviewPlacement(track)
+	if track._facial then
+		track._facial.restore()
+	end
 	if not track.Motor6D or not track._poseApplied then
 		return
 	end
@@ -536,6 +580,7 @@ local function resetTrackPose(track)
 		end
 	end
 
+	rememberPreviewPlacement(track)
 	table.clear(track._restStamps)
 	track._poseApplied = false
 	track._poseTime = nil
@@ -598,6 +643,9 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 
 	self._rig = typeof(Motor6DTable) == "Instance" and Motor6DTable or nil
 	self._originalPose = self._rig and RigPose.capture(self._rig) or nil
+	self._placementAnchor = self._rig and require("MasterControl").root(self._rig) or nil
+	self._placementFrame = self._placementAnchor and self._placementAnchor.CFrame
+	self._placementDelta = CFrame.identity
 	if self._rig then
 		RigPose.captureBonds(self._rig)
 	end
@@ -616,12 +664,14 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 		self._importPivot = PoseSpace.getImportPivot(rig, KeyFrameSequance)
 		self._worldRatio = PoseSpace.savedRatio(rig, KeyFrameSequance)
 		self._previewSamplers = buildPreviewSamplers(rig, KeyFrameSequance, self.Motor6D, recovery)
-        self._facial = require("FacialAnimation").preview(KeyFrameSequance, rig)
+		self._facial = require("FacialAnimation").preview(KeyFrameSequance, rig)
 		local fps = KeyFrameSequance:GetAttribute("FPS")
 		if typeof(fps) == "number" and fps == fps and fps >= 1 and fps <= 1000 then
 			self._previewFPS = fps
 			local skip = KeyFrameSequance:GetAttribute("SkipFrames")
-			self._previewFrameStep = typeof(skip) == "number" and math.clamp(math.floor(skip), 0, 1000) + 1 or 1
+			self._previewFrameStep = typeof(skip) == "number"
+					and math.clamp(math.floor(skip), 0, 1000) + 1
+				or 1
 		end
 		self.Animation = animation
 		self.Looped = looped
@@ -681,6 +731,10 @@ function module.new(Motor6DTable, KeyFrameSequance, AnimationGroup, Settings, Mo
 	end
 
 	return self
+end
+
+function module:GetPreviewPlacementDelta()
+	return self._placementDelta
 end
 
 function module:StopFading() end
@@ -757,7 +811,7 @@ function module:SamplePreview(time, restart)
 end
 
 function module.previewGroup()
-	local group = { tracks = {}, time = 0, length = 0, pending = 0, connection = nil }
+	local group = { tracks = {}, time = 0, length = 0, connection = nil }
 
 	function group:stopClock()
 		safeDisconnect(self.connection)
@@ -769,14 +823,7 @@ function module.previewGroup()
 			return
 		end
 
-		self.pending += math.max(dt or 0, 0)
-		if self.pending < PREVIEW_INTERVAL then
-			return
-		end
-
-		const nextTime = self.time + self.pending - (self.remainder or 0)
-		self.pending %= PREVIEW_INTERVAL
-		self.remainder = self.pending
+		local nextTime = self.time + math.max(dt or 0, 0)
 		local wrapped = nextTime >= self.length
 		self.time = wrapped and nextTime % self.length or nextTime
 		for track in self.tracks do
@@ -788,8 +835,6 @@ function module.previewGroup()
 		self:stopClock()
 		self.tracks = {}
 		self.time = 0
-		self.pending = 0
-        self.remainder = 0
 		self.length = 0
 		for _, track in tracks do
 			self.tracks[track] = true
@@ -798,7 +843,7 @@ function module.previewGroup()
 		end
 
 		if next(self.tracks) and self.length > 0 then
-			self.connection = RunService.Heartbeat:Connect(function(dt)
+			self.connection = RunService.PreRender:Connect(function(dt)
 				self:step(dt)
 			end)
 		end

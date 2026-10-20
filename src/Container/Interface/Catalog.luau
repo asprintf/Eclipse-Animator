@@ -78,7 +78,11 @@ function Catalog.displaced(rig, item)
 					d ~= item
 					and d.ClassName == "Decal"
 					and Catalog.kind(d) == kind
-					and (if kind == "MAKEUP" then d.Name == item.Name else d.Face == Enum.NormalId.Front)
+					and (
+						if kind == "MAKEUP"
+							then d.Name == item.Name
+							else d.Face == Enum.NormalId.Front
+					)
 				then
 					table.insert(found, d)
 				end
@@ -320,7 +324,12 @@ function Catalog.init(options)
 				name.Text = table.concat(names, ", ")
 				kind.Text = #loaded == 1 and Catalog.kind(loaded[1]) or #loaded .. " ITEMS"
 				status.Text = #failures > 0
-						and string.format("Loaded %d of %d. %s", #loaded, #loaded + #failures, failures[1])
+						and string.format(
+							"Loaded %d of %d. %s",
+							#loaded,
+							#loaded + #failures,
+							failures[1]
+						)
 					or "Loaded. Select a rig to preview and insert."
 				if #failures > 0 then
 					warn("Eclipse accessories: " .. table.concat(failures, " | "))
@@ -404,7 +413,10 @@ function Catalog.init(options)
 				item:Destroy()
 			end
 
-			status.Text = (#items > 1 and "These items don't fit the selected rig: " or "This item doesn't fit the selected rig: ")
+			status.Text = (
+				#items > 1 and "These items don't fit the selected rig: "
+				or "This item doesn't fit the selected rig: "
+			)
 				.. (tostring(err):gsub("^.-:%d+: ", ""):match("[^\n]+") or "unknown error")
 			warn(tostring(err))
 		end
@@ -481,7 +493,9 @@ function Catalog.init(options)
 			thumbnail.Image = outfitId
 					and "rbxthumb://type=Outfit&id=" .. string.format("%.0f", outfitId) .. "&w=150&h=150"
 				or ""
-			message.Text = if outfitId or not field.Text:match("%S") then "" else "Enter a valid outfit ID or link."
+			message.Text = if outfitId or not field.Text:match("%S")
+				then ""
+				else "Enter a valid outfit ID or link."
 			refresh()
 		end)
 		r6.Activated:Connect(function()
@@ -522,7 +536,9 @@ function Catalog.init(options)
 					window:close()
 				else
 					const text = tostring(model)
-					message.Text = if text:find("429", 1, true) or text:lower():find("rate limit", 1, true) or text:lower():find("too many requests", 1, true)
+					message.Text = if text:find("429", 1, true)
+							or text:lower():find("rate limit", 1, true)
+							or text:lower():find("too many requests", 1, true)
 						then "Roblox is rate limiting outfit requests. Try again shortly."
 						else "Couldn't load this outfit. Check the ID; the outfit must exist and be public."
 					warn(text)

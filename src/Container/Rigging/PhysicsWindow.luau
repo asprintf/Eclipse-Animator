@@ -56,7 +56,12 @@ end
 
 function Window.matchesNumber(text, value, vector)
 	local number = tonumber(text)
-	if not number or number ~= number or math.abs(number) == math.huge or type(value) ~= "number" then
+	if
+		not number
+		or number ~= number
+		or math.abs(number) == math.huge
+		or type(value) ~= "number"
+	then
 		return false
 	end
 	return number == value
@@ -287,10 +292,17 @@ function Window.open()
 		proceed:SetAttribute("ThemeBg", "MenuSel")
 		local scroll = host.frame.Body
 		local function layoutWarning()
-			if host.closed then return end
+			if host.closed then
+				return
+			end
 			local scale = require("Motion").scale(host.frame)
 			local width = math.max(210, scroll.AbsoluteSize.X / scale - 6)
-			local height = game:GetService("TextService"):GetTextSize(body.Text:gsub("<[^>]+>", ""), body.TextSize, Enum.Font.RobotoMono, Vector2.new(width - 28, 10000)).Y + 8
+			local height = game:GetService("TextService"):GetTextSize(
+				body.Text:gsub("<[^>]+>", ""),
+				body.TextSize,
+				Enum.Font.RobotoMono,
+				Vector2.new(width - 28, 10000)
+			).Y + 8
 			local total = height + 70
 			frame.AnchorPoint = Vector2.new(0.5, 0.5)
 			frame.Position = UDim2.fromOffset(width / 2, total / 2)
@@ -298,15 +310,21 @@ function Window.open()
 			body.AnchorPoint = Vector2.new(0.5, 0.5)
 			body.Position = UDim2.fromOffset(width / 2, 10 + height / 2)
 			body.Size = UDim2.fromOffset(width - 28, height)
-			for i, button in {cancel, proceed} do
+			for i, button in { cancel, proceed } do
 				button.AnchorPoint = Vector2.new(0.5, 0.5)
 				button.Size = UDim2.fromOffset((width - 36) / 2, 34)
-				button.Position = UDim2.fromOffset(14 + (i - 1) * (width - 20) / 2 + (width - 36) / 4, height + 39)
+				button.Position = UDim2.fromOffset(
+					14 + (i - 1) * (width - 20) / 2 + (width - 36) / 4,
+					height + 39
+				)
 			end
 			scroll.CanvasSize = UDim2.fromOffset(0, total)
 			scroll.ScrollingDirection = Enum.ScrollingDirection.Y
 		end
-		table.insert(host.connections, scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutWarning))
+		table.insert(
+			host.connections,
+			scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutWarning)
+		)
 		layoutWarning()
 
 		return frame
@@ -333,6 +351,7 @@ function Window.open()
 	local listed, repaint, simulate, bake, remove
 	local clipButtons = {}
 	local inputs, tabs = {}, {}
+	local advanced
 
 	local function label(parent, name, text, x, y, width, height)
 		local object = Tool.label(
@@ -700,6 +719,7 @@ function Window.open()
 			end
 
 			chosen = nil
+			advanced.load({})
 			Scene.clear()
 			repaint()
 		end
@@ -743,6 +763,7 @@ function Window.open()
 	local function openClip(clip)
 		chosen, mode = clip, clip.settings.mode
 		Scene.useClip(clip)
+		advanced.load(clip.settings)
 		inputs.speed.Text = numberText(clip.settings.speed or 1)
 		inputs.pathEnd.Text = numberText(clip.settings.pathEnd or clip.last)
 		inputs.pathLaunch.Text = numberText(clip.settings.pathLaunch or 0)
@@ -767,6 +788,10 @@ function Window.open()
 			return false
 		end
 
+		local validOptions, options = pcall(advanced.read, false)
+		if not validOptions or not require("PhysicsOptions").equal(options, chosen.settings) then
+			return true
+		end
 		if Scene.forcesChanged(chosen) or Scene.guideChanged(chosen) then
 			return true
 		end
@@ -786,7 +811,13 @@ function Window.open()
 
 		for name, box in inputs do
 			if name == "X" or name == "Y" or name == "Z" then
-				if not Window.matchesNumber(box.Text, (chosen.settings.velocity or Vector3.zero)[name], true) then
+				if
+					not Window.matchesNumber(
+						box.Text,
+						(chosen.settings.velocity or Vector3.zero)[name],
+						true
+					)
+				then
 					return true
 				end
 			elseif (name ~= "pathEnd" and name ~= "pathLaunch") or #Scene.paths() > 0 then
@@ -830,7 +861,11 @@ function Window.open()
 
 		if next(Scene.get().entries) == nil then
 			local added, issue = pcall(addSelected)
-			if not added then notify(errorText(issue)) repaint() return end
+			if not added then
+				notify(errorText(issue))
+				repaint()
+				return
+			end
 		end
 		local settings = {
 			mode = mode,
@@ -857,6 +892,14 @@ function Window.open()
 			return
 		end
 
+		local validOptions, options = pcall(advanced.read, true)
+		if not validOptions then
+			notify(errorText(options))
+			return
+		end
+		for name, value in options do
+			settings[name] = value
+		end
 		settings.velocity = Vector3.new(settings.X, settings.Y, settings.Z)
 		local rangeError = Forces.rangeError(settings.first, settings.last)
 		if rangeError then
@@ -1036,9 +1079,23 @@ function Window.open()
 		UDim2.fromOffset(132, 28),
 		Window.play
 	)
-	local editPivots = Tool.button(frame, "EditRagdollPivots", "EDIT RAGDOLL PIVOTS", UDim2.fromOffset(12, 72), UDim2.fromOffset(220, 26), function()
-		if not busy and mode == "Ragdoll" and refs.State.PivotEditor then
-			refs.State.PivotEditor.start(true)
+	local editPivots = Tool.button(
+		frame,
+		"EditRagdollPivots",
+		"EDIT RAGDOLL PIVOTS",
+		UDim2.fromOffset(12, 72),
+		UDim2.fromOffset(220, 26),
+		function()
+			if not busy and mode == "Ragdoll" and refs.State.PivotEditor then
+				refs.State.PivotEditor.start(true)
+			end
+		end
+	)
+	advanced = require("PhysicsOptionsPanel").new(frame, refs, function()
+		return busy
+	end, function()
+		if repaint then
+			repaint()
 		end
 	end)
 	local body = host.frame.Body
@@ -1048,7 +1105,9 @@ function Window.open()
 		object.Size = UDim2.fromOffset(width, height)
 	end
 	local function layout()
-		if host.closed then return end
+		if host.closed then
+			return
+		end
 		local scale = require("Motion").scale(host.frame)
 		local width = math.max(210, body.AbsoluteSize.X / scale - 6)
 		local height = body.AbsoluteSize.Y / scale
@@ -1057,7 +1116,13 @@ function Window.open()
 			local columns = math.clamp(math.floor((w + 8) / (minimum + 8)), 1, #items)
 			local cell = (w - (columns - 1) * 8) / columns
 			for i, object in items do
-				place(object, x + ((i - 1) % columns) * (cell + 8), y + math.floor((i - 1) / columns) * (h + 8), cell, h)
+				place(
+					object,
+					x + ((i - 1) % columns) * (cell + 8),
+					y + math.floor((i - 1) / columns) * (h + 8),
+					cell,
+					h
+				)
 			end
 			return y + math.ceil(#items / columns) * (h + 8)
 		end
@@ -1081,17 +1146,20 @@ function Window.open()
 			place(tabs[name], 3 + (i - 1) * usable / 2, 3, usable / 2 - 6, 24)
 		end
 		place(target, 12, 44, usable, 22)
-		local top = buttons({frame.AddSelected, frame.ClearParticipants}, 12, 72, usable, 100, 26)
+		local top = buttons({ frame.AddSelected, frame.ClearParticipants }, 12, 72, usable, 100, 26)
 		editPivots.Visible = mode == "Ragdoll"
-		if editPivots.Visible then top = buttons({editPivots}, 12, top, usable, 180, 26) end
-		top = buttons({guide, clearGuide, forces}, 12, top, usable, 100, 26) + 8
+		if editPivots.Visible then
+			top = buttons({ editPivots }, 12, top, usable, 180, 26)
+		end
+		top = buttons({ guide, clearGuide, forces }, 12, top, usable, 100, 26) + 8
 		local wide = usable >= 720
 		local listWidth = wide and math.floor(usable * 0.38) or usable
 		local settingsX = wide and 12 + listWidth + 16 or 12
 		local settingsWidth = wide and usable - listWidth - 16 or usable
 		local inner = settingsWidth - 20
-		local extraY = fields({"gravity", "bounce", "friction", "X", "Y", "Z"}, extra, 10, 8, inner, 104)
-		local names = {"Inherit", "SelfCollision", "Hold", "Detached"}
+		local extraY =
+			fields({ "gravity", "bounce", "friction", "X", "Y", "Z" }, extra, 10, 8, inner, 104)
+		local names = { "Inherit", "SelfCollision", "Hold", "Detached" }
 		local columns = inner >= 360 and 2 or 1
 		local cell = (inner - (columns - 1) * 12) / columns
 		for row = 1, math.ceil(#names / columns) do
@@ -1101,7 +1169,12 @@ function Window.open()
 				if name then
 					local button, help = extra[name], extra[name .. "Hint"]
 					local x = 10 + (column - 1) * (cell + 12)
-					local textHeight = game:GetService("TextService"):GetTextSize(help.Text, help.TextSize, Enum.Font.RobotoMono, Vector2.new(cell, 1000)).Y + 4
+					local textHeight = game:GetService("TextService"):GetTextSize(
+						help.Text,
+						help.TextSize,
+						Enum.Font.RobotoMono,
+						Vector2.new(cell, 1000)
+					).Y + 4
 					place(button, x, extraY, cell, 24)
 					place(button.Label, 23, 0, cell - 23, 24)
 					place(help, x, extraY + 24, cell, textHeight)
@@ -1111,13 +1184,16 @@ function Window.open()
 			extraY += rowHeight
 		end
 		local function settings(y)
-			y = fields({"first", "last", "speed", "here"}, frame, settingsX, y, settingsWidth, 90)
-			local pathHeight = fields({"pathEnd", "pathLaunch"}, pathTiming, 0, 0, settingsWidth, 110)
+			y = fields({ "first", "last", "speed", "here" }, frame, settingsX, y, settingsWidth, 90)
+			local pathHeight =
+				fields({ "pathEnd", "pathLaunch" }, pathTiming, 0, 0, settingsWidth, 110)
 			place(pathTiming, settingsX, y, settingsWidth, pathHeight)
 			y += pathHeight + 6
 			place(extra, settingsX, y, settingsWidth, extraY)
 			y += extraY + 12
-			return buttons({simulate, bake, remove}, settingsX, y, settingsWidth, 100, 28) + 4
+			place(advanced.root, settingsX, y, settingsWidth, advanced.height())
+			y += advanced.height() + 10
+			return buttons({ simulate, bake, remove }, settingsX, y, settingsWidth, 100, 28) + 4
 		end
 		local settingsHeight = settings(0)
 		local listHeight = wide and math.max(100, height - top - 44, settingsHeight - 32)
@@ -1143,10 +1219,7 @@ function Window.open()
 		end
 
 		if not refs.Active() then
-			if
-				not refs.ScreenGui.Parent
-				or not refs.ScreenGui.Enabled
-			then
+			if not refs.ScreenGui.Parent or not refs.ScreenGui.Enabled then
 				Window.close()
 			else
 				host.gui.Enabled = false

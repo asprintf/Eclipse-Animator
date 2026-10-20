@@ -295,13 +295,15 @@ function Converter.restoreShapes(arm, data)
 		arm:GetAttribute("EclipseArmatureFit"), arm:GetAttribute("EclipseArmatureScale")
 	local byId = {}
 	for _, anchor in arm:GetChildren() do
-		if anchor:IsA("BasePart") then
-			byId[anchor:GetAttribute("EclipseArmatureBoneId")] = anchor
+		local id = anchor:IsA("BasePart") and anchor:GetAttribute("EclipseArmatureBoneId")
+		if id ~= nil then
+			byId[id] = anchor
 		end
 	end
 
-	for _, bone in data.bones do
-		local anchor = byId[bone.id]
+	local skipped = 0
+	local function restoreBone(bone)
+		local anchor = type(bone) == "table" and bone.id ~= nil and byId[bone.id]
 		if anchor then
 			local solid = Geometry.isSolid(bone)
 			if anchor:GetAttribute("Solid") ~= solid then
@@ -309,14 +311,14 @@ function Converter.restoreShapes(arm, data)
 				anchor:SetAttribute("Solid", solid)
 			end
 
-			local presentation = visibility[bone.id]
+			local presentation = visibility[bone.id] or {}
 			anchor:SetAttribute("EclipseArmatureControl", presentation.control)
 			if not presentation.control then
 				anchor:SetAttribute("Hidden", true)
 				anchor.CanQuery = false
 				Geometry.clear(anchor)
 				Geometry.setVisible(anchor, false)
-				continue
+				return
 			end
 
 			local current = anchor.CFrame
@@ -352,6 +354,23 @@ function Converter.restoreShapes(arm, data)
 			end
 		end
 	end
+
+	for _, bone in type(data.bones) == "table" and data.bones or {} do
+		local ok, problem = pcall(restoreBone, bone)
+		if not ok then
+			skipped += 1
+			if skipped == 1 then
+				warn(
+					"[Eclipse] Armature bone shape could not be restored for "
+						.. tostring(type(bone) == "table" and bone.id or bone)
+						.. ": "
+						.. tostring(problem)
+				)
+			end
+		end
+	end
+
+	return skipped
 end
 
 return Converter

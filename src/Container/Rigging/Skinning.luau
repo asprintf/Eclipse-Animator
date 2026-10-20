@@ -239,13 +239,13 @@ local function prepareNormals(state, definition)
 		local a, b, c =
 			nativeVertices[vertexIds[1]], nativeVertices[vertexIds[2]], nativeVertices[vertexIds[3]]
 		local sourceFace = state.sourceFaces and state.sourceFaces[faceId]
-        local triangle = triangles[triangleKey(a.index, b.index, c.index)]
-        if sourceFace then
-            triangle = {}
-            for corner, index in sourceFace.vertices do
-                triangle[index + 1] = cornerGroups[sourceFace.loops[corner]]
-            end
-        end
+		local triangle = triangles[triangleKey(a.index, b.index, c.index)]
+		if sourceFace then
+			triangle = {}
+			for corner, index in sourceFace.vertices do
+				triangle[index + 1] = cornerGroups[sourceFace.loops[corner]]
+			end
+		end
 		local polygon
 		if not triangle then
 			for _, candidate in a.polygons do
@@ -612,7 +612,10 @@ function Skinning.prepare(document, definition, part, options)
 		)
 		state.mesh = MeshAccess.open(
 			Content.fromUri(source),
-			{ FixedSize = definition.normal_topology == nil and #(definition.shape_keys or {}) == 0 }
+			{
+				FixedSize = definition.normal_topology == nil
+					and #(definition.shape_keys or {}) == 0,
+			}
 		)
 		assert(state.mesh, "Studio could not allocate the armature preview mesh")
 		local mesh = state.mesh
@@ -658,8 +661,14 @@ function Skinning.prepare(document, definition, part, options)
 			local targetSize = mesh:GetSize()
 			if sourceSize and sourceSize.Magnitude > 1e-6 and targetSize.Magnitude > 1e-6 then
 				scale = targetSize.Magnitude / sourceSize.Magnitude
-				assert((sourceSize * scale - targetSize).Magnitude <= math.max(.001, targetSize.Magnitude * .025), "The imported mesh proportions do not match this Blender export")
-				fit = CFrame.new(pairs[1].target.Position - fit.Rotation * (pairs[1].source.Position * scale)) * fit.Rotation
+				assert(
+					(sourceSize * scale - targetSize).Magnitude
+						<= math.max(0.001, targetSize.Magnitude * 0.025),
+					"The imported mesh proportions do not match this Blender export"
+				)
+				fit = CFrame.new(
+					pairs[1].target.Position - fit.Rotation * (pairs[1].source.Position * scale)
+				) * fit.Rotation
 			end
 		end
 		state.assetMap = M.compose(fit, Vector3.one * scale)
@@ -725,19 +734,19 @@ function Skinning.prepare(document, definition, part, options)
 				if not bone then
 					local name = weight.bone:sub(#definition.armature + 3)
 					local data = byName[name]
-					assert(
-						data,
-						"The imported mesh is missing weighted bone " .. name
-					)
+					assert(data, "The imported mesh is missing weighted bone " .. name)
 					assert(
 						state.nativeMorph or linearBendy(data),
 						"Curved B-Bone skinning requires evaluated segment transforms: " .. name
 					)
-					assert(not state.nativeMorph or boneIds[weight.bone], "Curved B-Bone morphing requires the imported weighted bone " .. name)
+					assert(
+						not state.nativeMorph or boneIds[weight.bone],
+						"Curved B-Bone morphing requires the imported weighted bone " .. name
+					)
 					bone = {
 						id = weight.bone,
 						native = boneIds[weight.bone] or state.cpuBones[1],
-                        missingNative = boneIds[weight.bone] == nil,
+						missingNative = boneIds[weight.bone] == nil,
 						inverse = M.inverse(M.read(data.rest_matrix)),
 						vertices = {},
 						nonRigid = false,
@@ -751,9 +760,11 @@ function Skinning.prepare(document, definition, part, options)
 			end
 
 			v.baseCPU = #v.weights > 4 or #state.shapeKeys > 0
-            for _, weight in v.weights do
-                if weight.bone.missingNative then v.baseCPU = true end
-            end
+			for _, weight in v.weights do
+				if weight.bone.missingNative then
+					v.baseCPU = true
+				end
+			end
 			state.vertices[index] = v
 			local hash = key(
 				math.floor(assetPoint.X / tolerance),
@@ -765,7 +776,7 @@ function Skinning.prepare(document, definition, part, options)
 		end
 
 		if definition.normal_topology or #state.shapeKeys > 0 then
-            state.sourceFaces = {}
+			state.sourceFaces = {}
 			local uvTransforms = {}
 			local encodedUVs = part:GetAttribute("EclipseArmatureUVTransforms")
 			if typeof(encodedUVs) == "string" then
@@ -838,7 +849,7 @@ function Skinning.prepare(document, definition, part, options)
 				end
 
 				local id = mesh:AddTriangle(ids[1], ids[2], ids[3])
-                state.sourceFaces[id] = face
+				state.sourceFaces[id] = face
 				mesh:SetFaceNormals(id, normals)
 				mesh:SetFaceUVs(id, uvs)
 			end
@@ -971,9 +982,101 @@ function Skinning.prepare(document, definition, part, options)
 	return result
 end
 
-function Skinning.updateMesh(state, nodes, force, shapeValues)
+local function shapeValue(shape, shapeValues)
+	local key = shapeValues and shapeValues[shape.data.name] or shape.data
+	return key.mute and 0 or math.clamp(tonumber(key.value) or 0, key.min or 0, key.max or 1)
+end
+
+local function rigidMove(state, nodes, deltaOf, shapeValues)
+	if state.rigidEligible == nil then
+		state.rigidEligible = true
+		for _, v in state.vertices do
+			if #v.weights == 0 and #v.native > 0 then
+				state.rigidEligible = false
+				break
+			end
+		end
+	end
+
+	if not state.rigidEligible then
+		return false
+	end
+
+	for _, shape in state.shapeKeys or {} do
+		if shape.previous ~= shapeValue(shape, shapeValues) then
+			return false
+		end
+	end
+
+	local common, anyUnchanged = nil, false
+	for _, bone in state.boneList do
+		local node = nodes[bone.id]
+		if not node or not node.world or not bone.previous then
+			return false
+		end
+
+		local delta = deltaOf(node)
+		if delta == nil then
+			anyUnchanged = true
+		elseif not delta then
+			return false
+		elseif common == nil then
+			common = delta
+		elseif common ~= delta and M.error(common, delta) > 1e-9 then
+			return false
+		end
+
+		if anyUnchanged and common then
+			return false
+		end
+	end
+
+	if common and not rigid(common) then
+		return false
+	end
+
+	return true, common
+end
+
+function Skinning.updateMesh(state, nodes, force, shapeValues, deltaOf)
 	if state.destroying then
 		return 0
+	end
+
+	local offset = state.rigidOffset
+	if deltaOf and not force and state.neutralBone and not state.nativeMorph then
+		local uniformMove, common = rigidMove(state, nodes, deltaOf, shapeValues)
+		if uniformMove then
+			if common then
+				local transform = M.mul(state.assetMap, M.mul(common, state.assetInverse))
+				offset = offset and M.mul(transform, offset) or transform
+				state.rigidOffset = offset
+				state.rigidTransform = M.toCFrame(offset)
+			end
+
+			if offset and state.neutralBone.Transform ~= state.rigidTransform then
+				state.neutralBone.Transform = state.rigidTransform
+			end
+
+			if common then
+				state.statistics = {
+					updates = state.statistics.updates,
+					vertices = 0,
+					normals = 0,
+					seconds = 0,
+					rigid = (state.statistics.rigid or 0) + 1,
+				}
+			end
+
+			return 0, 0
+		end
+	end
+
+	if offset then
+		state.rigidOffset = nil
+		state.rigidTransform = nil
+		state.neutralBone.Transform = CFrame.identity
+		force = true
 	end
 
 	local started = os.clock()
@@ -984,9 +1087,7 @@ function Skinning.updateMesh(state, nodes, force, shapeValues)
 	table.clear(dirty)
 	state.morphChanged = false
 	for _, shape in state.shapeKeys or {} do
-		local key = shapeValues and shapeValues[shape.data.name] or shape.data
-		local value = key.mute and 0
-			or math.clamp(tonumber(key.value) or 0, key.min or 0, key.max or 1)
+		local value = shapeValue(shape, shapeValues)
 		if force or shape.previous ~= value then
 			shape.previous = value
 			state.morphChanged = true
@@ -1220,13 +1321,19 @@ function Skinning.attach(entry, options)
 	return group
 end
 
-function Skinning.update(group, nodes, force, shapeValues)
+function Skinning.update(group, nodes, force, shapeValues, deltaOf)
 	if not group then
 		return
 	end
 
 	for _, mesh in group.meshes do
-		Skinning.updateMesh(mesh, nodes, force, shapeValues and shapeValues[mesh.definition.object])
+		Skinning.updateMesh(
+			mesh,
+			nodes,
+			force,
+			shapeValues and shapeValues[mesh.definition.object],
+			deltaOf
+		)
 	end
 end
 

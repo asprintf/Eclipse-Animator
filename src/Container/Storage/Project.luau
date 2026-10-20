@@ -67,15 +67,122 @@ local function notifyUnmatched(kind)
 
 	return count
 end
+
+local function notifyLoadIssues(kind, extra)
+	local issues = KeyframeStorage.loadIssues()
+	local counts = {}
+	for _, issue in issues do
+		counts[issue.kind] = (counts[issue.kind] or 0) + 1
+	end
+
+	for _, issue in extra or {} do
+		counts[issue.kind] = (counts[issue.kind] or 0) + 1
+	end
+	local unreadableLayers = require("RigIO").unreadableCount()
+	if unreadableLayers > 0 then
+		counts.chunk = (counts.chunk or 0) + unreadableLayers
+	end
+
+	local lines = {}
+	if counts.rig then
+		table.insert(
+			lines,
+			counts.rig
+				.. (counts.rig == 1 and " rig" or " rigs")
+				.. " could not be read and "
+				.. (counts.rig == 1 and "was" or "were")
+				.. " kept as-is"
+		)
+	end
+
+	if counts.fallback then
+		table.insert(
+			lines,
+			counts.fallback
+				.. (counts.fallback == 1 and " rig was" or " rigs were")
+				.. " restored from a previous version or recovery copy"
+		)
+	end
+
+	if counts.chunk then
+		table.insert(
+			lines,
+			counts.chunk
+				.. (counts.chunk == 1 and " saved data block" or " saved data blocks")
+				.. " could not be fully read and "
+				.. (counts.chunk == 1 and "was" or "were")
+				.. " kept as-is"
+		)
+	end
+
+	if counts.track then
+		table.insert(
+			lines,
+			counts.track
+				.. (counts.track == 1 and " track" or " tracks")
+				.. " could not be read and "
+				.. (counts.track == 1 and "was" or "were")
+				.. " kept as-is"
+		)
+	end
+
+	if counts.key then
+		table.insert(
+			lines,
+			counts.key
+				.. (counts.key == 1 and " track has" or " tracks have")
+				.. " keys that could not be read and were kept as-is"
+		)
+	end
+
+	if counts.graph then
+		table.insert(
+			lines,
+			counts.graph
+				.. (counts.graph == 1 and " track has" or " tracks have")
+				.. " invalid graph curve points that are ignored"
+		)
+	end
+
+	if counts.version then
+		table.insert(lines, "this save was written by a newer Eclipse build")
+	end
+
+	if #lines == 0 then
+		return 0
+	end
+
+	pcall(
+		Notification.show,
+		"OPENED WITH ISSUES",
+		"The "
+			.. tostring(kind)
+			.. " is open. "
+			.. table.concat(lines, "; ")
+			.. ". Nothing was deleted; unreadable data is saved back with the project. Details are in Output."
+	)
+	return #lines
+end
+
 local previewButtons = {}
 local previewSelections = {}
 local previewConnections = {}
 local previewSettled = {}
 
-local function releaseSettled(rig)
-	const snapshot = previewSettled[rig]
+local function releaseSettled(rig, track)
+	local snapshot = previewSettled[rig]
 	previewSettled[rig] = nil
 	if snapshot then
+		if track then
+			local delta = track:GetPreviewPlacementDelta()
+			local frames = snapshot.frames
+			snapshot = table.clone(snapshot)
+			snapshot.frames = {}
+			for index, frame in frames do
+				snapshot.frames[index] = delta * frame
+			end
+		end
+
 		const restored, problem = pcall(require("Recovery").restoreSnapshot, snapshot)
 		if not restored then
 			warn("[Eclipse] Could not put the rig back after preview: " .. tostring(problem))
@@ -112,7 +219,7 @@ local function stopRigPreview(rig)
 		end)
 	end
 
-	releaseSettled(rig)
+	releaseSettled(rig, anim)
 	if State.currentPlayingTrack == anim then
 		State.currentPlayingTrack = nil
 		State.currentPlayingRig = nil
@@ -149,6 +256,7 @@ local function stopAllAnimations()
 			end)
 		end
 
+		releaseSettled(rig, anim)
 		State.currentAnimations[rig] = nil
 	end
 
@@ -277,7 +385,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 		if State.currentAnimations[rig] == animInstance then
 			disconnectPreview(rig)
 			State.currentAnimations[rig] = nil
-			releaseSettled(rig)
+			releaseSettled(rig, animInstance)
 			previewGroup:remove(animInstance)
 			AnimationList.setPreview(previewButtons[rig], false)
 			previewButtons[rig] = nil
@@ -515,6 +623,122 @@ local function keepUnkeyedPlacement(rig, pivot)
 	end
 end
 
+ 
+local function reportLoadVisual(step, issue)
+	local issues = State.ProjectVisualIssues or {}
+	State.ProjectVisualIssues = issues
+	table.insert(issues, { step = step, message = tostring(issue) })
+	warn(
+		"[Eclipse] Loaded animation data; editor refresh failed ("
+			.. step
+			.. "): "
+			.. tostring(issue)
+	)
+end
+
+local function loadVisual(step, callback, ...)
+	if not State.LoadingProject or State.ProjectLoadThread ~= coroutine.running() then
+		return callback(...)
+	end
+	local result = table.pack(xpcall(callback, debug.traceback, ...))
+	if not result[1] then
+		reportLoadVisual(step, result[2])
+		return nil
+	end
+	return table.unpack(result, 2, result.n)
+end
+
+local function notifyLoadVisuals()
+	local issues = State.ProjectVisualIssues
+	if issues and #issues > 0 then
+		pcall(
+			Notification.show,
+			"ANIMATION DATA OPENED",
+			"An editor control could not refresh. Your animation data is loaded and can be saved. Details are in Output."
+		)
+	end
+end
+
+local visualLoadDepth = 0
+local function withLoadVisuals(callback, ...)
+	if visualLoadDepth > 0 then
+		return callback(...)
+	end
+	visualLoadDepth += 1
+	local methods = {}
+	for _, entry in
+		{
+			{
+				State.Timeline,
+				{
+					"BuildTimelineUI",
+					"UpdatePlayhead",
+					"RefreshEventRows",
+					"RefreshAllKeyframeVisuals",
+					"RefreshAllChannelDiamondsForMotor",
+				},
+			},
+			{ State.Rig, { "BuildRigHierarchy", "CreateBonesForRig", "UpdateBonesFollowRig" } },
+		}
+	do
+		local object = entry[1]
+		if object then
+			for _, name in entry[2] do
+				local original = object[name]
+				if type(original) == "function" then
+					local wrapper = function(...)
+						return loadVisual(name, original, ...)
+					end
+					table.insert(methods, {
+						object = object,
+						name = name,
+						own = rawget(object, name),
+						wrapper = wrapper,
+					})
+					object[name] = wrapper
+				end
+			end
+		end
+	end
+	local result = table.pack(xpcall(callback, debug.traceback, ...))
+	for _, entry in methods do
+		if entry.object[entry.name] == entry.wrapper then
+			entry.object[entry.name] = entry.own
+		end
+	end
+	visualLoadDepth -= 1
+	if not result[1] then
+		error(result[2], 0)
+	end
+	return table.unpack(result, 2, result.n)
+end
+
+local function keepRawChunks(rig, sequence, name, reason)
+	for _, child in sequence:GetChildren() do
+		if child.Name == name or child.Name:sub(1, #name) == name and child:IsA("Folder") then
+			KeyframeStorage.keepRaw(rig, child, reason)
+		end
+	end
+end
+
+local function guardedRead(rig, sequence, chunkName, label, callback, ...)
+	local result = table.pack(pcall(callback, ...))
+	if result[1] then
+		return table.unpack(result, 2, result.n)
+	end
+
+	keepRawChunks(rig, sequence, chunkName, result[2])
+	KeyframeStorage.noteIssue(
+		"chunk",
+		rig.Name
+			.. ": saved "
+			.. label
+			.. " could not be read and are kept as-is: "
+			.. tostring(result[2])
+	)
+	return nil
+end
+
 local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	local budget = options and options.ImportBudget or function() end
 	if rig and keyframeSequence then
@@ -522,7 +746,15 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	if rig and keyframeSequence and not (options and options.KeepMasterControl) then
-		local master = MasterControl.read(keyframeSequence, rig)
+		local master = guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipseMasterControl",
+			"master control",
+			MasterControl.read,
+			keyframeSequence,
+			rig
+		)
 		if master then
 			local state = State.Timeline:GetState()
 			state.DefaultPose[master], state.MotorByPart[master.Part1] = master.DefaultC0, master
@@ -596,9 +828,26 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	local preparedPhysics, preparedLayers, preparedKeys
 	local physicsParts, archivedMotors = {}, {}
 	if not bakedArmature then
-		preparedPhysics, physicsParts =
-			KeyframeStorage.preparePhysics(keyframeSequence, rig, budget)
-		preparedLayers = layerStorage.prepareRead(keyframeSequence, budget)
+		preparedPhysics, physicsParts = guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipsePhysics",
+			"physics",
+			KeyframeStorage.preparePhysics,
+			keyframeSequence,
+			rig,
+			budget
+		)
+		physicsParts = physicsParts or {}
+		preparedLayers = guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipseAnimationLayers",
+			"animation layers",
+			layerStorage.prepareRead,
+			keyframeSequence,
+			budget
+		)
 		preparedKeys, archivedMotors = KeyframeStorage.prepareRead(
 			keyframeSequence,
 			rig,
@@ -606,6 +855,7 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 			budget,
 			preparedLayers ~= nil
 		)
+		archivedMotors = archivedMotors or {}
 	end
 
 	local rotationEvidence = {}
@@ -638,8 +888,9 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 					if
 						archivedMotors[motor]
 						and preparedKeys
-						and (not preparedKeys.quaternionInterpolation
-							or (tonumber(keyframeSequence:GetAttribute("EclipseBuild")) or math.huge) <= 10959)
+						and (not preparedKeys.quaternionInterpolation or (tonumber(
+							keyframeSequence:GetAttribute("EclipseBuild")
+						) or math.huge) <= 10959)
 						and not keyframeSequence:GetAttribute("EclipseCameraExportVersion")
 					then
 						local evidence = rotationEvidence[motor]
@@ -825,10 +1076,12 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 		end
 	end
 
-	assert(
-		not bakedArmature or bakedArmatureKeys > 0,
-		"This animation needs its Blender control rig; no matching baked joint animation is available"
-	)
+	if bakedArmature and bakedArmatureKeys == 0 then
+		error(
+			"This animation needs its Blender control rig; no matching baked joint animation is available. The saved animation is kept unchanged.",
+			0
+		)
+	end
 	for _, chain in LimbIK.getRig(rig).chains do
 		if chain.kind ~= "R6" then
 			continue
@@ -928,7 +1181,18 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 		end
 	end
 
-	ArmatureAnimation.read(keyframeSequence, rig, State.Timeline, sanitizeName, budget)
+	guardedRead(
+		rig,
+		keyframeSequence,
+		"EclipseArmatureAnimation",
+		"armature animation",
+		ArmatureAnimation.read,
+		keyframeSequence,
+		rig,
+		State.Timeline,
+		sanitizeName,
+		budget
+	)
 	if not (options and options.KeepPropertyTracks) then
 		const placement = rig:IsA("Model") and rig:GetPivot()
 		Properties.read(keyframeSequence, rig, State.Timeline, sanitizeName)
@@ -936,7 +1200,15 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	if not bakedArmature then
-		PivotSpace.read(keyframeSequence, rig)
+		guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipsePivot",
+			"pivots",
+			PivotSpace.read,
+			keyframeSequence,
+			rig
+		)
 	end
 
 	if not bakedArmature then
@@ -1002,7 +1274,12 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	if not bakedArmature then
-		KeyframeStorage.readPhysics(
+		guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipsePhysics",
+			"physics",
+			KeyframeStorage.readPhysics,
 			keyframeSequence,
 			rig,
 			State.Timeline,
@@ -1014,6 +1291,22 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	for motor, bucket in pairs(timelineState.Keyframes) do
+		local part = motor.Part1
+		if typeof(part) == "Instance" and part:IsDescendantOf(rig) then
+			local compiled = GraphCurves.compile(bucket)
+			if compiled.rejected then
+				KeyframeStorage.noteIssue(
+					"graph",
+					rig.Name
+						.. ": "
+						.. part.Name
+						.. " has "
+						.. compiled.rejected
+						.. " graph curve points with an invalid rotation order; they are ignored but kept."
+				)
+			end
+		end
+
 		GraphCurves.invalidate(bucket)
 		for frame, key in pairs(bucket) do
 			budget()
@@ -1046,11 +1339,26 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 		State.GraphEditor.invalidate()
 	end
 
-	AnimationEvents.load(rig, keyframeSequence, timelineState.FPS, options and options.EventOptions)
+	guardedRead(
+		rig,
+		keyframeSequence,
+		"EclipseEvents",
+		"events",
+		AnimationEvents.load,
+		rig,
+		keyframeSequence,
+		timelineState.FPS,
+		options and options.EventOptions
+	)
 	State.Timeline:RefreshEventRows()
 	if
 		not bakedArmature
-		and layerStorage.read(
+		and guardedRead(
+			rig,
+			keyframeSequence,
+			"EclipseAnimationLayers",
+			"animation layers",
+			layerStorage.read,
 			keyframeSequence,
 			rig,
 			State.Timeline,
@@ -1089,12 +1397,18 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 		return
 	end
 
-    local nativeCopy
-    local authoredRig = keyframeSequence and keyframeSequence:GetAttribute("EclipseAuthoredRigId")
-    if authoredRig and authoredRig ~= rig:GetAttribute("EclipseTrackId") and not keyframeSequence:GetAttribute("EclipseRawRecovery") and not keyframeSequence:FindFirstChild("EclipseKeyframeData") and require("Import").isR15(rig) then
-        nativeCopy = require("Import").nativeR15(keyframeSequence)
-        keyframeSequence = nativeCopy or keyframeSequence
-    end
+	local nativeCopy
+	local authoredRig = keyframeSequence and keyframeSequence:GetAttribute("EclipseAuthoredRigId")
+	if
+		authoredRig
+		and authoredRig ~= rig:GetAttribute("EclipseTrackId")
+		and not keyframeSequence:GetAttribute("EclipseRawRecovery")
+		and not keyframeSequence:FindFirstChild("EclipseKeyframeData")
+		and require("Import").isR15(rig)
+	then
+		nativeCopy = require("Import").nativeR15(keyframeSequence)
+		keyframeSequence = nativeCopy or keyframeSequence
+	end
 	local previousLoading, previousThread = State.LoadingProject, State.ProjectLoadThread
 	State.LoadingProject = true
 	State.ProjectLoadThread = coroutine.running()
@@ -1121,7 +1435,7 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 	raw.Playing = false
 	local result = table.pack(xpcall(function()
 		return require("layerStorage").withImport(State.Timeline, function()
-			return importKeyframesUnlayered(rig, keyframeSequence, options)
+			return withLoadVisuals(importKeyframesUnlayered, rig, keyframeSequence, options)
 		end)
 	end, debug.traceback))
 	raw._ImportingKeyframes = importing
@@ -1163,7 +1477,9 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 	State.LoadingProject, State.ProjectLoadThread = previousLoading, previousThread
 	State.ProjectWorkStep = previousWorkStep
 	if nativeCopy then
-		if State.exportSequences[rig] == nativeCopy then State.exportSequences[rig] = nil end
+		if State.exportSequences[rig] == nativeCopy then
+			State.exportSequences[rig] = nil
+		end
 		nativeCopy:Destroy()
 	end
 	if not result[1] then
@@ -1171,7 +1487,7 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 	end
 
 	if not visualOK then
-		error(visualError, 0)
+		reportLoadVisual("keyframe buttons", visualError)
 	end
 
 	return table.unpack(result, 2, result.n)
@@ -1202,6 +1518,7 @@ local function activateObjectMotorsFromSequence(rig, keyframeSequence)
 end
 
 local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, settings)
+	State.ProjectVisualIssues = {}
 	if not rig or not keyframeSequence then
 		return
 	end
@@ -1311,6 +1628,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	State.Rig:BuildRigHierarchy(State.currentRig)
 	State.Rig:CreateBonesForRig(State.currentRig)
 	State.Rig:UpdateBonesFollowRig(State.currentRig)
+
 	State.Timeline:UpdatePlayhead()
 	UI.PrimaryFrame.Visible = false
 	UI.AnimatorFrame.Visible = true
@@ -1323,15 +1641,34 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	end
 end
 
-local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings)
-	if
-		State.LoadingProject and State.ProjectLoadThread ~= coroutine.running()
-		or State.Timeline:IsExportLocked()
-	then
+local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, options)
+	local quiet = options and options.Quiet
+	if State.LoadingProject and State.ProjectLoadThread ~= coroutine.running() then
+		if quiet then
+			return false, "Eclipse is still loading another project"
+		end
+
+		return
+	end
+
+	if State.Timeline:IsExportLocked() then
+		if quiet then
+			return false, "an export is still running"
+		end
+
+		Notification.show(
+			"NOT OPENED",
+			"An export is still running. Wait for it to finish, then open the animation again."
+		)
 		return
 	end
 
 	if not rig or not rig.Parent or not keyframeSequence or not keyframeSequence.Parent then
+		if quiet then
+			return false, "the rig or its saved animation is no longer in the place"
+		end
+
+		Notification.show("NOT OPENED", "The rig or its saved animation is no longer in the place.")
 		return
 	end
 
@@ -1387,7 +1724,12 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings)
 
 	local result = table.pack(xpcall(function()
 		captureHomePose()
-		return openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, settings)
+		return withLoadVisuals(
+			openProjectFromKeyframeSequenceUnlocked,
+			rig,
+			keyframeSequence,
+			settings
+		)
 	end, debug.traceback))
 	if not result[1] then
 		local cleaned, cleanupError = pcall(Project.clearCurrentRig)
@@ -1437,16 +1779,28 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings)
 	State.LoadingProject = priorLoading
 	State.ProjectLoadThread = priorThread
 	if not result[1] then
-		warn("[Eclipse] Could not open " .. keyframeSequence.Name .. ": " .. tostring(result[2]))
+		local message = (tostring(result[2]):gsub("^.-:%d+: ", ""):gsub("\n.*", ""))
+		local label = settings and settings:IsA("Folder") and settings.Name or keyframeSequence.Name
+		warn(
+			"[Eclipse] Could not open " .. label .. " (" .. rig.Name .. "): " .. tostring(result[2])
+		)
+		if quiet then
+			return false, message
+		end
+
 		Notification.show(
-			"Couldn't open animation",
-			(tostring(result[2]):gsub("^.-:%d+: ", ""):gsub("\n.*", ""))
+			"COULDN'T OPEN " .. string.upper(label),
+			message .. " The saved file is unchanged."
 		)
 		return false
 	end
 
 	if not settings then
 		notifyUnmatched("animation")
+		notifyLoadIssues("animation")
+	end
+	if not priorLoading then
+		notifyLoadVisuals()
 	end
 
 	return table.unpack(result, 2, result.n)
@@ -1454,37 +1808,38 @@ end
 
 populateAnimButtons = function(rig)
 	if not animationList then
-		animationList = AnimationList.new(UI.TemplateButton, UI.FrameButton, function(
-			targetRig,
-			animation,
-			button,
-			intent
-		)
-			if State.LoadingProject or State.currentRig then
-				return
-			end
+		animationList = AnimationList.new(
+			UI.TemplateButton,
+			UI.FrameButton,
+			function(targetRig, animation, button, intent)
+				if State.LoadingProject or State.currentRig then
+					return
+				end
 
-			if intent == "open" then
-				openProjectFromKeyframeSequence(targetRig, animation)
-			elseif intent == "preview" then
-				playAnimationOnRig(targetRig, animation, button)
-			elseif
-				#selectedPreviewRigs > 1
-				and State.currentAnimations[targetRig]
-				and previewSelections[targetRig] == animation
-			then
-				stopRigPreview(targetRig)
-			elseif
-				#selectedPreviewRigs <= 1
-				and State.currentPlayingTrack
-				and State.currentPlayButton == button
-				and AnimationList.isPreview(button, animation)
-			then
-				openProjectFromKeyframeSequence(targetRig, animation)
-			else
-				playAnimationOnRig(targetRig, animation, button)
-			end
-		end, State.animButtons, UI.MainFrame)
+				if intent == "open" then
+					openProjectFromKeyframeSequence(targetRig, animation)
+				elseif intent == "preview" then
+					playAnimationOnRig(targetRig, animation, button)
+				elseif
+					#selectedPreviewRigs > 1
+					and State.currentAnimations[targetRig]
+					and previewSelections[targetRig] == animation
+				then
+					stopRigPreview(targetRig)
+				elseif
+					#selectedPreviewRigs <= 1
+					and State.currentPlayingTrack
+					and State.currentPlayButton == button
+					and AnimationList.isPreview(button, animation)
+				then
+					openProjectFromKeyframeSequence(targetRig, animation)
+				else
+					playAnimationOnRig(targetRig, animation, button)
+				end
+			end,
+			State.animButtons,
+			UI.MainFrame
+		)
 	end
 
 	if #selectedPreviewRigs > 1 then
@@ -1521,8 +1876,11 @@ local function jumpToNearestSelectedLimbKeyframe(direction, byFrame, frameStep)
 			State.Timeline:GetMaxFrame()
 		)
 	else
-		targetFrame =
-			State.Timeline:GetJumpKeyframe(currentFrame, direction, frameStep or prefs.get("KeyframeJumpStep"))
+		targetFrame = State.Timeline:GetJumpKeyframe(
+			currentFrame,
+			direction,
+			frameStep or prefs.get("KeyframeJumpStep")
+		)
 	end
 
 	if not targetFrame then
@@ -1854,7 +2212,9 @@ local function clearCurrentRig(keepRigSelection)
 		return
 	end
 
-	const returnRig = keepRigSelection and State.currentRig and require("rig").original(State.currentRig)
+	const returnRig = keepRigSelection
+		and State.currentRig
+		and require("rig").original(State.currentRig)
 	Project.finishLiveRecording(false)
 
 	if State.Timeline then
@@ -2360,7 +2720,7 @@ local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulati
 			local propertyValue = Properties.is(info.motor)
 				and Properties.readValue(info.motor.Rig, info.motor.PropertyId)
 			local newC0 = Properties.is(info.motor) and Properties.encode(propertyValue)
-				or Properties.basePose(info.motor, info.motor.C0)
+				or Properties.basePose(info.motor, info.livePose or info.motor.C0)
 			local bucket = State.Timeline:GetMotorKeyframeBucket(info.motor)
 			local beforeSnapshot = bucket and snapshotKeyData(bucket[frameNumber]) or nil
 
@@ -2408,6 +2768,11 @@ local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulati
 			end
 
 			if recordedAnything then
+				if info.livePose then
+					local key = bucket[frameNumber]
+					key.EasingStyle, key.EasingDirection, key.HandleType = "Linear", "In", "Vector"
+					key.BezierPoints, key.MoonEasing = nil, nil
+				end
 				local afterSnapshot = snapshotKeyData(bucket[frameNumber])
 				LimbIK.markRecorded(info.motor)
 				table.insert(records, {
@@ -2505,14 +2870,24 @@ end
 
 function Project.finishLiveRecording(cancel)
 	local take = liveTake
-	if not take then return false end
+	if not take then
+		return false
+	end
 	liveTake = nil
-	if not next(take.records) then return false end
+	if not next(take.records) then
+		return false
+	end
 	local function apply(which)
 		for _, frames in take.records do
 			for _, record in frames do
 				if record.motor.Parent then
-					applyKeyDataSnapshot(record.motor, record.frame, record.part, record.sanitizeName, record[which])
+					applyKeyDataSnapshot(
+						record.motor,
+						record.frame,
+						record.part,
+						record.sanitizeName,
+						record[which]
+					)
 				end
 			end
 		end
@@ -2524,7 +2899,11 @@ function Project.finishLiveRecording(cancel)
 	if cancel then
 		apply("beforeSnapshot")
 	else
-		History.record(function() apply("beforeSnapshot") end, function() apply("afterSnapshot") end, "Live recording")
+		History.record(function()
+			apply("beforeSnapshot")
+		end, function()
+			apply("afterSnapshot")
+		end, "Live recording")
 	end
 	return true
 end
@@ -2532,22 +2911,40 @@ end
 function Project.captureLiveRecording(finishing)
 	local timeline = State.Timeline and State.Timeline:GetState()
 	local axis = State.Axis
-	local manipulating = axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
-	if not timeline or not manipulating or not UI.isAnimatorActive() or not State.currentRig
-		or timeline.Exporting or State.LoadingProject or State.PhysicsSimulating or History.isApplying()
-		or not timeline.Recording or not (timeline.Playing or finishing and liveTake)
-	then return nil end
+	local manipulating = axis
+		and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
+	if
+		not timeline
+		or not manipulating
+		or not UI.isAnimatorActive()
+		or not State.currentRig
+		or timeline.Exporting
+		or State.LoadingProject
+		or State.PhysicsSimulating
+		or History.isApplying()
+		or not timeline.Recording
+		or not (timeline.Playing or finishing and liveTake)
+	then
+		return nil
+	end
 	local infos = State.manipulationMotors
-	if not infos or #infos == 0 then return nil end
+	if not infos or #infos == 0 then
+		return nil
+	end
 	if liveTake and (liveTake.infos ~= infos or liveTake.rig ~= State.currentRig) then
 		Project.finishLiveRecording(false)
 	end
 	if not liveTake then
-		liveTake = { infos = infos, rig = State.currentRig, baseline = {}, authored = {}, records = {} }
-		for _, info in infos do liveTake.baseline[info.motor] = info.startC0 end
+		liveTake =
+			{ infos = infos, rig = State.currentRig, baseline = {}, authored = {}, records = {}, filtered = {} }
+		for _, info in infos do
+			liveTake.baseline[info.motor] = info.startC0
+		end
 	end
 	local take = liveTake
-	if axis:IsBlenderRotateMode() then axis:FlushBlenderRotateInput() end
+	if axis:IsBlenderRotateMode() then
+		axis:FlushBlenderRotateInput()
+	end
 	local records, values, handles = {}, {}, {}
 	for _, info in infos do
 		local motor = info.motor
@@ -2561,6 +2958,14 @@ function Project.captureLiveRecording(finishing)
 				local previous = frames and frames[State.Timeline:TimeToFrame(timeline.CurrentTime)]
 				if not previous or previous.newC0 ~= value then
 					local record = table.clone(info)
+					local prior = take.filtered[motor]
+					local dt = prior and timeline.CurrentTime - prior.time or 0
+					local filtered = value
+					if not finishing and prior and dt > 0 and dt < 0.25 then
+						filtered = prior.pose:Lerp(value, 1 - math.exp(-dt / 0.02))
+					end
+					take.filtered[motor] = { pose = filtered, time = timeline.CurrentTime }
+					record.livePose = filtered
 					record.forceFull, record.ikFollower = true, nil
 					table.insert(records, record)
 				end
@@ -2569,13 +2974,18 @@ function Project.captureLiveRecording(finishing)
 		end
 	end
 	for _, info in axis:GetManipulationSnapshots() or {} do
-		if info.motor and info.motor.Parent then handles[info.motor] = info.motor.C0 end
+		if info.motor and info.motor.Parent then
+			handles[info.motor] = info.motor.C0
+		end
 	end
 	if #records > 0 then
 		recordKeyframesForMotors(records, "Live recording", {}, function(captured)
 			for _, record in captured do
 				local frames = take.records[record.motor]
-				if not frames then frames = {}; take.records[record.motor] = frames end
+				if not frames then
+					frames = {}
+					take.records[record.motor] = frames
+				end
 				local previous = frames[record.frame]
 				if previous then
 					previous.afterSnapshot = record.afterSnapshot
@@ -2590,12 +3000,18 @@ function Project.captureLiveRecording(finishing)
 end
 
 function Project.restoreLiveRecording(capture)
-	if not capture or capture.take ~= liveTake then return end
+	if not capture or capture.take ~= liveTake then
+		return
+	end
 	for motor, value in capture.values do
-		if motor.Parent then motor.C0 = value end
+		if motor.Parent then
+			motor.C0 = value
+		end
 	end
 	for motor, value in capture.handles do
-		if motor.Parent then motor.C0 = value end
+		if motor.Parent then
+			motor.C0 = value
+		end
 	end
 	for _, info in capture.take.infos do
 		if info.motor and info.motor.Parent then
@@ -2687,8 +3103,11 @@ local function resetSelectedMotors(component)
 		if not owner then
 			local part = motor.Part1
 			for _, rig in State.getAllRigs() do
-				if typeof(part) == "Instance" and (part == rig or part:IsDescendantOf(rig))
-					and (not owner or rig:IsDescendantOf(owner)) then
+				if
+					typeof(part) == "Instance"
+					and (part == rig or part:IsDescendantOf(rig))
+					and (not owner or rig:IsDescendantOf(owner))
+				then
 					owner = rig
 				end
 			end
@@ -2707,10 +3126,13 @@ local function resetSelectedMotors(component)
 		end
 		for _, info in infos do
 			table.insert(recordedMotors, info)
-			if info.ikReset then continue end
+			if info.ikReset then
+				continue
+			end
 			local locked = MotorMath.collectTrackParentLockedDescendants(rig, info.motor)
 			if component == "Position" then
-				info.motor.C0 = info.motor.C0.Rotation + info.defaultC0.Position * Properties.scaleFactor(info.motor)
+				info.motor.C0 = info.motor.C0.Rotation
+					+ info.defaultC0.Position * Properties.scaleFactor(info.motor)
 			else
 				info.motor.C0 = info.defaultC0.Rotation + info.motor.C0.Position
 			end
@@ -2719,17 +3141,31 @@ local function resetSelectedMotors(component)
 		local entry = not property and LimbIK.getRig(rig) or nil
 		if entry then
 			LimbIK.apply(rig, State.Timeline:GetState().CurrentTime, false)
-			HeadStabilizer.apply(rig, State.Timeline:GetState().CurrentTime, false, entry.motors, entry.map)
+			HeadStabilizer.apply(
+				rig,
+				State.Timeline:GetState().CurrentTime,
+				false,
+				entry.motors,
+				entry.map
+			)
 		end
-		if before then nativeIK[rig] = { before = before, after = LimbIK.snapshot(rig) } end
-		if State.Rig then State.Rig:UpdateBonesFollowRig(rig) end
+		if before then
+			nativeIK[rig] = { before = before, after = LimbIK.snapshot(rig) }
+		end
+		if State.Rig then
+			State.Rig:UpdateBonesFollowRig(rig)
+		end
 	end
 	motorList = recordedMotors
-	local transaction = next(nativeIK) and {
-		rig = State.currentRig,
-		time = State.Timeline:GetState().CurrentTime,
-		motors = {}, graphs = {}, nativeIK = nativeIK,
-	} or nil
+	local transaction = next(nativeIK)
+			and {
+				rig = State.currentRig,
+				time = State.Timeline:GetState().CurrentTime,
+				motors = {},
+				graphs = {},
+				nativeIK = nativeIK,
+			}
+		or nil
 
 	if State.Axis and State.Axis:GetSelectedBone() then
 		State.Axis:RefreshAxis()
@@ -2742,7 +3178,9 @@ local function resetSelectedMotors(component)
 		transaction
 	)
 	if transaction then
-		for rig, snapshot in transaction.nativeIK do snapshot.after = LimbIK.snapshot(rig) end
+		for rig, snapshot in transaction.nativeIK do
+			snapshot.after = LimbIK.snapshot(rig)
+		end
 	end
 
 	return recorded
@@ -3067,7 +3505,15 @@ function Project.recordAllTrackKeyframes()
 end
 
 function Project.recordRigTrackKeys(item)
-	if not item or item._destroyed or item.disabled or not item.trackIsMaster or item.itemKind == "origin" then return 0 end
+	if
+		not item
+		or item._destroyed
+		or item.disabled
+		or not item.trackIsMaster
+		or item.itemKind == "origin"
+	then
+		return 0
+	end
 	return recordTimelineSelection(true, item)
 end
 
@@ -3138,7 +3584,9 @@ local function appendIKManipulationEntries(list)
 		return
 	end
 
-	local properties = State.Axis and State.Axis.GetMixedPropertyMotors and State.Axis:GetMixedPropertyMotors()
+	local properties = State.Axis
+		and State.Axis.GetMixedPropertyMotors
+		and State.Axis:GetMixedPropertyMotors()
 	for _, member in properties or {} do
 		if member.Parent and member.Rig.Parent then
 			local exists = false
@@ -3155,6 +3603,7 @@ local function appendIKManipulationEntries(list)
 		end
 	end
 
+	require("PoseMirror").append(list)
 	LimbIK.appendManipulation(State.currentRig, list)
 	for _, chainBone in ipairs(BoneIK.gatherChainBones(State.currentRig)) do
 		local adapter = BoneMotor.get(chainBone)
@@ -3447,6 +3896,10 @@ local function batchStructure(callback)
 					State.currentRig,
 					State.Timeline:GetState().CurrentTime
 				)
+			end
+
+			if batch.follow and State.currentRig and State.Rig then
+				State.Rig:UpdateBonesFollowRig(State.currentRig)
 			end
 		end, debug.traceback)
 		if not flushed and result[1] then
@@ -3853,6 +4306,7 @@ end
 
 Project.openEmptyProject = openEmptyProject
 Project.notifyUnmatched = notifyUnmatched
+Project.notifyLoadIssues = notifyLoadIssues
 Project.removeRigFromTimeline = removeRigFromTimeline
 Project.getCurrentRig = getCurrentRig
 Project.stopAllAnimations = stopAllAnimations
@@ -3932,4 +4386,6 @@ Project.setProjectOpenedHook = setProjectOpenedHook
 Project.openProjectFromKeyframeSequence = openProjectFromKeyframeSequence
 Project.setProjectName = setProjectName
 
+Project.notifyLoadVisuals = notifyLoadVisuals
+Project.withLoadVisuals = withLoadVisuals
 return Project

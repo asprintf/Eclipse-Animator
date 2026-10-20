@@ -21,7 +21,12 @@ end
 
 local function resolve(target)
 	if type(target) ~= "string" then
-		assert(typeof(target) == "Instance" and target:IsA("ModuleScript") and target:IsDescendantOf(Container), "Eclipse requires a bundled ModuleScript")
+		assert(
+			typeof(target) == "Instance"
+				and target:IsA("ModuleScript")
+				and target:IsDescendantOf(Container),
+			"Eclipse requires a bundled ModuleScript"
+		)
 		return require(target)
 	end
 

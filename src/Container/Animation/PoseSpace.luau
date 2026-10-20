@@ -63,7 +63,10 @@ end
 
 function PoseSpace.markCanonical(sequence: KeyframeSequence, rig: Instance?)
 	sequence:SetAttribute(SPACE_ATTRIBUTE, CANONICAL_SPACE)
-	sequence:SetAttribute("EclipseAuthoredRigId", rig and require("rig").original(rig):GetAttribute("EclipseTrackId"))
+	sequence:SetAttribute(
+		"EclipseAuthoredRigId",
+		rig and require("rig").original(rig):GetAttribute("EclipseTrackId")
+	)
 	sequence:SetAttribute("EclipseAuthoredScale", PoseSpace.getRigScale(rig))
 	if rig and rig:IsA("Model") then
 		sequence:SetAttribute("EclipseAuthoredPivot", rig:GetPivot())
@@ -91,9 +94,14 @@ function PoseSpace.getImportPivot(rig, sequence)
 	if typeof(origin) == "CFrame" and properties then
 		local saved = require("Document").unpack(require("ChunkStore").read(properties))
 		for _, track in saved.tracks or {} do
-			if track.id == "CFrame" and track.enabled ~= false and next(track.keys or {}) ~= nil then
+			if
+				track.id == "CFrame"
+				and track.enabled ~= false
+				and next(track.keys or {}) ~= nil
+			then
 				const placement = Properties.placement(rig, track)
-				return placement and placement.target * placement.source:ToObjectSpace(origin) or origin
+				return placement and placement.target * placement.source:ToObjectSpace(origin)
+					or origin
 			end
 		end
 	end
@@ -213,7 +221,8 @@ function PoseSpace.rebaseKey(key, source, target, timeline, ratio)
 	const before = timeline:DecomposeC0(key.C0)
 	for _, field in { "C0", "ChannelPoseC0", "IKBaseC0" } do
 		if typeof(key[field]) == "CFrame" then
-			key[field] = target * PoseSpace.scaleTranslation(source:ToObjectSpace(key[field]), ratio)
+			key[field] = target
+				* PoseSpace.scaleTranslation(source:ToObjectSpace(key[field]), ratio)
 		end
 	end
 

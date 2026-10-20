@@ -52,6 +52,7 @@ local function accessoryView(rig)
 	return state
 end
 
+local effectPreview
 local sceneIsolated
 local updateView
 
@@ -450,28 +451,34 @@ function Preview.toggleGridSettings()
 		end
 	)
 	local busy = false
-	Tool.button(view.frame, "Upload", "UPLOAD", UDim2.new(1, -84, 0, 77), UDim2.fromOffset(72, 27), function()
-		if busy then
-			return
-		end
-
-		busy = true
-		local token = compositionGeneration
-		task.spawn(function()
-			local ok, id, message = pcall(require("Upload").prompt)
-			busy = false
-			if token ~= compositionGeneration or view.closed then
+	Tool.button(
+		view.frame,
+		"Upload",
+		"UPLOAD",
+		UDim2.new(1, -84, 0, 77),
+		UDim2.fromOffset(72, 27),
+		function()
+			if busy then
 				return
 			end
 
-			if ok and id then
-				selectImage(id)
-			else
-				report(tostring(ok and message or id or "Upload cancelled."))
-			end
-		end)
-	end
-)
+			busy = true
+			local token = compositionGeneration
+			task.spawn(function()
+				local ok, id, message = pcall(require("Upload").prompt)
+				busy = false
+				if token ~= compositionGeneration or view.closed then
+					return
+				end
+
+				if ok and id then
+					selectImage(id)
+				else
+					report(tostring(ok and message or id or "Upload cancelled."))
+				end
+			end)
+		end
+	)
 	Tool.label(
 		view.frame,
 		"OpacityLabel",
@@ -653,10 +660,16 @@ function Preview.toggleGridSettings()
 		end)
 	end
 
-	Tool.button(view.frame, "Save", "SAVE", UDim2.new(1, -158, 0, 153), UDim2.fromOffset(68, 27), function()
-		apply(true)
-	end
-)
+	Tool.button(
+		view.frame,
+		"Save",
+		"SAVE",
+		UDim2.new(1, -158, 0, 153),
+		UDim2.fromOffset(68, 27),
+		function()
+			apply(true)
+		end
+	)
 	Tool.button(
 		view.frame,
 		"Delete",
@@ -862,9 +875,10 @@ function Preview.select(rig)
 		full.rig = rig
 		if
 			not full.view.step(
-				(linked or refs.State.CameraControls and refs.State.CameraControls.isEditing())
+				refs.State.CameraControls
+						and refs.State.CameraControls.isEditing()
 						and CameraRig.fov(rig)
-					or static
+					or nil
 			)
 		then
 			Preview.exitFull()
@@ -1092,6 +1106,10 @@ function Preview.presentationWidget()
 end
 
 function Preview.close(immediate)
+	if effectPreview then
+		effectPreview:destroy()
+		effectPreview = nil
+	end
 	opening, docking, dockRequest = false, false, nil
 	local previous, previousGui, wasDocked = window, floatingGui, docked
 	window, floatingGui, dockLabel, fitLabel = nil, nil, nil, nil
@@ -1341,7 +1359,9 @@ function Preview.exitFull(fromVisibility)
 end
 
 function Preview.toggleFull()
-	if require("State").LimbPointSetupActive then return end
+	if require("State").LimbPointSetupActive then
+		return
+	end
 	if refs and refs.State.BlenderNavigation then
 		local nav = refs.State.BlenderNavigation
 		if nav.prepareCameraView then
@@ -1380,9 +1400,10 @@ function Preview.toggleFull()
 	refs.State.ignoreSelectionChanged = restoring
 	if
 		not full.view.step(
-			(linked or refs.State.CameraControls and refs.State.CameraControls.isEditing())
+			refs.State.CameraControls
+					and refs.State.CameraControls.isEditing()
 					and CameraRig.fov(rig)
-				or static
+				or nil
 		)
 	then
 		Preview.exitFull()
@@ -1393,7 +1414,9 @@ function Preview.toggleFull()
 end
 
 function Preview.cycleFull()
-	if require("State").LimbPointSetupActive then return end
+	if require("State").LimbPointSetupActive then
+		return
+	end
 	if not full then
 		return Preview.toggleFull()
 	end
@@ -1874,20 +1897,42 @@ updateView = function(cameras)
 	if rig then
 		local green = require("GreenScreen")
 		local isolated = green.isEnabled()
-		if scene and sceneIsolated ~= isolated then scene.destroy() scene = nil end
+		if scene and sceneIsolated ~= isolated then
+			scene.destroy()
+			scene = nil
+		end
 		if not scene then
 			scene = isolated and green.attachViewport(viewport) or Scene.attach(viewport)
 			sceneIsolated = isolated
 		end
 		viewport.BackgroundTransparency = isolated and 0 or 1
-		if isolated then viewport.BackgroundColor3 = green.color() end
+		if isolated then
+			viewport.BackgroundColor3 = green.color()
+		end
 
-		local fov = linked and CameraRig.fov(rig) or static
-		local cf, renderFov = CameraRig.renderFrame(rig, fov)
+		local fov
+		if not linked then
+			fov = static
+		end
+		local cf, renderFov, _, effectFov, effectView = CameraRig.renderFrame(rig, fov)
 		authoredPreviewFov = renderFov
 		scene.setHideAccessories(accessoryState and accessoryState.hidden)
-		scene.update(cf, layoutView(), refs.State.getAllRigs())
+		local viewFov = layoutView()
+		scene.update(cf, viewFov, refs.State.getAllRigs())
+		if not effectPreview then
+			effectPreview = require("EffectPreview").new(viewport, previewGate)
+		end
+		effectPreview:step(refs.State.getAllRigs(), rig, refs.State.ScreenEffects, cf, viewFov, {
+			view = effectView,
+			fov = effectFov,
+			renderFov = renderFov,
+			time = refs.State.Timeline:GetState().CurrentTime,
+		})
 	elseif scene then
+		if effectPreview then
+			effectPreview:destroy()
+			effectPreview = nil
+		end
 		scene.destroy()
 		scene = nil
 	end
@@ -1953,15 +1998,20 @@ function Preview.syncCamera(dt)
 		updateView()
 	end
 
+	 
+	 
+	 
+	 
 	if not full then
 		return
 	end
 
 	if
 		not full.view.step(
-			(linked or refs.State.CameraControls and refs.State.CameraControls.isEditing())
+			refs.State.CameraControls
+					and refs.State.CameraControls.isEditing()
 					and CameraRig.fov(full.rig)
-				or static
+				or nil
 		)
 	then
 		Preview.exitFull()
@@ -2067,10 +2117,12 @@ function Preview.init(options)
 			elseif rig ~= full.rig then
 				Preview.select(rig)
 			elseif
-				not full.view.step(
-					(linked or refs.State.CameraControls and refs.State.CameraControls.isEditing())
+				not refs.PlaybackOwnsRefresh
+				and not full.view.step(
+					refs.State.CameraControls
+							and refs.State.CameraControls.isEditing()
 							and CameraRig.fov(rig)
-						or static
+						or nil
 				)
 			then
 				Preview.exitFull()
@@ -2082,7 +2134,11 @@ function Preview.init(options)
 		end
 
 		local hidden = refs.State.PresentationHidden
-		set(screenGrid, "Visible", refs.ScreenGui.Enabled and mainGrid and (full ~= nil or active and not hidden))
+		set(
+			screenGrid,
+			"Visible",
+			refs.ScreenGui.Enabled and mainGrid and (full ~= nil or active and not hidden)
+		)
 		if not window or hidden or docking then
 			previewElapsed = math.huge
 			return

@@ -82,7 +82,16 @@ local function stripPartChildren(clone)
 end
 
 local function buildGhost(part, parent)
-	local clone = part:Clone()
+	local archivable = part.Archivable
+	part.Archivable = true
+	local ok, clone = pcall(function()
+		return part:Clone()
+	end)
+	part.Archivable = archivable
+	if not ok then
+		error(clone, 0)
+	end
+	assert(clone, "Could not copy onion skin part")
 	if clone:IsA("MeshPart") then
 		pcall(function()
 			clone.TextureID = ""

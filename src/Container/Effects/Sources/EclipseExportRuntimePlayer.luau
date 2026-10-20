@@ -6,15 +6,17 @@ return function(require)
 	local Players = game:GetService("Players")
 	local ContentProvider = game:GetService("ContentProvider")
 	local Subtitles = require("../Subsystems/SubtitleRenderer")
- local Drawings = require("../Shared/EclipseDrawing")
+	local Drawings = require("../Shared/EclipseDrawing")
 	local Effects = require("../Helpers/EffectObjects")
 	local Layer = require("../Helpers/EffectLayer")
 	local Letterbox = require("./Letterbox")
 	local Projection = require("../Helpers/CameraProjection")
 	local Geometry = require("./Geometry")
+	local Afterimages = require("./Afterimages")
 	local Preload = require("./Preload")
 	local Paths = require("../Helpers/EmitData")
 	local SoundTiming = require("../Shared/EclipseSoundTiming")
+	local Clock = require("../Subsystems/EventClock")
 	local Player = {}
 	Player.__index = Player
 	local function onRender(callback)
@@ -30,10 +32,11 @@ return function(require)
 			end,
 		}
 	end
-	local registry = shared.EclipseCutsceneRuntimeV1
+	shared.eclipse = shared.eclipse or {}
+	local registry = shared.eclipse.CutsceneRuntimeV1
 	if not registry then
 		registry = {}
-		shared.EclipseCutsceneRuntimeV1 = registry
+		shared.eclipse.CutsceneRuntimeV1 = registry
 	end
 	local function resolve(path)
 		local object = game
@@ -97,7 +100,7 @@ return function(require)
 			end
 		end
 		local a, b = samples[low], samples[low + 1]
-		if not smooth or not b or frame <= a[1] then
+		if not smooth or a[3] == true or not b or frame <= a[1] then
 			return a[2]
 		end
 		local x, y, t = a[2], b[2], math.clamp((frame - a[1]) / (b[1] - a[1]), 0, 1)
@@ -180,20 +183,33 @@ return function(require)
 		return camera
 	end
 	function Player:_clearShake()
-  local previous=self.shakeCamera
-  if previous and previous.Parent and previous.CFrame==self.shakeApplied then previous.CFrame=self.shakeBase end
-  if self.projection and self.projection.View==self.shakeProjectionApplied then self.projection.View=self.shakeProjectionBase end
-  self.shakeProjectionBase=nil;self.shakeProjectionApplied=nil
-  self.shakeCamera=nil;self.shakeApplied=nil;self.shakeBase=nil
- end
+		local previous = self.shakeCamera
+		if previous and previous.Parent and previous.CFrame == self.shakeApplied then
+			previous.CFrame = self.shakeBase
+		end
+		if self.projection and self.projection.View == self.shakeProjectionApplied then
+			self.projection.View = self.shakeProjectionBase
+		end
+		self.shakeProjectionBase = nil
+		self.shakeProjectionApplied = nil
+		self.shakeCamera = nil
+		self.shakeApplied = nil
+		self.shakeBase = nil
+	end
 	function Player:_skinPose()
 		for _, joint in self.skinJoints or {} do
-			if not joint.Parent then continue end
+			if not joint.Parent then
+				continue
+			end
 			if joint:IsA("AnimationConstraint") then
 				local a, b = joint.Attachment0, joint.Attachment1
-				if a and b then joint.Transform = a.WorldCFrame:ToObjectSpace(b.WorldCFrame) end
+				if a and b then
+					joint.Transform = a.WorldCFrame:ToObjectSpace(b.WorldCFrame)
+				end
 			elseif joint.Part0 and joint.Part1 then
-				joint.Transform = (joint.Part0.CFrame * joint.C0):ToObjectSpace(joint.Part1.CFrame * joint.C1)
+				joint.Transform = (joint.Part0.CFrame * joint.C0):ToObjectSpace(
+					joint.Part1.CFrame * joint.C1
+				)
 			end
 		end
 	end
@@ -204,13 +220,22 @@ return function(require)
 		if type(skip) == "number" and skip > 0 and skip <= 120 and skip % 1 == 0 then
 			frame = math.floor((math.max(0, frame) + 1e-7) / (skip + 1)) * (skip + 1)
 		end
-  self:_clearShake()
-  self.shake=self.shake or {};self.shake.CFrame=CFrame.identity;self.shake.View=CFrame.identity
+		self:_clearShake()
+		self.shake = self.shake or {}
+		self.shake.CFrame = CFrame.identity
+		self.shake.View = CFrame.identity
 		local camera = self:_camera()
 		for _, track in self.data.Tracks do
-			local object = track.Target=="CameraShake" and self.shake or track.Target == "Camera" and camera or self.objects[track.Target]
+			local object = track.Target == "CameraShake" and self.shake
+				or track.Target == "Camera" and camera
+				or self.objects[track.Target]
 			if object then
-				if #track.Samples == 1 and self.applied[track] and track.Target ~= "Camera" and track.Target~="CameraShake" then
+				if
+					#track.Samples == 1
+					and self.applied[track]
+					and track.Target ~= "Camera"
+					and track.Target ~= "CameraShake"
+				then
 					continue
 				end
 				local value = sample(
@@ -232,6 +257,12 @@ return function(require)
 						object.TextureID = texture
 						self.meshes[object] = value
 					end
+				elseif
+					self.clock
+					and typeof(object) == "Instance"
+					and object:IsA("ParticleEmitter")
+				then
+					self.clock:write(object, track.Property, value)
 				else
 					object[track.Property] = value
 				end
@@ -239,25 +270,36 @@ return function(require)
 			end
 		end
 		self:_skinPose()
-		local shakeCamera=camera or workspace.CurrentCamera
-  local delta=self.data.CameraMode=='Game'and self.shake.View or self.shake.CFrame
-  if shakeCamera and delta~=CFrame.identity then
-   self.shakeBase=shakeCamera.CFrame;self.shakeCamera=shakeCamera
-   shakeCamera.CFrame*=delta;self.shakeApplied=shakeCamera.CFrame
-   if self.projection.View then self.shakeProjectionBase=self.projection.View;self.projection.View*=self.shake.View;self.shakeProjectionApplied=self.projection.View end
-  end
+		local shakeCamera = camera or workspace.CurrentCamera
+		local delta = self.data.CameraMode == "Game" and self.shake.View or self.shake.CFrame
+		if shakeCamera and delta ~= CFrame.identity then
+			self.shakeBase = shakeCamera.CFrame
+			self.shakeCamera = shakeCamera
+			shakeCamera.CFrame *= delta
+			self.shakeApplied = shakeCamera.CFrame
+			if self.projection.View then
+				self.shakeProjectionBase = self.projection.View
+				self.projection.View *= self.shake.View
+				self.shakeProjectionApplied = self.projection.View
+			end
+		end
 		Projection.View = self.projection.View
 		Projection.FOV = self.projection.FOV
 		Projection.Enabled = self.projection.Enabled
 		self.Frame = displayFrame
 	end
 	function Player:_visuals(frame)
+		if self.afterimages then
+			self.afterimages:step(self.Frame)
+		end
 		if self.letterbox then
 			self.letterbox(frame, self.options.Interpolate ~= false, self.camera, self.projection)
 		end
 		for _, entry in self.effects do
 			local object = entry.object
-			if Effects.kind(object)=="Camera Shake"then continue end
+			if Effects.kind(object) == "Camera Shake" or Effects.kind(object) == "Afterimage" then
+				continue
+			end
 			local visible = Effects.read(object, "Enabled") ~= false
 			if entry.overlay then
 				Effects.paintOverlay(object, entry.overlay, visible)
@@ -266,35 +308,55 @@ return function(require)
 			end
 		end
 		self.subtitles:step(self.data.Subtitles, frame, self.data.FPS)
- if self.drawings then self.drawings:step(self.data.GreaseDrawings or Drawings.empty(), frame, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.identity, true) end
+		if self.drawings then
+			self.drawings:step(
+				self.data.GreaseDrawings or Drawings.empty(),
+				frame,
+				workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.identity,
+				true
+			)
+		end
 	end
-	function Player:_due(target, seeking)
-		local generation = self.generation
-		while self.due[self.nextEvent] and self.due[self.nextEvent].time <= target + 1e-8 do
+	function Player:_due(seeking)
+		local clock = self.clock
+		if not clock then
+			return false
+		end
+		while self.due[self.nextEvent] and self.due[self.nextEvent].time <= self.clock.now + 1e-8 do
 			local entry = self.due[self.nextEvent]
 			self.nextEvent += 1
 			local event = entry.event
 			local rig = self.objects[event.Rig]
 			local context = self.contexts[event.Id] or {}
 			self.contexts[event.Id] = context
-			if entry.phase == "Begin" and not seeking then
-				for _, marker in event.Markers do
-					self.marker:Fire(marker.Name, marker.Parameter, event.Frame)
+			if entry.phase == "Begin" then
+				if not seeking then
+					for _, marker in event.Markers do
+						self.marker:Fire(marker.Name, marker.Parameter, event.Frame)
+					end
 				end
 			end
-			if self.generation ~= generation then
+			if self.clock ~= clock then
 				return false
 			end
 			local factory = event[entry.phase]
-			if factory and not seeking then
-				local create = self.factories and self.factories[factory]
-				assert(create, "Missing exported event " .. tostring(factory))
-				task.spawn(create(), rig, table.clone(event.Data), event.Data.Parameter, context)
-			end
-			if self.generation ~= generation then
-				return false
+			if factory then
+				self.clock:execute(factory, {
+					rig = rig,
+					event = table.clone(event.Data),
+					parameter = event.Data.Parameter,
+					context = context,
+				}, event.Id, event.Speed)
 			end
 		end
+		if self.clock ~= clock then
+			return false
+		end
+		clock:drain()
+		if self.clock ~= clock then
+			return false
+		end
+		assert(not clock.failure, clock.failure)
 		return true
 	end
 	function Player:_audio(playing)
@@ -320,7 +382,7 @@ return function(require)
 				end
 			end
 		end
-		for sound, entry in self.soundStates or {} do
+		for sound, entry in self.clock and self.clock.soundStates or {} do
 			if sound.Parent and entry.playing then
 				local offset = entry.offset
 					+ math.max(0, self.Time - entry.origin) * entry.speed * entry.rate
@@ -344,12 +406,37 @@ return function(require)
 		end
 	end
 	function Player:_advance(target, seeking)
-		if not self:_due(target, seeking) then
+		local clock = self.clock
+		local steps = 0
+		if not self:_due(seeking) then
 			return false
+		end
+		while clock.now < target - 1e-8 do
+			local frameTime = (math.floor(clock.now / clock.step + 1e-8) + 1) * clock.step
+			local nextTime = math.min(target, frameTime)
+			local due = self.due[self.nextEvent]
+			if due and due.time > clock.now + 1e-8 then
+				nextTime = math.min(nextTime, due.time)
+			end
+			local job = clock.jobs[1]
+			if job and job.due > clock.now + 1e-8 then
+				nextTime = math.min(nextTime, job.due)
+			end
+			self:_pose(nextTime * self.data.FPS)
+			clock:stepTo(nextTime, math.abs(nextTime - frameTime) < 1e-8)
+			if not self:_due(seeking) then
+				return false
+			end
+			steps += 1
+			assert(steps < 120000, "Cutscene seek exceeds the simulation budget")
 		end
 		self.Time = target
 		if self.Frame ~= target * self.data.FPS then
 			self:_pose(target * self.data.FPS)
+		end
+		clock:renderFrame()
+		if self.clock ~= clock then
+			return false
 		end
 		self:_visuals(target * self.data.FPS)
 		self:_audio(self.Status == "Playing" and not seeking)
@@ -400,7 +487,7 @@ return function(require)
 			self.audioRoot.Parent = game:GetService("SoundService")
 		end
 		self.subtitles = Subtitles.new(self.gui)
- self.drawings = Drawings.new(self.scene)
+		self.drawings = Drawings.new(self.scene)
 		self.skinJoints = {}
 		self.skinConnections = {}
 		for _, object in self.scene:GetDescendants() do
@@ -414,15 +501,29 @@ return function(require)
 				object.Anchored = true
 				object.CanCollide = false
 				object.CanTouch = false
-			elseif object:IsA("AnimationConstraint") and (object.Enabled or object:GetAttribute("EclipseConstraintEnabled")) then
+			elseif
+				object:IsA("AnimationConstraint")
+				and (object.Enabled or object:GetAttribute("EclipseConstraintEnabled"))
+			then
 				object.IsKinematic = false
 				object.Enabled = true
-				table.insert(self.skinConnections, object:GetPropertyChangedSignal("IsKinematic"):Connect(function()
-					if object.IsKinematic then object.IsKinematic = false end
-				end))
+				table.insert(
+					self.skinConnections,
+					object:GetPropertyChangedSignal("IsKinematic"):Connect(function()
+						if object.IsKinematic then
+							object.IsKinematic = false
+						end
+					end)
+				)
 				table.insert(self.skinJoints, object)
-			elseif object:IsA("Motor6D") and object.Enabled and not object:GetAttribute("EclipseConstraintProxy") then
-				object.C0 = object:GetAttribute("EclipseRigRestC0") or object:GetAttribute("EclipseAnimatorDefaultC0") or object.C0
+			elseif
+				object:IsA("Motor6D")
+				and object.Enabled
+				and not object:GetAttribute("EclipseConstraintProxy")
+			then
+				object.C0 = object:GetAttribute("EclipseRigRestC0")
+					or object:GetAttribute("EclipseAnimatorDefaultC0")
+					or object.C0
 				table.insert(self.skinJoints, object)
 			elseif object:IsA("RigidConstraint") and object.Enabled then
 				object.Enabled = true
@@ -507,7 +608,12 @@ return function(require)
 		for _, global in data.Globals do
 			local object = self:_resolve(global)
 			if not object then
-				warn(`eclipse cutscene {self.package.Name}: missing global target {table.concat(global.Path, ".")}`)
+				warn(
+					`eclipse cutscene {self.package.Name}: missing global target {table.concat(
+						global.Path,
+						"."
+					)}`
+				)
 				continue
 			end
 			self.objects[global.Id] = object
@@ -543,15 +649,32 @@ return function(require)
 			local object = self.objects[id]
 			assert(object, "Missing effect " .. id)
 			local entry = { object = object }
-			if Effects.kind(object) ~= "Letterbox" and Effects.kind(object)~="Camera Shake" then
+			if
+				Effects.kind(object) ~= "Letterbox"
+				and Effects.kind(object) ~= "Camera Shake"
+				and Effects.kind(object) ~= "Afterimage"
+			then
 				entry.overlay = Effects.overlay(object, self.gui)
 			end
 			table.insert(self.effects, entry)
 		end
-		self.soundStates = {}
+		local factories = table.clone(self.factories or {})
+		self.clock = Clock.new({
+			nativeOnly = true,
+			factories = factories,
+			lookups = self.lookups,
+			parents = self.parents,
+			redirect = function(object)
+				return self.redirect[object] or object
+			end,
+		})
+		self.clock.internal[self.scene] = true
+		self.clock.particles:setNative(true)
 		for _, object in self.scene:GetDescendants() do
-			if object:IsA("Sound") and object.Playing then
-				self.soundStates[object] = {
+			if object:IsA("ParticleEmitter") then
+				self.clock.particles:track(object)
+			elseif object:IsA("Sound") and object.Playing then
+				self.clock.soundStates[object] = {
 					offset = object.TimePosition,
 					origin = 0,
 					speed = object.PlaybackSpeed,
@@ -568,14 +691,11 @@ return function(require)
 				{ time = event.Frame / data.FPS, event = event, phase = "Begin" }
 			)
 			if event.End then
-				table.insert(
-					self.due,
-					{
-						time = (event.Frame + event.Data.Duration) / data.FPS,
-						event = event,
-						phase = "End",
-					}
-				)
+				table.insert(self.due, {
+					time = (event.Frame + event.Data.Duration) / data.FPS,
+					event = event,
+					phase = "End",
+				})
 			end
 			for index, row in event.Data.Sounds or {} do
 				local name = event.Id .. ":" .. index
@@ -584,12 +704,14 @@ return function(require)
 				sound.SoundId = row.AudioId
 				sound.Volume = row.Volume
 				sound.PlaybackSpeed = row.Speed
-                sound.Looped = row.Looped == true
+				sound.Looped = row.Looped == true
 				sound.Parent = self.audioRoot
-				table.insert(
-					self.sounds,
-					{ sound = sound, start = event.Frame / data.FPS, speed = row.Speed or 1, data = row }
-				)
+				table.insert(self.sounds, {
+					sound = sound,
+					start = event.Frame / data.FPS,
+					speed = row.Speed or 1,
+					data = row,
+				})
 			end
 		end
 		table.sort(self.due, function(a, b)
@@ -601,6 +723,15 @@ return function(require)
 			end
 			return a.event.Id < b.event.Id
 		end)
+		if data.Afterimages and #data.Afterimages.Effects > 0 then
+			current()
+			if self.afterimages then
+				self.afterimages:bind(self.objects)
+			else
+				self.afterimages = Afterimages.new()
+				self.afterimages:prepare(self.package, data.Afterimages, self.objects, current)
+			end
+		end
 		self.letterbox = Letterbox.new(data, self.objects, sample)
 		self.loopWait = nil
 		self.Time, self.Frame = 0, 0
@@ -608,9 +739,19 @@ return function(require)
 		self:_visuals(0)
 	end
 	function Player:_release(keepAudio)
-		for _, connection in self.skinConnections or {} do connection:Disconnect() end
+		if self.afterimages then
+			if keepAudio then
+				self.afterimages:hide()
+			else
+				self.afterimages:destroy()
+				self.afterimages = nil
+			end
+		end
+		for _, connection in self.skinConnections or {} do
+			connection:Disconnect()
+		end
 		self.skinConnections, self.skinJoints = {}, {}
-  self:_clearShake()
+		self:_clearShake()
 		local errors = {}
 		local function safely(fn)
 			local ok, err = pcall(fn)
@@ -628,6 +769,7 @@ return function(require)
 			end
 		end
 		dispose("connection", "Disconnect")
+		dispose("clock", "destroy")
 		for _, entry in self.effects or {} do
 			safely(function()
 				for _, object in entry.object:GetDescendants() do
@@ -644,7 +786,7 @@ return function(require)
 		self.effects = {}
 		self.letterbox = nil
 		dispose("subtitles", "destroy")
- dispose("drawings", "destroy")
+		dispose("drawings", "destroy")
 		for _, root in self.data.Roots do
 			if root.Service and self.objects and self.objects[root.Id] then
 				safely(function()
@@ -686,7 +828,6 @@ return function(require)
 		end
 	end
 	function Player:Stop(reason)
-
 		self.generation += 1
 		local had = self.Status ~= "Stopped"
 		self.Status = "Stopped"
@@ -713,6 +854,9 @@ return function(require)
 		end
 		if self.Status == "Paused" then
 			self.Status = "Playing"
+			if self.clock then
+				self.clock.particles:setNative(true)
+			end
 			if self.loopWait == nil then
 				self:_audio(true)
 			end
@@ -758,14 +902,24 @@ return function(require)
 				table.insert(issues, id .. " (" .. status .. ")")
 			end
 			if #issues > 0 then
-				warn(`eclipse cutscene {self.package.Name}: some assets could not load, check experience permissions: {table.concat(issues, ", ")}`)
+				warn(
+					`eclipse cutscene {self.package.Name}: some assets could not load, check experience permissions: {table.concat(
+						issues,
+						", "
+					)}`
+				)
 			end
 			for _, entry in self.sounds do
 				if not entry.sound.IsLoaded then
-					warn(`eclipse cutscene {self.package.Name}: audio could not load: {entry.sound.SoundId}`)
+					warn(
+						`eclipse cutscene {self.package.Name}: audio could not load: {entry.sound.SoundId}`
+					)
 				end
 			end
 			self.Status = "Playing"
+			if self.clock then
+				self.clock.particles:setNative(true)
+			end
 			self:_pose(0)
 			if not self:_advance(0, false) then
 				return
@@ -799,7 +953,8 @@ return function(require)
 						for _, entry in self.sounds do
 							finish = math.max(
 								finish,
-								entry.start + SoundTiming.duration(entry.data, entry.sound.TimeLength, true)
+								entry.start
+									+ SoundTiming.duration(entry.data, entry.sound.TimeLength, true)
 							)
 						end
 						finish = math.min(finish, self.Duration)
@@ -842,6 +997,7 @@ return function(require)
 					if target >= finish then
 						if looping then
 							self.loopWait = 0
+							self.clock.particles:setNative(false, true)
 							self:_audio(false)
 						else
 							self:Stop("Completed")
@@ -866,6 +1022,7 @@ return function(require)
 			return self
 		end
 		self.Status = "Paused"
+		self.clock.particles:setNative(false, true)
 		self:_audio(false)
 		return self
 	end
@@ -902,10 +1059,12 @@ return function(require)
 				self.connection = connection
 				assert(ready, issue)
 			end
+			self.clock.particles:setNative(false)
 			if not self:_advance(target, true) then
 				return
 			end
 			self.Status = status
+			self.clock.particles:setNative(status == "Playing", status ~= "Playing")
 			self:_audio(status == "Playing")
 		end, debug.traceback)
 		if not ok and self.generation == generation then

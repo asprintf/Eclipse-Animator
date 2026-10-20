@@ -16,6 +16,7 @@ local Preferences = require("Preferences")
 local PresentationState = require("State")
 local PoseCache = require("cache")
 local TimelineRaw = require("RawState").Timeline
+local PoseMirror = require("PoseMirror")
 local Axis = {}
 
 local RunService = game:GetService("RunService")
@@ -329,7 +330,10 @@ local manipulationRigSnapshots = nil
 local manipulationIKSnapshots = nil
 
 local function captureManipulation(snapshots)
-	manipulationSnapshots = snapshots
+	manipulationSnapshots = PoseMirror.begin(snapshots, captureMotorSnapshot)
+	if PresentationState.manipulationMotors then
+		PoseMirror.append(PresentationState.manipulationMotors)
+	end
 	if
 		snapshots
 		and snapshots[1]
@@ -366,7 +370,7 @@ local function captureManipulation(snapshots)
 		end
 	end
 
-	ArmatureRuntime.beginDeferredEdit(snapshots)
+	ArmatureRuntime.beginDeferredEdit(manipulationSnapshots)
 end
 
 local GizmoMode = "Position"
@@ -689,10 +693,12 @@ local function snapMoveAmount(value)
 end
 
 local function rotationSnapStep()
-	if not (
-		UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
-		or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-	) then
+	if
+		not (
+			UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		)
+	then
 		return nil
 	end
 
@@ -1841,7 +1847,8 @@ function Axis:SetPropertyTarget(motor, group, keepSelection)
 					local targets = {}
 					for _, member in self._propertyGroup do
 						if member.Parent and member.Rig.Parent then
-							local frame = member.Rig:IsA("Attachment") and member.Rig.WorldCFrame or member.C0
+							local frame = member.Rig:IsA("Attachment") and member.Rig.WorldCFrame
+								or member.C0
 							table.insert(targets, { motor = member, frame = offset * frame })
 						end
 					end
@@ -2668,7 +2675,9 @@ function Axis:StartBlenderRotate(mousePos, useTrackball, showCircle)
 		rotateData.pivotPos,
 		blenderRotateTrackball,
 		showCircle and math.max(24, (mousePos - rotateData.screenCenter).Magnitude) or nil,
-		function() return blenderRotateMode end
+		function()
+			return blenderRotateMode
+		end
 	)
 
 	return true
@@ -3490,12 +3499,8 @@ function Axis:ProcessDrag(currentMouse)
 			for _, info in ipairs(dragData.dragAllMotors) do
 				local m = info.motor
 				if m and m.Part0 then
-					local newWorldCF = rotatedSnapshot(
-						info,
-						rotation,
-						pivotPos,
-						#dragData.dragAllMotors > 1
-					)
+					local newWorldCF =
+						rotatedSnapshot(info, rotation, pivotPos, #dragData.dragAllMotors > 1)
 					applySnapshotWorld(info, newWorldCF)
 				end
 			end
@@ -3512,9 +3517,7 @@ function Axis:ProcessDrag(currentMouse)
 			localYawAxis = localYawAxis.Unit
 			localPitchAxis = localPitchAxis.Unit
 
-			local rotationDelta = jointCF.Rotation:Inverse()
-				* rotation
-				* jointCF.Rotation
+			local rotationDelta = jointCF.Rotation:Inverse() * rotation * jointCF.Rotation
 
 			motor.C0 =
 				interactiveC0(motor, PivotSpace.rotate(motor, dragData.startMotorC0, rotationDelta))
@@ -3712,7 +3715,8 @@ function Axis:ProcessDrag(currentMouse)
 			end
 
 			local previousOffset = previousMouse and previousMouse - center
-			local previousVec = previousOffset and Vector3.new(previousOffset.X, -previousOffset.Y, 0)
+			local previousVec = previousOffset
+				and Vector3.new(previousOffset.X, -previousOffset.Y, 0)
 			dragData.rotationVector = currentVec
 			if not previousVec or previousVec.Magnitude <= 6 then
 				return
@@ -3730,10 +3734,15 @@ function Axis:ProcessDrag(currentMouse)
 			end
 
 			local direction = worldAxisDir:Dot(camera.CFrame.LookVector) > 0 and -1 or 1
-			dragData.rotationAngle += signedAngleAroundAxis(previousVec.Unit, currentVec.Unit, Vector3.zAxis) * direction
+			dragData.rotationAngle += signedAngleAroundAxis(
+				previousVec.Unit,
+				currentVec.Unit,
+				Vector3.zAxis
+			) * direction
 		end
 
-		local angle = snapRotationAmount(precision(dragData, "angle", dragData.rotationAngle, 1 / 30))
+		local angle =
+			snapRotationAmount(precision(dragData, "angle", dragData.rotationAngle, 1 / 30))
 
 		if dragData.dragAllMotors then
 			local centroidCF = CFrame.new(pivotPos)
@@ -3791,7 +3800,12 @@ function Axis:ProcessDrag(currentMouse)
 end
 
 function Axis:RefreshRotationModifiers()
-	if holdingAxis and dragData.lastRotationMouse and (dragData.mode == "Rotation" or dragData.isSpinCore) and dragData.rotationSnapStep ~= rotationSnapStep() then
+	if
+		holdingAxis
+		and dragData.lastRotationMouse
+		and (dragData.mode == "Rotation" or dragData.isSpinCore)
+		and dragData.rotationSnapStep ~= rotationSnapStep()
+	then
 		return self:ProcessDrag(dragData.lastRotationMouse)
 	end
 end
@@ -3933,7 +3947,9 @@ function Axis:CancelDrag()
 end
 
 function Axis:StopDrag()
-	if blenderRotateMode then RotationCursor.stop() end
+	if blenderRotateMode then
+		RotationCursor.stop()
+	end
 	ArmatureRuntime.endDeferredEdits()
 
 	local wasHolding = holdingAxis
@@ -3994,6 +4010,7 @@ function Axis:StopDrag()
 		self:StopBlenderRotate()
 	end
 
+	PoseMirror.finish()
 	manipulationSnapshots = nil
 	manipulationArmatureSnapshot = nil
 	manipulationRig = nil
@@ -4518,7 +4535,9 @@ function Axis:_updateAxisRender(dt)
 	end
 
 	if Preferences.get("ShowGizmos") == false then
-		if activeAxis then self:ClearAxis() end
+		if activeAxis then
+			self:ClearAxis()
+		end
 		return
 	end
 
@@ -4897,6 +4916,17 @@ function Axis:CleanupOrphans(keepInstance)
 				end
 			end
 		end
+	end
+end
+
+ 
+ 
+for _, method in { "ProcessDrag", "ProcessBlenderGrab", "ProcessBlenderRotate" } do
+	local process = Axis[method]
+	Axis[method] = function(self, ...)
+		local result = table.pack(process(self, ...))
+		PoseMirror.apply()
+		return table.unpack(result, 1, result.n)
 	end
 end
 

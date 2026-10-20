@@ -68,13 +68,10 @@ return function(require)
 					mesh:SetFaceColors(face, remap(state.colors, v[4]))
 				end
 			end
-			local link = Service:CreateMeshPartAsync(
-				Content.fromObject(mesh),
-				{
-					CollisionFidelity = Enum.CollisionFidelity.Box,
-					RenderFidelity = part.RenderFidelity,
-				}
-			)
+			local link = Service:CreateMeshPartAsync(Content.fromObject(mesh), {
+				CollisionFidelity = Enum.CollisionFidelity.Box,
+				RenderFidelity = part.RenderFidelity,
+			})
 			local size, texture = part.Size, part.TextureID
 			part:ApplyMesh(link)
 			part.Size = size

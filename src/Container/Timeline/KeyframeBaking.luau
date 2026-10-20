@@ -1,3 +1,4 @@
+--!native
 --!nocheck
 -- riftkuro
 
@@ -22,6 +23,20 @@ local BoneMotor = require("BoneMotor")
 local Parenting = require("Parenting")
 local LimbIK = require("LimbIK")
 local EventDependencies = require("EventDependencies")
+local PoseCache = require("cache")
+
+local modules = {}
+
+local function module(name)
+	local loaded = modules[name]
+	if not loaded then
+		loaded = require(name)
+		modules[name] = loaded
+	end
+
+	return loaded
+end
+
 local TimelineState = State.Timeline
 local TimelineConfig = State.Config
 local PlayheadDrag = State.PlayheadDrag
@@ -46,6 +61,8 @@ local CHANNEL_IDS = {
 	"scale_z",
 }
 local CFRAME_IDS = { "loc_x", "loc_y", "loc_z", "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
+local LOC_IDS = { "loc_x", "loc_y", "loc_z" }
+local AXES = { "x", "y", "z" }
 local QROT_IDS = { "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 local SCALE_IDS = { "scale_x", "scale_y", "scale_z" }
 
@@ -61,6 +78,8 @@ local scratchDisabled = {}
 local defaultDecomposedCache = setmetatable({}, { __mode = "k" })
 
 local motorListCache = setmetatable({}, { __mode = "k" })
+local posePlans = setmetatable({}, { __mode = "k" })
+local EMPTY_MOTORS = {}
 
 local function releaseMotorCache(entry)
 	if entry.released then
@@ -85,7 +104,7 @@ end
 
 local function getCachedMotorList(rig)
 	if Properties.propertyOnly(rig) then
-		return {}
+		return EMPTY_MOTORS
 	end
 
 	local entry = motorListCache[rig]
@@ -166,9 +185,10 @@ local function invalidateMotorListCache()
 	end
 
 	table.clear(motorListCache)
+	table.clear(posePlans)
 end
 
-local function getDefaultDecomposed(motor, decomposeFn, evaluationState)
+local function getDefaultDecomposed(motor, timeline, evaluationState)
 	local TimelineState = evaluationState or TimelineState
 	local defaultC0 = TimelineState.DefaultPose[motor] or motor.C0 or CFrame.new()
 	local cached = defaultDecomposedCache[motor]
@@ -176,7 +196,7 @@ local function getDefaultDecomposed(motor, decomposeFn, evaluationState)
 		return cached, defaultC0
 	end
 
-	cached = decomposeFn(defaultC0)
+	cached = timeline:DecomposeC0(defaultC0)
 	cached._cf = defaultC0
 	defaultDecomposedCache[motor] = cached
 	return cached, defaultC0
@@ -189,7 +209,9 @@ return function(Timeline)
 
 	function Timeline:SetDraggingPlayhead(state)
 		PlayheadDrag.draggingPlayhead = state and true or false
-        if not state then PlayheadDrag.playheadMouseOffsetX = 0 end
+		if not state then
+			PlayheadDrag.playheadMouseOffsetX = 0
+		end
 	end
 
 	local SNAP_PIXEL_THRESHOLD = 8
@@ -262,7 +284,7 @@ return function(Timeline)
 			return
 		end
 
-        if self:IsExportLocked() or not UserInputService.isPointerHeld() then
+		if self:IsExportLocked() or not UserInputService.isPointerHeld() then
 			self:SetDraggingPlayhead(false)
 			return
 		end
@@ -384,7 +406,7 @@ return function(Timeline)
 	end
 
 	local function indexedChannels(self, bucket, time, ids, populate, hasDisabled)
-		local cache = require("cache").poseCache()
+		local cache = PoseCache.poseCache()
 		if not cache or not cache.persistent then
 			return nil
 		end
@@ -452,9 +474,7 @@ return function(Timeline)
 			return TimelineState.DefaultPose[motor] or motor.C0, false
 		end
 
-		local defaultDecomposed, defaultC0 = getDefaultDecomposed(motor, function(cf)
-			return self:DecomposeC0(cf)
-		end, TimelineState)
+		local defaultDecomposed, defaultC0 = getDefaultDecomposed(motor, self, TimelineState)
 
 		local hasDisabled = false
 		if motor:GetAttribute("EclipseChannelDisabledAny") then
@@ -472,6 +492,17 @@ return function(Timeline)
 			if uniformFlag == nil then
 				uniformFlag = true
 				for _, keyData in pairs(bucket) do
+					 
+					 
+					if
+						keyData.Channels == nil
+						and typeof(keyData.C0) == "CFrame"
+						and not keyData.GraphOnly
+						and not keyData.WholePoseScale
+						and not Properties.is(keyData.Motor)
+					then
+						continue
+					end
 					self:EnsureChannelsPopulated(keyData)
 					local channels = keyData.Channels
 					if not channels then
@@ -761,7 +792,7 @@ return function(Timeline)
 				end
 
 				local locConsistent = true
-				for _, chId in ipairs({ "loc_x", "loc_y", "loc_z" }) do
+				for _, chId in ipairs(LOC_IDS) do
 					local pp = scratchPrevFrame[chId]
 					local nn = scratchNextFrame[chId]
 					if pp ~= pF or nn ~= nF then
@@ -792,7 +823,7 @@ return function(Timeline)
 				local rawA = math.clamp((time - pKd.Time) / (nKd.Time - pKd.Time), 0, 1)
 				local cf = Interp.cframe(bucket, pKd, nKd, rawA, "C0", loopEndTime)
 				if cf then
-					for _, axis in { "x", "y", "z" } do
+					for _, axis in AXES do
 						local id = "loc_" .. axis
 						local a = pKd.Channels and pKd.Channels[id]
 						local b = nKd.Channels and nKd.Channels[id]
@@ -807,12 +838,35 @@ return function(Timeline)
 		return self:ReconstructC0(scratchValues), true
 	end
 
+	function GraphCurves.sampleLegacyRotation(channel, time, loopEndTime)
+		local entry = channel.legacyEntry
+		local motor = channel[1].key.Motor
+		if not entry or not motor then
+			return nil
+		end
+
+		local context = entry.rotationEvaluation
+		if not context then
+			context = { _motorUniform = {}, _motorHasScale = {} }
+			entry.rotationEvaluation = context
+		end
+		context.DefaultPose = TimelineState.DefaultPose
+		local cf = evaluateLegacyMotorC0(Timeline, motor, time, loopEndTime, entry.legacy, context)
+		local Quaternion = module("Quaternion")
+		local q = Quaternion.fromCFrame(cf)
+		local reference = GraphCurves.quaternionReference(entry.legacy, time)
+		if reference then
+			q = Quaternion.alignSign(reference, q)
+		end
+		return q[channel.id:sub(6)]
+	end
+
 	local function evaluateLegacyScale(self, motor, time, loopEndTime, bucket)
 		if not bucket or not next(bucket) then
 			return nil
 		end
 
-		local cache = require("cache").poseCache()
+		local cache = PoseCache.poseCache()
 		if cache then
 			cache.scalePresence = cache.scalePresence or setmetatable({}, { __mode = "k" })
 		end
@@ -963,7 +1017,7 @@ return function(Timeline)
 			return value, keyed
 		end
 
-		if not bucketOverride and require("Layers").has(TimelineState) then
+		if not bucketOverride and module("Layers").has(TimelineState) then
 			return value, keyed
 		end
 
@@ -1003,7 +1057,7 @@ return function(Timeline)
 		evaluationState
 	)
 		local TimelineState = evaluationState or TimelineState
-		local Layers = require("Layers")
+		local Layers = module("Layers")
 		if not bucketOverride and Layers.has(TimelineState) then
 			return Layers.c0(self, motor, time, loopEndTime)
 		end
@@ -1040,6 +1094,11 @@ return function(Timeline)
 			TimelineState._evaluationBuckets[motor] = bucket
 		end
 
+		local complete = GraphCurves.fullTransform(bucket, time, motor, loopEndTime)
+		if complete then
+			return complete, true
+		end
+
 		local legacy = GraphCurves.legacyBucket(bucket)
 		local cf, keyed =
 			evaluateLegacyMotorC0(self, motor, time, loopEndTime, legacy, TimelineState)
@@ -1067,13 +1126,20 @@ return function(Timeline)
 			_motorHasScale = {},
 		}
 		self:EnsureTransformChannelStarts(motor, context)
+		local frozen = PoseCache.newFrozen()
+		local at = 0
+		local function evaluate()
+			return self:EvaluateMotorJointC0(motor, at, bucket, nil, context)
+		end
+
 		return function(time)
-			return self:EvaluateMotorJointC0(motor, time, bucket, nil, context)
+			at = time
+			return PoseCache.withFrozen(evaluate, frozen)
 		end
 	end
 
 	function Timeline:EvaluateMotorScale(motor, time, bucketOverride, loopEndTime)
-		local Layers = require("Layers")
+		local Layers = module("Layers")
 		if not bucketOverride and Layers.has(TimelineState) then
 			return Layers.scale(self, motor, time, loopEndTime)
 		end
@@ -1097,157 +1163,464 @@ return function(Timeline)
 		return GraphCurves.scale(bucket, time, scale, motor, loopEndTime)
 	end
 
-	function Timeline:ApplyPoseAtTime(rig, time, options)
-		time = self:GetPoseTime(time)
-		return require("cache").withPose(function()
-			return self:_ApplyPoseAtTimeCached(rig, time, options)
-		end)
+	local controlFreeRigs = setmetatable({}, { __mode = "k" })
+
+	local function nativeJointWorld(part)
+		local motor = TimelineState.MotorByPart[part]
+		return motor and Parenting.worldOf(motor, TimelineState.MotorByPart) or part.CFrame
 	end
 
-	function Timeline:_ApplyPoseAtTimeCached(rig, time, options)
-		return EventDependencies.withPose(function()
-			return require("Layers").withPose(self, time, function()
-				return self:_ApplyPoseAtTimeUnlayered(rig, time, options)
-			end)
-		end)
+	local function countEntries(map)
+		if not map then
+			return 0
+		end
+
+		local count = 0
+		for _ in map do
+			count += 1
+		end
+
+		return count
 	end
 
-	function Timeline:_ApplyPoseAtTimeUnlayered(rig, time, options)
-		if not rig then
-			return
+	local function refreshPlanTracks(plan, tracks)
+		local keys = plan.keys
+		local count = 0
+		local changed = false
+		for motor, bucket in tracks do
+			count += 1
+			local active = KeyframePolicy.activeBucket(bucket)
+			if keys[motor] ~= active then
+				keys[motor] = active
+				changed = true
+			end
 		end
 
-		TimelineState.LastPoseApplyClock = os.clock()
-
-		local loopEndTime = self:IsLooping() and self:GetPlaybackEndTime() or nil
-
-		local function getEvaluatedMotorC0(motor, sampleTime)
-			return self:EvaluateMotorC0(motor, sampleTime or time, nil, loopEndTime)
-		end
-
-		local function getEvaluatedPartScale(motor)
-			return self:EvaluateMotorScale(motor, time, nil, loopEndTime)
-		end
-
-		local propertyRigs = not (options and options.OnlyRig)
-				and self.refs.GetAllRigs
-				and self.refs.GetAllRigs()
-			or { rig }
-		local propertySamples = require("Target").propertySampleCache()
-		local placed = {}
-		for _, target in propertyRigs do
-			placed[target] = Properties.beginPose(target, TimelineState, time, loopEndTime, propertySamples)
-			require("Faces").apply(target, time, TimelineState.FPS)
-		end
-
-		local descendants = getCachedMotorList(rig)
-		local allRigs = not (options and options.OnlyRig)
-				and self.refs.GetAllRigs
-				and self.refs.GetAllRigs()
-			or nil
-		if allRigs and #allRigs > 1 then
-			local combined = {}
-			for _, otherRig in ipairs(allRigs) do
-				for _, m in ipairs(getCachedMotorList(otherRig)) do
-					table.insert(combined, m)
+		if changed or count ~= plan.trackCount then
+			plan.trackCount = count
+			for motor in keys do
+				if tracks[motor] == nil then
+					keys[motor] = nil
 				end
 			end
 
-			descendants = combined
+			return true
 		end
 
-		local propertyFiltered = {}
-		for _, motor in descendants do
-			if BoneMotor.isFacial(motor)
-				and not next(KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]) or {})
-				and not LimbIK.isDriven(motor, time)
-				and not require("Mods").entries(motor)
+		return false
+	end
+
+	local function motorMapChanged(plan, map)
+		local snapshot = plan.motorByPartSnapshot
+		local count = 0
+		for part, motor in map do
+			count += 1
+			if snapshot[part] ~= motor then
+				return true
+			end
+		end
+
+		return count ~= plan.motorByPartCount
+	end
+
+	local function planValid(plan, propertyRigs, listRigs, onlyRig, loopEndTime)
+		if
+			plan.revision ~= PoseCache.revision()
+			or plan.keyframes ~= TimelineState.Keyframes
+			or plan.defaultPose ~= TimelineState.DefaultPose
+			or plan.defaultWorldPose ~= TimelineState.DefaultWorldPose
+			or plan.parentingDefaults ~= TimelineState.ParentingDefaults
+			or plan.motorByPart ~= TimelineState.MotorByPart
+			or plan.loopEndTime ~= loopEndTime
+			or plan.onlyRig ~= onlyRig
+			or plan.modifiers ~= TimelineState.CurveModifiers
+			or plan.modifierCount ~= countEntries(TimelineState.CurveModifiers)
+			or #plan.rigs ~= #propertyRigs
+			or #plan.listRigs ~= #listRigs
+		then
+			return false
+		end
+
+		local rigs = plan.rigs
+		for index, target in ipairs(propertyRigs) do
+			if rigs[index] ~= target then
+				return false
+			end
+		end
+
+		local lists = plan.lists
+		rigs = plan.listRigs
+		for index, target in ipairs(listRigs) do
+			if rigs[index] ~= target or lists[index] ~= getCachedMotorList(target) then
+				return false
+			end
+		end
+
+		if motorMapChanged(plan, TimelineState.MotorByPart) then
+			return false
+		end
+
+		return not refreshPlanTracks(plan, TimelineState.Keyframes)
+	end
+
+	local function bucketHasControls(bucket)
+		if not bucket then
+			return false
+		end
+
+		for _, key in bucket do
+			if typeof(key.IK) == "boolean" or typeof(key.HS) == "boolean" then
+				return true
+			end
+		end
+
+		return false
+	end
+
+	local function rigControlFree(plan, target, list)
+		if ArmatureRuntime.isRig(target) then
+			return false
+		end
+
+		local entry = LimbIK.getRig(target)
+		if not entry then
+			return true
+		end
+
+		local keys = plan.keys
+		for _, motor in ipairs(list) do
+			if bucketHasControls(keys[motor]) then
+				return false
+			end
+		end
+
+		for _, motor in ipairs(entry.motors) do
+			if bucketHasControls(keys[motor]) then
+				return false
+			end
+		end
+
+		for _, chain in entry.chains do
+			if LimbIK.hasAnimationUncached(chain.owner) then
+				return false
+			end
+		end
+
+		return true
+	end
+
+	local function scaleAlwaysNil(bucket)
+		if module("Layers").has(TimelineState) then
+			return false
+		end
+
+		if not bucket then
+			return true
+		end
+
+		for _, key in bucket do
+			if key.BlenderCurve then
+				return false
+			end
+		end
+
+		local compiled = GraphCurves.compile(bucket)
+		local channels = compiled.channels
+		if channels.scale_x or channels.scale_y or channels.scale_z then
+			return false
+		end
+
+		local legacy = compiled.legacy
+		if legacy then
+			for _, keyData in legacy do
+				local channels = keyData.Channels
+				if channels then
+					for _, chId in ipairs(SCALE_IDS) do
+						local ch = channels[chId]
+						if ch and typeof(ch.Value) == "number" and math.abs(ch.Value - 1) > 1e-6 then
+							return false
+						end
+					end
+				end
+			end
+		end
+
+		return true
+	end
+
+	local function buildPosePlan(self, plan, propertyRigs, listRigs, onlyRig, loopEndTime)
+		plan.revision = PoseCache.revision()
+		plan.keyframes = TimelineState.Keyframes
+		plan.defaultPose = TimelineState.DefaultPose
+		plan.defaultWorldPose = TimelineState.DefaultWorldPose
+		plan.parentingDefaults = TimelineState.ParentingDefaults
+		plan.motorByPart = TimelineState.MotorByPart
+		plan.loopEndTime = loopEndTime
+		plan.onlyRig = onlyRig
+		plan.modifiers = TimelineState.CurveModifiers
+		plan.modifierCount = countEntries(TimelineState.CurveModifiers)
+
+		local rigs = plan.rigs
+		table.clear(rigs)
+		for index, target in ipairs(propertyRigs) do
+			rigs[index] = target
+		end
+
+		rigs = plan.listRigs
+		local lists = plan.lists
+		table.clear(rigs)
+		table.clear(lists)
+		for index, target in ipairs(listRigs) do
+			rigs[index] = target
+			lists[index] = getCachedMotorList(target)
+		end
+
+		local snapshot = plan.motorByPartSnapshot
+		table.clear(snapshot)
+		local count = 0
+		for part, motor in TimelineState.MotorByPart do
+			count += 1
+			snapshot[part] = motor
+		end
+
+		plan.motorByPartCount = count
+		table.clear(plan.keys)
+		plan.trackCount = -1
+		refreshPlanTracks(plan, TimelineState.Keyframes)
+
+		local Mods = module("Mods")
+		local base, kinds, owners, ids = plan.base, plan.kinds, plan.owners, plan.ids
+		table.clear(base)
+		table.clear(kinds)
+		table.clear(owners)
+		table.clear(ids)
+		for _, list in ipairs(lists) do
+			for _, motor in ipairs(list) do
+				local kind = 0
+				local owner, id = false, false
+				if BoneMotor.isFacial(motor) then
+					local bucket = plan.keys[motor]
+					if (not bucket or next(bucket) == nil) and not Mods.entries(motor) then
+						kind = 1
+					end
+				end
+
+				local name = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Name
+				local cameraOwner = (name == "FovPart" or name == "CamPart")
+					and CameraRig
+					and CameraRig.owner(motor)
+				local cameraId = cameraOwner
+					and (
+						CameraRig.isFov(motor) and "FieldOfView"
+						or CameraRig.isTransform(motor) and "CFrame"
+					)
+				if cameraId then
+					kind = 2
+					owner, id = cameraOwner, cameraId
+				end
+
+				local n = #base + 1
+				base[n], kinds[n], owners[n], ids[n] = motor, kind, owner, id
+			end
+		end
+
+		table.clear(plan.scaleStatic)
+		local controlFree = plan.controlFree
+		table.clear(controlFree)
+		local cleared = false
+		for index, target in ipairs(rigs) do
+			local free = rigControlFree(plan, target, lists[index])
+			controlFree[target] = free
+			if free and not controlFreeRigs[target] then
+				controlFreeRigs[target] = true
+				if not cleared then
+					cleared = true
+					LimbIK.clearLive()
+				end
+			elseif not free then
+				controlFreeRigs[target] = nil
+			end
+		end
+
+		plan.list = nil
+		plan.evaluator = nil
+	end
+
+	local function refreshPoseList(self, plan, time)
+		local base, kinds = plan.base, plan.kinds
+		local frameList = plan.frameList
+		table.clear(frameList)
+		local isObjectMotorActive = self.refs.IsObjectMotorActive
+		local n = 0
+		for index, motor in ipairs(base) do
+			local kind = kinds[index]
+			if kind == 1 then
+				if not LimbIK.isDriven(motor, time) then
+					continue
+				end
+			elseif kind == 2 then
+				if not Properties.enabled(plan.owners[index], plan.ids[index]) then
+					continue
+				end
+			end
+
+			if
+				isObjectMotorActive
+				and motor:GetAttribute("EclipseAddedObject") == true
+				and not isObjectMotorActive(motor)
 			then
 				continue
 			end
 
-			local name = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Name
-			local owner = (name == "FovPart" or name == "CamPart") and CameraRig and CameraRig.owner(motor)
-			local id = owner
-				and (
-					CameraRig.isFov(motor) and "FieldOfView"
-					or CameraRig.isTransform(motor) and "CFrame"
-				)
-			if not id or Properties.enabled(owner, id) then
-				table.insert(propertyFiltered, motor)
-			end
+			n += 1
+			frameList[n] = motor
 		end
 
-		descendants = propertyFiltered
-		local isObjectMotorActive = self.refs.IsObjectMotorActive
-		if isObjectMotorActive then
-			local filtered = table.create(#descendants)
-			for _, m in ipairs(descendants) do
-				if m:GetAttribute("EclipseAddedObject") ~= true or isObjectMotorActive(m) then
-					table.insert(filtered, m)
+		local list = plan.list
+		if list and plan.evaluator and #list == n then
+			local same = true
+			for index = 1, n do
+				if list[index] ~= frameList[index] then
+					same = false
+					break
 				end
 			end
 
-			descendants = filtered
+			if same then
+				return list
+			end
 		end
 
-		local evaluator
-		require("MasterControl").withPose(propertyRigs, function()
-			evaluator = Parenting.newEvaluator(
-				descendants,
-				KeyframePolicy.activeTracks(TimelineState.Keyframes),
-				TimelineState.DefaultPose,
-				TimelineState.DefaultWorldPose,
-				TimelineState.ParentingDefaults,
+		plan.list, plan.frameList = frameList, list or {}
+		plan.evaluator = Parenting.newEvaluator(
+			frameList,
+			plan.keys,
+			TimelineState.DefaultPose,
+			TimelineState.DefaultWorldPose,
+			TimelineState.ParentingDefaults,
+			plan.evaluateC0,
+			plan.loopEndTime
+		)
+		return frameList
+	end
 
-				function(motor, sampleTime)
-					return getEvaluatedMotorC0(motor, sampleTime)
-				end,
-				loopEndTime
-			)
-			local resolved = {}
-			for _, motor in ipairs(descendants) do
-				resolved[motor] = evaluator.localAt(motor, time)
+	local function createPosePlan(self, rig)
+		local plan = {
+			rig = rig,
+			single = { rig },
+			frame = 0,
+			rigs = {},
+			listRigs = {},
+			lists = {},
+			keys = {},
+			trackCount = -1,
+			motorByPartSnapshot = {},
+			motorByPartCount = 0,
+			base = {},
+			kinds = {},
+			owners = {},
+			ids = {},
+			frameList = {},
+			resolved = {},
+			placed = {},
+			scaleStatic = {},
+			controlFree = {},
+			jointSamples = setmetatable({}, { __mode = "k" }),
+			revision = -1,
+		}
+
+		plan.evaluateC0 = function(motor, sampleTime)
+			local at = sampleTime or plan.time
+			local rest = TimelineState.DefaultPose[motor]
+			if not rest or Properties.is(motor) then
+				return self:EvaluateMotorC0(motor, at, nil, plan.loopEndTime)
 			end
 
-			local CurveModifiers = require("Mods")
+			local saved = plan.jointSamples[motor]
+			if saved and saved.frame == plan.frame and saved.time == at and saved.rest == rest then
+				return saved.value, saved.keyed
+			end
+
+			local value, keyed = self:EvaluateMotorC0(motor, at, nil, plan.loopEndTime)
+			if saved then
+				saved.frame, saved.time, saved.rest, saved.value, saved.keyed =
+					plan.frame, at, rest, value, keyed
+			else
+				plan.jointSamples[motor] =
+					{ frame = plan.frame, time = at, rest = rest, value = value, keyed = keyed }
+			end
+
+			return value, keyed
+		end
+
+		plan.poseBody = function()
+			local time = plan.time
+			local loopEndTime = plan.loopEndTime
+			local evaluator = plan.evaluator
+			local descendants = plan.list
+			local resolved = plan.resolved
+			for index, motor in ipairs(descendants) do
+				resolved[index] = evaluator.localAt(motor, time)
+			end
+
+			local CurveModifiers = module("Mods")
 			local modifiersActive = CurveModifiers.any()
 			if modifiersActive then
-				for _, motor in ipairs(descendants) do
+				for index, motor in ipairs(descendants) do
 					if CurveModifiers.entries(motor) then
-						local modified = CurveModifiers.applyC0(motor, time, TimelineState.FPS, function(
-							sampleTime
+						local modified = CurveModifiers.applyC0(
+							motor,
+							time,
+							TimelineState.FPS,
+							function(sampleTime)
+								return evaluator.localAt(motor, sampleTime)
+							end,
+							plan.keys[motor]
 						)
-							return evaluator.localAt(motor, sampleTime)
-						end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
 						if modified then
-							resolved[motor] = modified
+							resolved[index] = modified
 						end
 					end
 				end
 			end
 
-			for _, motor in ipairs(descendants) do
+			local scaleStatic = plan.scaleStatic
+			local defaultSizes = TimelineState.DefaultSize
+			for index, motor in ipairs(descendants) do
 				local parented = LimbIK.isDriven(motor, time) or evaluator.isParentedAt(motor, time)
 				if motor:GetAttribute("TrackParent") ~= parented then
 					EventDependencies.poseAttribute(motor, "TrackParent", parented)
 				end
 
-				motor.C0 = resolved[motor]
+				motor.C0 = resolved[index]
 				local part = motor.Part1
-				local defaultSize = part and TimelineState.DefaultSize[part]
+				local defaultSize = part and defaultSizes[part]
 				if
 					part
 					and defaultSize
 					and not (typeof(motor) == "table" and motor.IsEclipseMasterControl)
 				then
-					local scale = getEvaluatedPartScale(motor)
+					local static = scaleStatic[motor]
+					if static == nil then
+						static = scaleAlwaysNil(plan.keys[motor])
+						scaleStatic[motor] = static
+					end
+
+					local scale
+					if not static then
+						scale = self:EvaluateMotorScale(motor, time, nil, loopEndTime)
+					end
+
 					if modifiersActive and CurveModifiers.entries(motor) then
-						local modified, any = CurveModifiers.applyScale(motor, time, TimelineState.FPS, function(
-							sampleTime
+						local modified, any = CurveModifiers.applyScale(
+							motor,
+							time,
+							TimelineState.FPS,
+							function(sampleTime)
+								return self:EvaluateMotorScale(motor, sampleTime, nil, loopEndTime)
+							end,
+							plan.keys[motor]
 						)
-							return self:EvaluateMotorScale(motor, sampleTime, nil, loopEndTime)
-						end, KeyframePolicy.activeBucket(TimelineState.Keyframes[motor]))
 						if any then
 							scale = modified
 						end
@@ -1277,25 +1650,23 @@ return function(Timeline)
 				end
 			end
 
-			local function applyRigControls(targetRig)
+			local controlFree = plan.controlFree
+			for _, targetRig in plan.listRigs do
 				if ArmatureRuntime.isRig(targetRig) then
 					ArmatureRuntime.setTime(targetRig, time)
 					ArmatureAnimation.applyProperties(targetRig, time * TimelineState.FPS)
 					ArmatureRuntime.evaluate(targetRig)
+				elseif controlFree[targetRig] then
+					local entry = LimbIK.getRig(targetRig)
+					if entry then
+						entry.torsoBaseWorld = nil
+					end
 				else
-					LimbIK.apply(targetRig, time, true, getEvaluatedMotorC0, evaluator.worldAt)
+					LimbIK.apply(targetRig, time, true, plan.evaluateC0, evaluator.worldAt)
 				end
 			end
 
-			if allRigs and #allRigs > 1 then
-				for _, targetRig in allRigs do
-					applyRigControls(targetRig)
-				end
-			else
-				applyRigControls(rig)
-			end
-
-			if not (options and options.SkipControls) then
+			if not plan.skipControls then
 				self:RefreshParentingControls(time, evaluator.isParentedAt, evaluator.childAt)
 				if self.refs.RefreshIKHierarchy then
 					self.refs.RefreshIKHierarchy()
@@ -1304,33 +1675,100 @@ return function(Timeline)
 				self:RefreshIKControls(time)
 				self:RefreshHeadStabilizerControls(time)
 			end
+		end
 
+		return plan
+	end
+
+	function Timeline:ApplyPoseAtTime(rig, time, options)
+		time = self:GetPoseTime(time)
+		return require("cache").withPose(function()
+			return self:_ApplyPoseAtTimeCached(rig, time, options)
 		end)
+	end
 
-		for _, target in propertyRigs do
-			require("PartRig").flush(target)
-			Properties.apply(target, TimelineState, time, loopEndTime, propertySamples, placed[target])
-		end
-
-		for _, target in propertyRigs do
-			require("Target").applied(target, time)
-		end
-
-		if not (options and options.OnlyRig) then
-			require("Origin").apply(self, time)
-		end
-
-		for _, target in propertyRigs do
-			require("NativeJoints").flush(target, function(part)
-				local motor = TimelineState.MotorByPart[part]
-				return motor and Parenting.worldOf(motor, TimelineState.MotorByPart) or part.CFrame
+	function Timeline:_ApplyPoseAtTimeCached(rig, time, options)
+		return EventDependencies.withPose(function()
+			return module("Layers").withPose(self, time, function()
+				return self:_ApplyPoseAtTimeUnlayered(rig, time, options)
 			end)
+		end)
+	end
+
+	function Timeline:_ApplyPoseAtTimeUnlayered(rig, time, options)
+		if not rig then
+			return
 		end
 
-		require("Target").appliedChildren(descendants, time, evaluator)
-		local lastCFrames = require("State").lastCFrames
+		local plan = posePlans[rig]
+		if not plan or plan.busy then
+			plan = createPosePlan(self, rig)
+			posePlans[rig] = plan
+		end
+
+		plan.busy = true
+		local Target = module("Target")
+		Target.beginPose()
+		TimelineState.LastPoseApplyClock = os.clock()
+
+		local loopEndTime = self:IsLooping() and self:GetPlaybackEndTime() or nil
+		local onlyRig = options and options.OnlyRig and true or false
+		local allRigs = not onlyRig and self.refs.GetAllRigs and self.refs.GetAllRigs() or nil
+		local propertyRigs = allRigs or plan.single
+		local listRigs = allRigs and #allRigs > 1 and allRigs or plan.single
+		if not planValid(plan, propertyRigs, listRigs, onlyRig, loopEndTime) then
+			buildPosePlan(self, plan, propertyRigs, listRigs, onlyRig, loopEndTime)
+		end
+
+		plan.frame += 1
+		plan.time = time
+		plan.skipControls = options and options.SkipControls and true or false
+
+		local propertySamples = Target.propertySampleCache()
+		local placed = plan.placed
+		table.clear(placed)
+		for _, target in propertyRigs do
+			placed[target] =
+				Properties.beginPose(target, TimelineState, time, loopEndTime, propertySamples)
+			module("Faces").apply(target, time, TimelineState.FPS)
+		end
+
+		local descendants = refreshPoseList(self, plan, time)
+		local evaluator = plan.evaluator
+		evaluator.reset()
+		module("MasterControl").withPose(propertyRigs, plan.poseBody)
+
+		for _, target in propertyRigs do
+			module("PartRig").flush(target)
+			Properties.apply(
+				target,
+				TimelineState,
+				time,
+				loopEndTime,
+				propertySamples,
+				placed[target]
+			)
+		end
+
+		for _, target in propertyRigs do
+			Target.applied(target, time)
+		end
+
+		if not onlyRig then
+			module("Origin").apply(self, time)
+		end
+
+		for _, target in propertyRigs do
+			module("NativeJoints").flush(target, nativeJointWorld)
+		end
+
+		Target.appliedChildren(descendants, time, evaluator)
+		local lastCFrames = module("State").lastCFrames
 		for _, motor in descendants do
 			lastCFrames[motor] = motor.C0
 		end
+
+		Target.completePose(propertyRigs, time)
+		plan.busy = false
 	end
 end

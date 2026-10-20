@@ -898,7 +898,7 @@ end
 
 local cameraMetadata = setmetatable({}, { __mode = "k" })
 
-function L.cameraMetadataBucket(raw, motor, time, field)
+function L.metadataBucket(raw, motor, time, field)
 	if not motor or not L.has(raw) then
 		return motor and raw.Keyframes[motor]
 	end
@@ -923,6 +923,7 @@ function L.cameraMetadataBucket(raw, motor, time, field)
 									"CamTrackTo",
 									"CamTargetParent",
 									"CamAttachTarget",
+									"IK",
 								}
 							do
 								if key[name] ~= nil then
@@ -941,6 +942,23 @@ function L.cameraMetadataBucket(raw, motor, time, field)
 	end
 
 	return source
+end
+
+ 
+ 
+local function sampledKey(source, physics)
+	local key = {}
+	for name, value in source do
+		if
+			name ~= "Channels"
+			and name ~= "GraphCurves"
+			and name ~= "ChannelPoseC0"
+			and (physics or name ~= "BlenderCurve" and name ~= "BlenderSource")
+		then
+			key[name] = clone(value, name)
+		end
+	end
+	return key
 end
 
 local function sampleTracks(timeline, time, scope)
@@ -970,7 +988,7 @@ local function sampleTracks(timeline, time, scope)
 			local previous, following = require("Parenting").bounds(bucket, time)
 			local source = previous or following
 			if source then
-				local key = clone(source)
+				local key = sampledKey(source, true)
 				key.Frame = time * raw.FPS
 				key.Time = time
 				key.Motor = motor
@@ -1023,7 +1041,7 @@ local function sampleTracks(timeline, time, scope)
 		end
 
 		local dominant = L.dominant(raw, motor, time)
-		local key = dominant and clone(dominant) or {}
+		local key = dominant and sampledKey(dominant, false) or {}
 		key.Frame = time * raw.FPS
 		key.Time = time
 		key.Motor = motor
@@ -1040,6 +1058,13 @@ local function sampleTracks(timeline, time, scope)
 		key.EasingStyle = "Linear"
 		key.EasingDirection = "In"
 		key.HandleType = "Vector"
+		local ik = L.metadataBucket(raw, motor, time, "IK")
+		if ik then
+			local enabled, switches = require("LimbIK").isEnabled(motor, time, ik)
+			if #switches > 0 then
+				key.IK = enabled
+			end
+		end
 		local camera = require("CameraRig")
 		if camera.isTransform(motor) then
 			key.CamTrackTo = require("Target").weight(camera.owner(motor), time)

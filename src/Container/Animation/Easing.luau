@@ -20,7 +20,8 @@ local DYNAMIC_STYLES = {
 }
 
 local function finite(value, fallback)
-	return type(value) == "number" and value == value and math.abs(value) < 1e4 and value or fallback
+	return type(value) == "number" and value == value and math.abs(value) < 1e4 and value
+		or fallback
 end
 
 local function bezierAlpha(t, x1, y1, x2, y2)

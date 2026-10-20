@@ -192,7 +192,11 @@ function Snapshot.new(rigs, raw, surfaces)
 		visiting[part] = true
 		local parent = jointFrame(values.Part0[1], visiting)
 		visiting[part] = nil
-		return parent and parent * values.C0[1] * (values.Transform and values.Transform[1] or CFrame.identity) * values.C1[1]:Inverse()
+		return parent
+			and parent
+				* values.C0[1]
+				* (values.Transform and values.Transform[1] or CFrame.identity)
+				* values.C1[1]:Inverse()
 	end
 
 	function self:matches()
@@ -232,10 +236,17 @@ function Snapshot.new(rigs, raw, surfaces)
 							or normalized.LookVector:Dot(previous.LookVector) < 0.999999
 							or normalized.UpVector:Dot(previous.UpVector) < 0.999999
 						then
-							local expected = key == "CFrame" and object:IsA("BasePart") and self.joints[object] and jointFrame(object, {})
+							local expected = key == "CFrame"
+								and object:IsA("BasePart")
+								and self.joints[object]
+								and jointFrame(object, {})
 							if expected then
 								local canonical = expected:Orthonormalize()
-								if (value.Position - expected.Position).Magnitude <= tolerance and normalized.LookVector:Dot(canonical.LookVector) >= 0.999999 and normalized.UpVector:Dot(canonical.UpVector) >= 0.999999 then
+								if
+									(value.Position - expected.Position).Magnitude <= tolerance
+									and normalized.LookVector:Dot(canonical.LookVector) >= 0.999999
+									and normalized.UpVector:Dot(canonical.UpVector) >= 0.999999
+								then
 									continue
 								end
 							end

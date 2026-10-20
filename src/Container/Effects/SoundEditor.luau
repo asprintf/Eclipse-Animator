@@ -66,16 +66,39 @@ function SoundEditor.bind(refs)
 		UDim2.fromOffset(104, 26)
 	)
 
-    local loopButton = button(page, "LoopSound", "Loop Off", UDim2.fromOffset(296, 83), UDim2.fromOffset(54, 26))
-    loopButton.TextSize = 10
-    loopButton:SetAttribute("Tooltip", "Repeat this sound until its end frame or timeline playback stops")
+	local loopButton =
+		button(page, "LoopSound", "Loop Off", UDim2.fromOffset(296, 83), UDim2.fromOffset(54, 26))
+	loopButton.TextSize = 10
+	loopButton:SetAttribute(
+		"Tooltip",
+		"Repeat this sound until its end frame or timeline playback stops"
+	)
 	local trimFields, paintedTrim = {}, {}
-	for i, definition in { { "StartOffset", "Trim start (s)" }, { "PlayDuration", "End frame" }, { "FadeIn", "Fade in (s)" }, { "FadeOut", "Fade out (s)" } } do
+	for i, definition in
+		{
+			{ "StartOffset", "Trim start (s)" },
+			{ "PlayDuration", "End frame" },
+			{ "FadeIn", "Fade in (s)" },
+			{ "FadeOut", "Fade out (s)" },
+		}
+	do
 		local x, y = (i - 1) % 2 * 178, 115 + math.floor((i - 1) / 2) * 46
-		label(page, definition[1] .. "Label", definition[2], UDim2.fromOffset(x, y), UDim2.fromOffset(170, 16))
-		local input = box(page, definition[1], "", UDim2.fromOffset(x, y + 18), UDim2.fromOffset(170, 24))
+		label(
+			page,
+			definition[1] .. "Label",
+			definition[2],
+			UDim2.fromOffset(x, y),
+			UDim2.fromOffset(170, 16)
+		)
+		local input =
+			box(page, definition[1], "", UDim2.fromOffset(x, y + 18), UDim2.fromOffset(170, 24))
 		input.PlaceholderText = definition[1] == "PlayDuration" and "Full sound" or "0"
-		input:SetAttribute("Tooltip", definition[1] == "PlayDuration" and "Timeline end frame; blank plays the full sound. Moves with the event." or definition[2])
+		input:SetAttribute(
+			"Tooltip",
+			definition[1] == "PlayDuration"
+					and "Timeline end frame; blank plays the full sound. Moves with the event."
+				or definition[2]
+		)
 		trimFields[definition[1]] = input
 	end
 	local function current()
@@ -123,10 +146,14 @@ function SoundEditor.bind(refs)
 		volume.Text = tostring(sound.Volume)
 		for field, input in trimFields do
 			local value = Timing.seconds(sound[field])
-			input.Text = field == "PlayDuration" and (value > 0 and tostring(math.round(refs.event().Frame + value * refs.timeline:GetState().FPS)) or "") or string.format("%.2f", value)
+			input.Text = field == "PlayDuration"
+					and (value > 0 and tostring(
+						math.round(refs.event().Frame + value * refs.timeline:GetState().FPS)
+					) or "")
+				or string.format("%.2f", value)
 			paintedTrim[field] = input.Text
 		end
-        loopButton.Text = sound.Looped and "Loop On" or "Loop Off"
+		loopButton.Text = sound.Looped and "Loop On" or "Loop Off"
 		localFile.Text = LocalAudio.is(sound.AudioId)
 				and not LocalAudio.resolve(sound.AudioId)
 				and "Reselect Audio"
@@ -143,16 +170,25 @@ function SoundEditor.bind(refs)
 
 	local function flushTrim(field)
 		local input = trimFields[field]
-		if input.Text == paintedTrim[field] then return end
+		if input.Text == paintedTrim[field] then
+			return
+		end
 		local value = tonumber(input.Text)
 		if field == "PlayDuration" then
 			if input.Text:match("^%s*$") then
 				edit(field, 0)
 			elseif value and value > refs.event().Frame and value < math.huge then
-				edit(field, Timing.seconds((math.round(value) - refs.event().Frame) / refs.timeline:GetState().FPS))
+				edit(
+					field,
+					Timing.seconds(
+						(math.round(value) - refs.event().Frame) / refs.timeline:GetState().FPS
+					)
+				)
 			end
 		else
-			if value and value == value and math.abs(value) < math.huge then edit(field, Timing.seconds(value)) end
+			if value and value == value and math.abs(value) < math.huge then
+				edit(field, Timing.seconds(value))
+			end
 		end
 	end
 	function editor.flush()
@@ -160,14 +196,20 @@ function SoundEditor.bind(refs)
 			return
 		end
 
-		for field in trimFields do flushTrim(field) end
+		for field in trimFields do
+			flushTrim(field)
+		end
 		local value = tonumber(volume.Text)
 		if value and value == value and math.abs(value) < math.huge then
 			edit("Volume", Data.volume(value))
 		end
 
 		local duration = Timing.seconds(current().PlayDuration)
-		trimFields.PlayDuration.Text = duration > 0 and tostring(math.round(refs.event().Frame + duration * refs.timeline:GetState().FPS)) or ""
+		trimFields.PlayDuration.Text = duration > 0
+				and tostring(
+					math.round(refs.event().Frame + duration * refs.timeline:GetState().FPS)
+				)
+			or ""
 		paintedTrim.PlayDuration = trimFields.PlayDuration.Text
 		volume.Text = tostring(current().Volume)
 		local id = audio.Text ~= paintedAudioText and Data.asset(audio.Text)
@@ -200,16 +242,24 @@ function SoundEditor.bind(refs)
 	end
 
 	for field, input in trimFields do
-		require("NumericInput").connect(input, { step = field == "PlayDuration" and 1 or 0.1, min = 0, integer = field == "PlayDuration" }, function()
-			flushTrim(field)
-			refs.commit()
-			paint()
-		end)
+		require("NumericInput").connect(
+			input,
+			{
+				step = field == "PlayDuration" and 1 or 0.1,
+				min = 0,
+				integer = field == "PlayDuration",
+			},
+			function()
+				flushTrim(field)
+				refs.commit()
+				paint()
+			end
+		)
 	end
-    loopButton.Activated:Connect(function()
-        edit("Looped", not current().Looped)
-        paint()
-    end)
+	loopButton.Activated:Connect(function()
+		edit("Looped", not current().Looped)
+		paint()
+	end)
 	test.Activated:Connect(function()
 		if refs.session.closing then
 			return

@@ -444,6 +444,27 @@ function Curve.attach(sparse, dense, authored, frames, sources, fps, budget)
 end
 
 function Curve.evaluate(bucket, time)
+	if not bucket then
+		return
+	end
+	local cache = require("cache").poseCache()
+	if cache and cache.persistent then
+		cache.blenderPresence = cache.blenderPresence or setmetatable({}, { __mode = "k" })
+		local present = cache.blenderPresence[bucket]
+		if present == nil then
+			present = false
+			for _, key in bucket do
+				if key.BlenderCurve then
+					present = true
+					break
+				end
+			end
+			cache.blenderPresence[bucket] = present
+		end
+		if not present then
+			return
+		end
+	end
 	local previous, following = Parenting.bounds(bucket, time)
 	local curve = previous and previous.BlenderCurve
 	if not curve or not curve.samples or not following or following.Time <= previous.Time then

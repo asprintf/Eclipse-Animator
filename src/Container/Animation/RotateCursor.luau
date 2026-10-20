@@ -190,7 +190,8 @@ local function setGuideLength(length)
 
 	if visibleDashCount > 0 then
 		dashes[visibleDashCount].Size = UDim2.fromOffset(DASH_LENGTH, 2)
-		dashes[visibleDashCount].Position = UDim2.fromOffset((visibleDashCount - 1) * DASH_PITCH + DASH_LENGTH * 0.5, 0)
+		dashes[visibleDashCount].Position =
+			UDim2.fromOffset((visibleDashCount - 1) * DASH_PITCH + DASH_LENGTH * 0.5, 0)
 	end
 
 	if count > 0 then
@@ -348,7 +349,8 @@ function RotationCursor.destroy()
 		gui:Destroy()
 	end
 
-	gui, cursor, guide, normalIcon, trackballIcon, circle, readout = nil, nil, nil, nil, nil, nil, nil
+	gui, cursor, guide, normalIcon, trackballIcon, circle, readout =
+		nil, nil, nil, nil, nil, nil, nil
 	table.clear(dashes)
 	visibleDashCount = 0
 	pluginMouse = nil

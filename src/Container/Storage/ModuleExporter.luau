@@ -211,15 +211,21 @@ function Exporter.open()
 	local last = field("EndFrame", math.max(1, timeline:GetMaxFrame()), 148, 264, 106)
 	local timing = label("Timing", raw.FPS .. " FPS \u{00B7} from frame 0", 266, 264, 212, 28)
 	timing.TextTransparency = 0.3
-	local extraButton, extraLabel = button("ExtraFiles", "EXTRA FILES\u{2026}", 0, 302, 170, function()
-		if window.busy then
-			return
-		end
+	local extraButton, extraLabel = button(
+		"ExtraFiles",
+		"EXTRA FILES\u{2026}",
+		0,
+		302,
+		170,
+		function()
+			if window.busy then
+				return
+			end
 
-		expanded = not expanded
-		relayout()
-	end
-)
+			expanded = not expanded
+			relayout()
+		end
+	)
 	local extras = Tool.make("Frame", body, "ExtraFilesPanel", {
 		Position = UDim2.fromOffset(0, 338),
 		Size = UDim2.fromOffset(478, 108),

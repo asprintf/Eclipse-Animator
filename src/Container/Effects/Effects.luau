@@ -86,6 +86,16 @@ local function park(model)
 	return true
 end
 
+local function loadStep()
+	local state = refs and refs.State
+	local step = state and state.ProjectWorkStep
+	if step and state.LoadingProject and state.ProjectLoadThread == coroutine.running() then
+		return step
+	end
+
+	return nil
+end
+
 function Effects.parkAll()
 	local targets = {}
 	for model in tracked do
@@ -93,8 +103,14 @@ function Effects.parkAll()
 	end
 
 	local parent = refs and refs.EffectsWorldParent or workspace
-	for _, v in parent:GetDescendants() do
-		if Objects.is(v) and not v:IsDescendantOf(parked()) then
+	local step = loadStep()
+	local storage = parked()
+	for index, v in parent:GetDescendants() do
+		if step and index % 4096 == 0 then
+			step()
+		end
+
+		if Objects.is(v) and not v:IsDescendantOf(storage) then
 			targets[v] = true
 		end
 	end
@@ -146,6 +162,9 @@ function Effects.resolveCamera(id)
 end
 
 function Effects.validateForProject(value)
+	if value.kind == "Afterimage" then
+		return require("Afterimages").validate(value)
+	end
 	local v = Model.validate(value)
 	if v.kind == "Camera Shake" then
 		v.shakeEnvelope = value.shakeEnvelope == true
@@ -536,6 +555,9 @@ local preparedImages = {}
 local prepareWarning, prepareWarnedAt
 
 function Effects.prepare(isCurrent)
+	if not require("Afterimages").prepare(isCurrent) then
+		return false
+	end
 	if not isCurrent() then
 		return false
 	end
@@ -612,6 +634,11 @@ function Effects.prepare(isCurrent)
 end
 
 function Effects.seed(model, value)
+	if value.kind == "Afterimage" then
+		local motor = Properties.enable(model, "Enabled", true, Raw.Timeline)
+		Raw.Timeline.Keyframes[motor] = { [0] = makeKey(motor, true, 0) }
+		return
+	end
 	local raw = Raw.Timeline
 	local solid = value.kind == "Letterbox" and value.style == "Solid"
 	if solid then
@@ -966,6 +993,7 @@ function Effects.step()
 	end
 
 	tracked = present
+	require("Afterimages").step(present, active, Raw.Timeline.CurrentTime * Raw.Timeline.FPS)
 	for model in present do
 		if not active then
 			parkedAny = park(model) or parkedAny
@@ -983,7 +1011,7 @@ function Effects.step()
 		end
 
 		local enabled = active and Organization.isEnabled(model) and Objects.read(model, "Enabled")
-		if Objects.kind(model) == "Camera Shake" then
+		if Objects.kind(model) == "Camera Shake" or Objects.kind(model) == "Afterimage" then
 			continue
 		end
 
@@ -991,8 +1019,15 @@ function Effects.step()
 			local camera = Effects.resolveCamera(model:GetAttribute("EffectCameraId"))
 			if camera then
 				Objects.follow(model, {
-					cf = Camera.viewFrame(camera.rig, nil, refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)) * Effects.shake(nil, false, camera.rig),
-					fov = Camera.fov(camera.rig, refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)),
+					cf = Camera.viewFrame(
+						camera.rig,
+						nil,
+						refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)
+					) * Effects.shake(nil, false, camera.rig),
+					fov = Camera.fov(
+						camera.rig,
+						refs.State.Timeline:GetPoseTime(Raw.Timeline.CurrentTime)
+					),
 				}, Raw.Timeline)
 			end
 
@@ -1036,6 +1071,14 @@ function Effects.step()
 end
 
 function Effects.write(save)
+	for _, model in refs.State.getAllRigs() do
+		if require("AfterimageBinding").is(model) then
+			local target = require("AfterimageBinding").target(model)
+			if target then
+				require("AfterimageBinding").save(model, target, refs.State.getAllRigs())
+			end
+		end
+	end
 	if next(Raw.Timeline.ScreenEffects or {}) then
 		Chunks.write(save, "EclipseScreenEffects", Http:JSONEncode(Raw.Timeline.ScreenEffects))
 	end
@@ -1069,8 +1112,13 @@ function Effects.restoreObjects(save)
 	end
 
 	local existing = {}
+	local step = loadStep()
 	for _, scope in { refs.EffectsWorldParent or workspace, parked() } do
-		for _, v in scope:GetDescendants() do
+		for index, v in scope:GetDescendants() do
+			if step and index % 4096 == 0 then
+				step()
+			end
+
 			if Objects.is(v) and v:GetAttribute("EclipseTrackId") then
 				existing[v:GetAttribute("EclipseTrackId")] = v
 			end
@@ -1101,6 +1149,7 @@ function Effects.restoreObjects(save)
 end
 
 function Effects.load(save)
+	require("Afterimages").clear()
 	generation += 1
 	if refs and refs.State.EffectsWindow then
 		refs.State.EffectsWindow.close(true)
@@ -1141,6 +1190,7 @@ end
 function Effects.setPreview() end
 
 function Effects.destroy()
+	require("Afterimages").destroy()
 	phaseCaches = setmetatable({}, { __mode = "k" })
 	Camera.viewOffset = nil
 	if connection then
@@ -1166,6 +1216,7 @@ end
 function Effects.init(options)
 	Effects.destroy()
 	refs = options
+	require("Afterimages").init(options)
 	refs.State.ScreenEffects = Effects
 	Camera.viewOffset = function(camera, time)
 		return Effects.shake(time, false, camera)

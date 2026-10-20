@@ -10,7 +10,7 @@ local WindowFX = require("WindowFX")
 
 local Visibility = require("Visibility")
 local State = require("State")
-local PluginShell = { ReleaseVersion = "v1.0969" }
+local PluginShell = { ReleaseVersion = "v1.0974" }
 
 local attached = false
 local attachedSource, mainGui, helpersGui
@@ -32,9 +32,13 @@ function PluginShell.destroy(keepToolbar)
 	local plugin = attachedPlugin
 	attachedPlugin = nil
 	if plugin then
-		pcall(function() plugin:Deactivate() end)
+		pcall(function()
+			plugin:Deactivate()
+		end)
 	end
-	if keepToolbar then return end
+	if keepToolbar then
+		return
+	end
 	for _, button in ownedButtons do
 		pcall(button.Destroy, button)
 	end
@@ -80,8 +84,9 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 		EclipseUI:WaitForChild("Frame"):WaitForChild("Components"):WaitForChild("Alert")
 
 	local token = game:GetService("HttpService"):GenerateGUID(false)
-	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental" or "Animator"
-	local build = PluginShell.ReleaseVersion .. "-10-18-2026"
+	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental"
+		or "Animator"
+	local build = PluginShell.ReleaseVersion .. "-10-20-2026"
 	eclipseScript:SetAttribute("EclipseReleaseVersion", PluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", PluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, EclipseUI, MiscUI
@@ -102,17 +107,19 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	local toolbar = launcher and launcher.toolbar or plugin:CreateToolbar("Eclipse " .. edition)
 	ownedToolbar = toolbar
 
-	local button = launcher and launcher.buttons[1] or toolbar:CreateButton(
-		"Eclipse " .. edition,
-		"Open Eclipse " .. edition .. " · " .. build,
-		"rbxassetid://126656292244944"
-	)
+	local button = launcher and launcher.buttons[1]
+		or toolbar:CreateButton(
+			"Eclipse " .. edition,
+			"Open Eclipse " .. edition .. " · " .. build,
+			"rbxassetid://126656292244944"
+		)
 
-	local miscButton = launcher and launcher.buttons[2] or toolbar:CreateButton(
-		"Rig Tools",
-		"Open " .. edition .. " Rig Tools · " .. build,
-		"rbxassetid://93890335549588"
-	)
+	local miscButton = launcher and launcher.buttons[2]
+		or toolbar:CreateButton(
+			"Rig Tools",
+			"Open " .. edition .. " Rig Tools · " .. build,
+			"rbxassetid://93890335549588"
+		)
 
 	table.insert(ownedButtons, button)
 	table.insert(ownedButtons, miscButton)
@@ -173,9 +180,13 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	end
 
 	local function launch(index, control, callback)
-		if launcher then launcher.handlers[index] = callback end
+		if launcher then
+			launcher.handlers[index] = callback
+		end
 		connect(control.Click, function()
-			if not launcher or launcher.ready then callback() end
+			if not launcher or launcher.ready then
+				callback()
+			end
 		end)
 	end
 	launch(1, button, function()
@@ -307,7 +318,12 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 		State.setWorkspaceSelection(false, false, true)
 		updatePluginState()
 		task.defer(function()
-			if ownedToolbar and EclipseUI.Parent and EclipseUI.Enabled and PluginActiveBool.Value then
+			if
+				ownedToolbar
+				and EclipseUI.Parent
+				and EclipseUI.Enabled
+				and PluginActiveBool.Value
+			then
 				State.setWorkspaceSelection(false, false, true)
 				updatePluginState()
 			end

@@ -19,7 +19,6 @@ local OUTLINE_COLOR = Color3.fromRGB(69, 41, 93)
 local MARKER_PIXEL_RADIUS = 9
 local SELECTED_PIXEL_RADIUS = 12
 
-
 local function create(className, properties, children)
 	local instance = Instance.new(className)
 	for key, value in properties or {} do
@@ -147,24 +146,29 @@ function SetupSession.new(controller, motor, rig)
 	self.markers = {}
 	self.connections = {}
 	self.closed = false
-    self.undoStack, self.redoStack = {}, {}
+	self.undoStack, self.redoStack = {}, {}
 	return self
 end
 
 function SetupSession:start()
-    self.wasPresentationHidden = self.state.PresentationHidden == true
-    require("DockHost").setSuppressed(true)
-    require("Visibility").setHidden(true)
-    local selection = game:GetService("Selection")
-    self.studioSelection = selection:Get()
-    table.insert(self.connections, selection.SelectionChanged:Connect(function()
-        if not self.closed and #selection:Get() > 0 then selection:Set({}) end
-    end))
-    selection:Set({})
+	self.wasPresentationHidden = self.state.PresentationHidden == true
+	require("DockHost").setSuppressed(true)
+	require("Visibility").setHidden(true)
+	local selection = game:GetService("Selection")
+	self.studioSelection = selection:Get()
+	table.insert(
+		self.connections,
+		selection.SelectionChanged:Connect(function()
+			if not self.closed and #selection:Get() > 0 then
+				selection:Set({})
+			end
+		end)
+	)
+	selection:Set({})
 	local limbSize = self.part.Size
 	self.pointRadius = math.clamp(math.min(limbSize.X, limbSize.Y, limbSize.Z) * 0.12, 0.03, 0.25)
 	self.interfaceScale = interfaceScale(self.controller.refs.ScreenGui)
-    self.partCFrame = self.part.CFrame
+	self.partCFrame = self.part.CFrame
 	self.sceneModel = create("Model", { Name = "EclipseLimbIKSetup", Archivable = false })
 
 	self.guiFolder = create("Folder", { Name = "EclipseLimbIKSetupGui", Archivable = false })
@@ -181,7 +185,6 @@ function SetupSession:start()
 	self.sceneModel.Parent = workspace
 	self.guiFolder.Parent = CoreGui
 
-
 	self:selectPoint(self.markers[1])
 	self:refreshLink()
 
@@ -194,24 +197,44 @@ function SetupSession:start()
 			end
 
 			self:syncPart()
-            if self.grab then self:updateGrab(Input:GetViewportMouseLocation()) end
+			if self.grab then
+				self:updateGrab(Input:GetViewportMouseLocation())
+			end
 			self:fitMarkers()
 		end)
 	)
-	table.insert(self.connections, self.controller.refs.ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
-		if not self.controller.refs.ScreenGui.Enabled then self:exit() end
-	end))
-    table.insert(self.connections, Input.InputBegan:Connect(function(input)
-        self:input(input)
-    end))
-    table.insert(self.connections, Input.WindowFocusReleased:Connect(function()
-        self:finishEdit(true)
-    end))
-    table.insert(self.connections, Input.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 and self.editBefore and not self.grab then
-            self:finishEdit(false)
-        end
-    end))
+	table.insert(
+		self.connections,
+		self.controller.refs.ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+			if not self.controller.refs.ScreenGui.Enabled then
+				self:exit()
+			end
+		end)
+	)
+	table.insert(
+		self.connections,
+		Input.InputBegan:Connect(function(input)
+			self:input(input)
+		end)
+	)
+	table.insert(
+		self.connections,
+		Input.WindowFocusReleased:Connect(function()
+			self:finishEdit(true)
+		end)
+	)
+	table.insert(
+		self.connections,
+		Input.InputEnded:Connect(function(input)
+			if
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				and self.editBefore
+				and not self.grab
+			then
+				self:finishEdit(false)
+			end
+		end)
+	)
 	self:fitMarkers()
 
 	return true
@@ -229,16 +252,20 @@ function SetupSession:fitMarkers()
 end
 
 function SetupSession:syncPart()
-    local current = self.part.CFrame
-    if current == self.partCFrame then return end
-    local delta = current * self.partCFrame:Inverse()
-    for _, marker in self.markers do
-        marker:setPosition(delta:PointToWorldSpace(marker:getPosition()))
-    end
-    self.dragOrigin = nil
-    if self.grab then self.grab.origin = delta:PointToWorldSpace(self.grab.origin) end
-    self.partCFrame = current
-    self:refreshLink()
+	local current = self.part.CFrame
+	if current == self.partCFrame then
+		return
+	end
+	local delta = current * self.partCFrame:Inverse()
+	for _, marker in self.markers do
+		marker:setPosition(delta:PointToWorldSpace(marker:getPosition()))
+	end
+	self.dragOrigin = nil
+	if self.grab then
+		self.grab.origin = delta:PointToWorldSpace(self.grab.origin)
+	end
+	self.partCFrame = current
+	self:refreshLink()
 end
 
 function SetupSession:buildPanel(screen, name, size, anchor, position)
@@ -258,29 +285,78 @@ end
 
 function SetupSession:buildOverlay()
 	const screenGui = self.controller.refs.ScreenGui
-	const screen = create("ScreenGui", { Name = "Overlay", DisplayOrder = (screenGui and screenGui.DisplayOrder or 0) + 20,
-		IgnoreGuiInset = false, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	const screen = create(
+		"ScreenGui",
+		{
+			Name = "Overlay",
+			DisplayOrder = (screenGui and screenGui.DisplayOrder or 0) + 20,
+			IgnoreGuiInset = false,
+			ResetOnSpawn = false,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		}
+	)
 	create("UIScale", { Scale = self.interfaceScale }).Parent = screen
-	const panel = self:buildPanel(screen, "SetupBar", Vector2.new(520, 76), Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -16))
+	const panel = self:buildPanel(
+		screen,
+		"SetupBar",
+		Vector2.new(520, 76),
+		Vector2.new(0.5, 1),
+		UDim2.new(0.5, 0, 1, -16)
+	)
 	panel.Size = UDim2.new(1, -24, 0, 76)
 	create("UISizeConstraint", { MaxSize = Vector2.new(520, 110) }).Parent = panel
-	const title = Tool.label(panel, "Title", "SET UP IK", UDim2.fromOffset(12, 7), UDim2.fromOffset(90, 20))
+	const title =
+		Tool.label(panel, "Title", "SET UP IK", UDim2.fromOffset(12, 7), UDim2.fromOffset(90, 20))
 	title.TextSize = 12
-	const name = Tool.label(panel, "PartName", self.part.Name, UDim2.fromOffset(108, 7), UDim2.new(1, -120, 0, 20))
+	const name = Tool.label(
+		panel,
+		"PartName",
+		self.part.Name,
+		UDim2.fromOffset(108, 7),
+		UDim2.new(1, -120, 0, 20)
+	)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
 	name.TextTransparency = 0.25
 	self.pointButtons = {}
 	for index, text in POINT_NAMES do
-		local button = Tool.button(panel, text, text, UDim2.new((index-1)*0.24, 12, 0, 36), UDim2.new(0.24, -10, 0, 28), function()
-			if self.markers[index] then self:selectPoint(self.markers[index]) end
-		end)
+		local button = Tool.button(
+			panel,
+			text,
+			text,
+			UDim2.new((index - 1) * 0.24, 12, 0, 36),
+			UDim2.new(0.24, -10, 0, 28),
+			function()
+				if self.markers[index] then
+					self:selectPoint(self.markers[index])
+				end
+			end
+		)
 		self.pointButtons[index] = button
 	end
-	self.exitButton = Tool.button(panel, "Cancel", "CANCEL", UDim2.new(0.5, 2, 0, 36), UDim2.new(0.24, -8, 0, 28), function() self:exit() end)
-	self.finishButton = Tool.button(panel, "Apply", "APPLY", UDim2.new(0.75, 0, 0, 36), UDim2.new(0.25, -12, 0, 28), function() self:finish() end)
+	self.exitButton = Tool.button(
+		panel,
+		"Cancel",
+		"CANCEL",
+		UDim2.new(0.5, 2, 0, 36),
+		UDim2.new(0.24, -8, 0, 28),
+		function()
+			self:exit()
+		end
+	)
+	self.finishButton = Tool.button(
+		panel,
+		"Apply",
+		"APPLY",
+		UDim2.new(0.75, 0, 0, 36),
+		UDim2.new(0.25, -12, 0, 28),
+		function()
+			self:finish()
+		end
+	)
 	self.finishButton:SetAttribute("Primary", true)
-    self.finishButton:SetAttribute("ThemeBg", "MenuSel")
-	self.errorLabel = Tool.label(panel, "Error", "", UDim2.fromOffset(12, 72), UDim2.new(1, -24, 0, 24))
+	self.finishButton:SetAttribute("ThemeBg", "MenuSel")
+	self.errorLabel =
+		Tool.label(panel, "Error", "", UDim2.fromOffset(12, 72), UDim2.new(1, -24, 0, 24))
 	self.errorLabel.Visible = false
 	self.errorLabel.TextSize = 11
 	self.errorLabel.TextWrapped = true
@@ -308,7 +384,7 @@ function SetupSession:buildHandles()
 		self.connections,
 		self.handles.MouseButton1Down:Connect(function()
 			self:beginEdit()
-            self.dragOrigin = self.selectedMarker and self.selectedMarker:getPosition()
+			self.dragOrigin = self.selectedMarker and self.selectedMarker:getPosition()
 		end)
 	)
 	table.insert(
@@ -326,7 +402,7 @@ function SetupSession:buildHandles()
 	table.insert(
 		self.connections,
 		self.handles.MouseButton1Up:Connect(function()
-            self:finishEdit(false)
+			self:finishEdit(false)
 		end)
 	)
 end
@@ -374,15 +450,28 @@ function SetupSession:initialPoints()
 	end
 
 	local offset = axis * length * 0.45
+	 
+	local anchor = self.part0 and self.part0.Position
+	if anchor then
+		local a = self.part.CFrame:PointToWorldSpace(offset)
+		local b = self.part.CFrame:PointToWorldSpace(-offset)
+		if (a - anchor).Magnitude < (b - anchor).Magnitude then
+			offset = -offset
+		end
+	end
 	return offset, -offset
 end
 
 function SetupSession:selectPoint(marker)
-	if self.closed then return end
-    self:finishEdit(false)
+	if self.closed then
+		return
+	end
+	self:finishEdit(false)
 	self.selectedMarker = marker
 	self.dragOrigin = nil
-	for index, button in self.pointButtons or {} do button:SetAttribute("Primary", self.markers[index] == marker) end
+	for index, button in self.pointButtons or {} do
+		button:SetAttribute("Primary", self.markers[index] == marker)
+	end
 	for _, other in self.markers do
 		other:setSelected(other == marker)
 	end
@@ -393,136 +482,196 @@ function SetupSession:selectPoint(marker)
 	end
 end
 
-
 function SetupSession:snapshot()
-    local a, b = self:localPoints()
-    return { a, b }
+	local a, b = self:localPoints()
+	return { a, b }
 end
 
 function SetupSession:restore(points)
-    self:syncPart()
-    for index, point in points do
-        self.markers[index]:setPosition(self.part.CFrame:PointToWorldSpace(point))
-    end
-    self:refreshLink()
+	self:syncPart()
+	for index, point in points do
+		self.markers[index]:setPosition(self.part.CFrame:PointToWorldSpace(point))
+	end
+	self:refreshLink()
 end
 
 function SetupSession:beginEdit()
-    self:finishEdit(false)
-    self.editBefore = self:snapshot()
+	self:finishEdit(false)
+	self.editBefore = self:snapshot()
 end
 
 function SetupSession:finishEdit(cancel)
-    local before = self.editBefore
-    self.editBefore, self.grab, self.dragOrigin = nil, nil, nil
-    if self.handles then self.handles.Visible = true end
-    if not before then return false end
-    if cancel then
-        self:restore(before)
-        return true
-    end
-    local after = self:snapshot()
-    if (before[1]-after[1]).Magnitude < 1e-5 and (before[2]-after[2]).Magnitude < 1e-5 then return false end
-    table.insert(self.undoStack, { before = before, after = after })
-    if #self.undoStack > 100 then table.remove(self.undoStack, 1) end
-    table.clear(self.redoStack)
-    return true
+	local before = self.editBefore
+	self.editBefore, self.grab, self.dragOrigin = nil, nil, nil
+	if self.handles then
+		self.handles.Visible = true
+	end
+	if not before then
+		return false
+	end
+	if cancel then
+		self:restore(before)
+		return true
+	end
+	local after = self:snapshot()
+	if (before[1] - after[1]).Magnitude < 1e-5 and (before[2] - after[2]).Magnitude < 1e-5 then
+		return false
+	end
+	table.insert(self.undoStack, { before = before, after = after })
+	if #self.undoStack > 100 then
+		table.remove(self.undoStack, 1)
+	end
+	table.clear(self.redoStack)
+	return true
 end
 
 function SetupSession:undo()
-    if self.closed then return false end
-    if self.editBefore then return self:finishEdit(true) end
-    local entry = table.remove(self.undoStack)
-    if not entry then return false end
-    self:restore(entry.before)
-    table.insert(self.redoStack, entry)
-    return true
+	if self.closed then
+		return false
+	end
+	if self.editBefore then
+		return self:finishEdit(true)
+	end
+	local entry = table.remove(self.undoStack)
+	if not entry then
+		return false
+	end
+	self:restore(entry.before)
+	table.insert(self.redoStack, entry)
+	return true
 end
 
 function SetupSession:redo()
-    if self.closed or self.editBefore then return false end
-    local entry = table.remove(self.redoStack)
-    if not entry then return false end
-    self:restore(entry.after)
-    table.insert(self.undoStack, entry)
-    return true
+	if self.closed or self.editBefore then
+		return false
+	end
+	local entry = table.remove(self.redoStack)
+	if not entry then
+		return false
+	end
+	self:restore(entry.after)
+	table.insert(self.undoStack, entry)
+	return true
 end
 
 function SetupSession:startGrab(point)
-    if self.closed or not self.selectedMarker or not point then return false end
-    self:beginEdit()
-    self.grab = { origin = self.selectedMarker:getPosition(), mouse = point,
-        normal = workspace.CurrentCamera.CFrame.LookVector, marker = self.selectedMarker }
-    self.handles.Visible = false
-    return true
+	if self.closed or not self.selectedMarker or not point then
+		return false
+	end
+	self:beginEdit()
+	self.grab = {
+		origin = self.selectedMarker:getPosition(),
+		mouse = point,
+		normal = workspace.CurrentCamera.CFrame.LookVector,
+		marker = self.selectedMarker,
+	}
+	self.handles.Visible = false
+	return true
 end
 
 function SetupSession:updateGrab(point)
-    local grab, camera = self.grab, workspace.CurrentCamera
-    if not grab or not point or not camera then return end
-    local function projected(pixel)
-        local ray = camera:ViewportPointToRay(pixel.X, pixel.Y)
-        if grab.axis then
-            local axis, offset = grab.axis, ray.Origin - grab.origin
-            local dot = axis:Dot(ray.Direction)
-            local denominator = 1 - dot * dot
-            if denominator < 1e-6 then return grab.origin end
-            return grab.origin + axis * ((axis:Dot(offset) - dot * ray.Direction:Dot(offset)) / denominator)
-        end
-        local denominator = ray.Direction:Dot(grab.normal)
-        if math.abs(denominator) < 1e-6 then return grab.origin end
-        return ray.Origin + ray.Direction * ((grab.origin-ray.Origin):Dot(grab.normal) / denominator)
-    end
-    grab.marker:setPosition(grab.origin + projected(point) - projected(grab.mouse))
-    self:refreshLink()
+	local grab, camera = self.grab, workspace.CurrentCamera
+	if not grab or not point or not camera then
+		return
+	end
+	local function projected(pixel)
+		local ray = camera:ViewportPointToRay(pixel.X, pixel.Y)
+		if grab.axis then
+			local axis, offset = grab.axis, ray.Origin - grab.origin
+			local dot = axis:Dot(ray.Direction)
+			local denominator = 1 - dot * dot
+			if denominator < 1e-6 then
+				return grab.origin
+			end
+			return grab.origin
+				+ axis * ((axis:Dot(offset) - dot * ray.Direction:Dot(offset)) / denominator)
+		end
+		local denominator = ray.Direction:Dot(grab.normal)
+		if math.abs(denominator) < 1e-6 then
+			return grab.origin
+		end
+		return ray.Origin
+			+ ray.Direction * ((grab.origin - ray.Origin):Dot(grab.normal) / denominator)
+	end
+	grab.marker:setPosition(grab.origin + projected(point) - projected(grab.mouse))
+	self:refreshLink()
 end
 
 function SetupSession:pointAt(point)
-    local camera = workspace.CurrentCamera
-    if self.closed or not point or not camera then return nil end
-    local closest, bestDistance, bestDepth
-    for _, marker in self.markers do
-        local projected, visible = camera:WorldToViewportPoint(marker:getPosition())
-        if not visible or projected.Z <= 0 then continue end
-        local distance = (Vector2.new(projected.X, projected.Y) - point).Magnitude
-        local radius = marker.selected and SELECTED_PIXEL_RADIUS or MARKER_PIXEL_RADIUS
-        if distance <= radius and (not closest or distance < bestDistance - 0.01
-            or math.abs(distance - bestDistance) <= 0.01 and projected.Z < bestDepth) then
-            closest, bestDistance, bestDepth = marker, distance, projected.Z
-        end
-    end
-    return closest
+	local camera = workspace.CurrentCamera
+	if self.closed or not point or not camera then
+		return nil
+	end
+	local closest, bestDistance, bestDepth
+	for _, marker in self.markers do
+		local projected, visible = camera:WorldToViewportPoint(marker:getPosition())
+		if not visible or projected.Z <= 0 then
+			continue
+		end
+		local distance = (Vector2.new(projected.X, projected.Y) - point).Magnitude
+		local radius = marker.selected and SELECTED_PIXEL_RADIUS or MARKER_PIXEL_RADIUS
+		if
+			distance <= radius
+			and (
+				not closest
+				or distance < bestDistance - 0.01
+				or math.abs(distance - bestDistance) <= 0.01 and projected.Z < bestDepth
+			)
+		then
+			closest, bestDistance, bestDepth = marker, distance, projected.Z
+		end
+	end
+	return closest
 end
 
 function SetupSession:input(input)
-    if self.closed or Input:GetFocusedTextBox() or Input.isCapturingKeys() then return end
-    if Shortcuts.matches("Undo", input) or Shortcuts.matches("UndoAlternate", input)
-        or Shortcuts.matches("Redo", input) or Shortcuts.matches("RedoAlternate", input)
-        or Shortcuts.matches("RedoShift", input) then return end
-    if self.grab then
-        if input.UserInputType == Enum.UserInputType.MouseButton2 or Shortcuts.matches("Cancel", input) then
-            self:finishEdit(true)
-        elseif input.UserInputType == Enum.UserInputType.MouseButton1
-            or Shortcuts.matches("ConfirmTransform", input) or Shortcuts.matches("ConfirmTransformAlternate", input) then
-            self:finishEdit(false)
-        elseif input.UserInputType == Enum.UserInputType.Keyboard then
-            local axes = { X=Vector3.xAxis, Y=Vector3.yAxis, Z=Vector3.zAxis }
-            local axis = axes[input.KeyCode.Name]
-            if axis then self.grab.axis = self.grab.axis ~= axis and axis or nil self:updateGrab(Input:GetViewportMouseLocation()) end
-        end
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not self.dragOrigin then
-        local point = Input:GetViewportMouseLocation()
-        if point and not Input.pointerOverUI(point) then
-            local marker = self:pointAt(point)
-            if marker then self:selectPoint(marker) end
-        end
-    elseif input.UserInputType == Enum.UserInputType.Keyboard then
-        if Shortcuts.matches("ToggleBlenderGrab", input) then
-            self:startGrab(Input:GetViewportMouseLocation())
-        elseif Shortcuts.matches("Cancel", input) then
-            self:exit()
-        end
-    end
+	if self.closed or Input:GetFocusedTextBox() or Input.isCapturingKeys() then
+		return
+	end
+	if
+		Shortcuts.matches("Undo", input)
+		or Shortcuts.matches("UndoAlternate", input)
+		or Shortcuts.matches("Redo", input)
+		or Shortcuts.matches("RedoAlternate", input)
+		or Shortcuts.matches("RedoShift", input)
+	then
+		return
+	end
+	if self.grab then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton2
+			or Shortcuts.matches("Cancel", input)
+		then
+			self:finishEdit(true)
+		elseif
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or Shortcuts.matches("ConfirmTransform", input)
+			or Shortcuts.matches("ConfirmTransformAlternate", input)
+		then
+			self:finishEdit(false)
+		elseif input.UserInputType == Enum.UserInputType.Keyboard then
+			local axes = { X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis }
+			local axis = axes[input.KeyCode.Name]
+			if axis then
+				self.grab.axis = self.grab.axis ~= axis and axis or nil
+				self:updateGrab(Input:GetViewportMouseLocation())
+			end
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not self.dragOrigin then
+		local point = Input:GetViewportMouseLocation()
+		if point and not Input.pointerOverUI(point) then
+			local marker = self:pointAt(point)
+			if marker then
+				self:selectPoint(marker)
+			end
+		end
+	elseif input.UserInputType == Enum.UserInputType.Keyboard then
+		if Shortcuts.matches("ToggleBlenderGrab", input) then
+			self:startGrab(Input:GetViewportMouseLocation())
+		elseif Shortcuts.matches("Cancel", input) then
+			self:exit()
+		end
+	end
 end
 
 function SetupSession:isValid()
@@ -532,7 +681,8 @@ function SetupSession:isValid()
 		and workspace.CurrentCamera ~= nil
 		and self.motor.Parent ~= nil
 		and self.motor.Part1 == self.part
-		and self.motor.Part0 == self.part0 and self.part0.Parent ~= nil
+		and self.motor.Part0 == self.part0
+		and self.part0.Parent ~= nil
 		and self.state.currentRig == self.activeRig
 		and self.part.Parent ~= nil
 		and self.rig.Parent ~= nil
@@ -554,10 +704,19 @@ function SetupSession:finish()
 		return
 	end
 
-	if not self:isValid() then self:close() return end
-    self:finishEdit(false)
+	if not self:isValid() then
+		self:close()
+		return
+	end
+	self:finishEdit(false)
 	const pointA, pointB = self:localPoints()
-	if not ((pointB - pointA).Magnitude >= 0.01 and pointA.Magnitude < math.huge and pointB.Magnitude < math.huge) then
+	if
+		not (
+			(pointB - pointA).Magnitude >= 0.01
+			and pointA.Magnitude < math.huge
+			and pointB.Magnitude < math.huge
+		)
+	then
 		self:showError("Move the root and tip apart.")
 		return
 	end
@@ -577,7 +736,9 @@ function SetupSession:close()
 	end
 
 	self.closed = true
-	if self.state.LimbPointSetupActive == self then self.state.LimbPointSetupActive = nil end
+	if self.state.LimbPointSetupActive == self then
+		self.state.LimbPointSetupActive = nil
+	end
 	for _, connection in self.connections do
 		connection:Disconnect()
 	end
@@ -597,17 +758,19 @@ function SetupSession:close()
 		self.sceneModel:Destroy()
 	end
 
-    if self.wasPresentationHidden ~= nil then
-        require("Visibility").setHidden(self.wasPresentationHidden)
-        require("DockHost").setSuppressed(false)
-    end
-    if self.studioSelection then
-        local selected = {}
-        for _, item in self.studioSelection do
-            if item.Parent then table.insert(selected, item) end
-        end
-        game:GetService("Selection"):Set(selected)
-    end
+	if self.wasPresentationHidden ~= nil then
+		require("Visibility").setHidden(self.wasPresentationHidden)
+		require("DockHost").setSuppressed(false)
+	end
+	if self.studioSelection then
+		local selected = {}
+		for _, item in self.studioSelection do
+			if item.Parent then
+				table.insert(selected, item)
+			end
+		end
+		game:GetService("Selection"):Set(selected)
+	end
 	self.controller:sessionClosed(self)
 end
 
@@ -653,8 +816,12 @@ function LimbPointSetup:validateSelection()
 		return nil, "Finish the current operation before setting up IK."
 	end
 
-	if not workspace.CurrentCamera then return nil, "No viewport camera is available." end
-	if State.CameraPreview and State.CameraPreview.isFull() then return nil, "Exit Camera View before setting up IK." end
+	if not workspace.CurrentCamera then
+		return nil, "No viewport camera is available."
+	end
+	if State.CameraPreview and State.CameraPreview.isFull() then
+		return nil, "Exit Camera View before setting up IK."
+	end
 	local motor, rig = require("IKPanel").selection()
 	if not motor or not rig then
 		return nil, "Select a part in the timeline."
@@ -714,7 +881,13 @@ function LimbPointSetup:sessionClosed(session)
 end
 
 function LimbPointSetup:applyPoints(motor, rig, pointA, pointB)
-	if not motor.Parent or not rig.Parent or not motor.Part1 or not motor.Part1.Parent or not motor:IsDescendantOf(rig) then
+	if
+		not motor.Parent
+		or not rig.Parent
+		or not motor.Part1
+		or not motor.Part1.Parent
+		or not motor:IsDescendantOf(rig)
+	then
 		notify("The limb was removed before the setup finished.")
 		return
 	end
@@ -736,17 +909,25 @@ function LimbPointSetup:applyPoints(motor, rig, pointA, pointB)
 	end
 
 	local function write(valueA, valueB)
-		if not motor.Parent or not rig.Parent then return end
+		if not motor.Parent or not rig.Parent then
+			return
+		end
 		motor:SetAttribute(POINT_A_ATTRIBUTE, valueA)
 		motor:SetAttribute(POINT_B_ATTRIBUTE, valueB)
 		refresh()
 	end
 
-    local timeline = State.Timeline
-    if not timeline or timeline:IsExportLocked() or motor:GetAttribute("EclipseDisabled") then return end
-    local changed = typeof(previousA) ~= "Vector3" or typeof(previousB) ~= "Vector3"
-        or (previousA - pointA).Magnitude > 0.0001 or (previousB - pointB).Magnitude > 0.0001
-    if not changed and LimbIK.isEnabled(motor, timeline:GetState().CurrentTime) then return true end
+	local timeline = State.Timeline
+	if not timeline or timeline:IsExportLocked() or motor:GetAttribute("EclipseDisabled") then
+		return
+	end
+	local changed = typeof(previousA) ~= "Vector3"
+		or typeof(previousB) ~= "Vector3"
+		or (previousA - pointA).Magnitude > 0.0001
+		or (previousB - pointB).Magnitude > 0.0001
+	if not changed and LimbIK.isEnabled(motor, timeline:GetState().CurrentTime) then
+		return true
+	end
 	local function redo()
 		write(pointA, pointB)
 	end
@@ -755,28 +936,33 @@ function LimbPointSetup:applyPoints(motor, rig, pointA, pointB)
 		write(previousA, previousB)
 	end
 
-    local History = require("History")
-    local entries = {}
-    local ok, why = pcall(function()
-        History.capture(entries, function()
-            if changed then
-                redo()
-                History.record(undo, redo, "Set up limb IK")
-            end
-            assert(LimbIK.chain(rig, motor), "Could not register IK for this limb")
-            if not LimbIK.isEnabled(motor, timeline:GetState().CurrentTime) then
-                timeline:SwitchIKAtCurrentTime(motor, rig)
-                assert(LimbIK.isEnabled(motor, timeline:GetState().CurrentTime), "Could not enable IK for this limb")
-            end
-        end)
-    end)
-    if not ok then
-        pcall(History.revertGroup, entries)
-        if changed then pcall(undo) end
-        notify(tostring(why))
-        return
-    end
-    History.commitGroup("Set up limb IK", entries)
+	local History = require("History")
+	local entries = {}
+	local ok, why = pcall(function()
+		History.capture(entries, function()
+			if changed then
+				redo()
+				History.record(undo, redo, "Set up limb IK")
+			end
+			assert(LimbIK.chain(rig, motor), "Could not register IK for this limb")
+			if not LimbIK.isEnabled(motor, timeline:GetState().CurrentTime) then
+				timeline:SwitchIKAtCurrentTime(motor, rig)
+				assert(
+					LimbIK.isEnabled(motor, timeline:GetState().CurrentTime),
+					"Could not enable IK for this limb"
+				)
+			end
+		end)
+	end)
+	if not ok then
+		pcall(History.revertGroup, entries)
+		if changed then
+			pcall(undo)
+		end
+		notify(tostring(why))
+		return
+	end
+	History.commitGroup("Set up limb IK", entries)
 	return true
 end
 

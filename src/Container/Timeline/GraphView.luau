@@ -773,7 +773,9 @@ function View:menuInput(input)
 	if not self:menuContains(self:mousePosition()) then
 		self.menuDismissInput = input
 		task.defer(function()
-			if self.menuDismissInput == input then self.menuDismissInput = nil end
+			if self.menuDismissInput == input then
+				self.menuDismissInput = nil
+			end
 		end)
 		self:closeMenu()
 	end
@@ -1008,21 +1010,27 @@ function View:openMenu(screen, section)
 					box.SelectionStart = 1
 					box.CursorPosition = #box.Text + 1
 				end)
-				require("NumericInput").connect(box, { step = entry.text == "Frame" and 1 or 0.1 }, function()
-					outline.Transparency = 0.45
-					if self.menu ~= root or box.Text == committed then
-						return
-					end
+				require("NumericInput").connect(
+					box,
+					{ step = entry.text == "Frame" and 1 or 0.1 },
+					function()
+						outline.Transparency = 0.45
+						if self.menu ~= root or box.Text == committed then
+							return
+						end
 
-					local value = tonumber(box.Text)
-					if finite(value) then
-						self:_action(entry.numeric, { value = value, key = key, channel = channel })
-						committed = box.Text
-					else
-						box.Text = committed
+						local value = tonumber(box.Text)
+						if finite(value) then
+							self:_action(
+								entry.numeric,
+								{ value = value, key = key, channel = channel }
+							)
+							committed = box.Text
+						else
+							box.Text = committed
+						end
 					end
-				end
-)
+				)
 			elseif entry.section then
 				button.Activated:Connect(hover)
 			else
@@ -1750,7 +1758,14 @@ function View:render(viewport)
 				local point = self:toScreen(key.frame, key.value, channel)
 				if point.X >= -5 and point.X <= w + 5 and point.Y >= -5 and point.Y <= h + 5 then
 					local selected = key.selected or v.selection and v.selection[key] == true
-					self:_diamond(point, require("KeyColors").get(key.keyData, channel.channelId) or color, selected, selected and 8 or 6, nil, opacity)
+					self:_diamond(
+						point,
+						require("KeyColors").get(key.keyData, channel.channelId) or color,
+						selected,
+						selected and 8 or 6,
+						nil,
+						opacity
+					)
 					if not channel.locked then
 						table.insert(self.hits, {
 							kind = "key",

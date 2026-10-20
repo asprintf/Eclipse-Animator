@@ -52,11 +52,19 @@ function Window.open()
 	end
 
 	local session
-	session = Tool.new(refs, "EclipseMotionPaths", "MOTION PATHS", Vector2.new(340, 184), false, function()
-		if host == session then
-			host = nil
-		end
-	end, { AnimateClose = true })
+	session = Tool.new(
+		refs,
+		"EclipseMotionPaths",
+		"MOTION PATHS",
+		Vector2.new(340, 184),
+		false,
+		function()
+			if host == session then
+				host = nil
+			end
+		end,
+		{ AnimateClose = true }
+	)
 	host = session
 	local frame = session.frame
 	if frame:FindFirstChild("Header") then
@@ -69,15 +77,21 @@ function Window.open()
 	end
 
 	local controls = {}
-	Tool.button(frame, "Settings", "SETTINGS", UDim2.fromOffset(234, 4), UDim2.fromOffset(72, 22), function()
-		if not alive() then
-			return
-		end
+	Tool.button(
+		frame,
+		"Settings",
+		"SETTINGS",
+		UDim2.fromOffset(234, 4),
+		UDim2.fromOffset(72, 22),
+		function()
+			if not alive() then
+				return
+			end
 
-		Window.close()
-		Editor.openMotionPathPreferences()
-	end
-)
+			Window.close()
+			Editor.openMotionPathPreferences()
+		end
+	)
 
 	local function pathAction(enabled)
 		if not alive() then

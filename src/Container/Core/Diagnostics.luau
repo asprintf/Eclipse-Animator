@@ -2,7 +2,7 @@
 local Diagnostics = {}
 
 function Diagnostics.build()
-	return 10969
+	return 10970
 end
 
 return Diagnostics

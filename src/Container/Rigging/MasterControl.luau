@@ -238,6 +238,14 @@ function Master.get(rig, includeDisabled)
 	return entry.motor
 end
 
+function Master.rebase(rig)
+	local motor = Master.get(rig)
+	local entry = motor and cache[rig]
+	if entry and not entry.poseBase then
+		entry.base, entry.last = entry.root.CFrame, entry.root.CFrame
+	end
+end
+
 function Master.withPose(rigs, callback)
 	local captured = {}
 	for _, rig in rigs do
@@ -255,19 +263,32 @@ function Master.withPose(rigs, callback)
 		local origin = entry.poseBase
 		entry.poseBase = nil
 		local ok, err = pcall(function()
-			if not entry.rig.Parent or not entry.root:IsDescendantOf(entry.rig) then return end
-			local desired = (origin * (Master.enabled(entry.rig)
-				and entry.input * entry.rest:Inverse() or CFrame.identity)):Orthonormalize()
+			if not entry.rig.Parent or not entry.root:IsDescendantOf(entry.rig) then
+				return
+			end
+			local desired = (
+				origin
+				* (
+					Master.enabled(entry.rig) and entry.input * entry.rest:Inverse()
+					or CFrame.identity
+				)
+			):Orthonormalize()
 			if not entry.root.CFrame:FuzzyEq(desired, 1e-6) then
 				local delta = desired * entry.root.CFrame:Inverse()
 				entry.rig:PivotTo((delta * entry.rig:GetPivot()):Orthonormalize())
 			end
 			entry.base, entry.last = origin, entry.root.CFrame
 		end)
-		if not ok then failure = failure or err end
+		if not ok then
+			failure = failure or err
+		end
 	end
-	if not result[1] then error(result[2], 0) end
-	if failure then error(failure, 0) end
+	if not result[1] then
+		error(result[2], 0)
+	end
+	if failure then
+		error(failure, 0)
+	end
 	return table.unpack(result, 2, result.n)
 end
 

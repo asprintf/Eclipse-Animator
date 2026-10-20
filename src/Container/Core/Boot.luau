@@ -152,7 +152,7 @@ local function start(plugin: any, eclipseScript: Instance, launcher)
 		ArmatureImport.stashAll()
 	end)
 
-	Data.setPlugin(plugin, nil, "main", eclipseScript:GetFullName())
+	Data.setPlugin(plugin, nil, "main", eclipseScript:GetFullName(), PluginShell.ReleaseVersion)
 	PluginShell.attach(plugin, eclipseScript, launcher)
 	guard("Scene recovery", function()
 		require("Recovery").init(plugin)
@@ -213,7 +213,9 @@ local function start(plugin: any, eclipseScript: Instance, launcher)
 
 		Data.shutdownInteractiveSettings()
 		pcall(function()
-			if workspace.CurrentCamera then require("RigCleanup").run(workspace.CurrentCamera) end
+			if workspace.CurrentCamera then
+				require("RigCleanup").run(workspace.CurrentCamera)
+			end
 		end)
 		pcall(function()
 			require("GifBackground").destroy()
@@ -440,12 +442,12 @@ function layoutWindows(plugin)
 			return
 		end
 
-		local maxAllowed = math.max(234, animatorWidth - 240)
+		local maxAllowed = math.max(246, animatorWidth - 240)
 		local target: number
 		if userLeftDivWidth then
-			target = math.clamp(userLeftDivWidth :: number, 234, maxAllowed)
+			target = math.clamp(userLeftDivWidth :: number, 246, maxAllowed)
 		else
-			target = 234
+			target = 246
 		end
 
 		UI.LeftDiv.Size = UDim2.new(0, target, UI.LeftDiv.Size.Y.Scale, UI.LeftDiv.Size.Y.Offset)
@@ -506,9 +508,9 @@ function layoutWindows(plugin)
 			target = UI.LeftDiv,
 			dragHandle = divider,
 			mouse = State.mouse,
-			minWidth = 234,
+			minWidth = 246,
 			maxWidth = function()
-				return math.max(234, UI.AnimatorFrame.Size.X.Offset - 240)
+				return math.max(246, UI.AnimatorFrame.Size.X.Offset - 240)
 			end,
 			settingKey = "EclipseAnimator_LeftDivWidth",
 			onChange = function(width)

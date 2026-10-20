@@ -46,7 +46,6 @@ local LABEL_SPACING = 34
 local GRAB_PIXELS = 14
 local HOST_NAME = "EclipseAnimator_MotionPath"
 local SAMPLE_STEP = 1
-local TICK_COUNT = 6
 
 local watchers = {}
 local plotCache = {}
@@ -757,8 +756,8 @@ local function buildItemEntry(item, motorMap, sampling, previous, changed)
 					end
 				end
 
-				for tick = 1, TICK_COUNT - 1 do
-					local frame = fHead + (fTail - fHead) * tick / TICK_COUNT
+				for frame = math.floor(fHead) + 1, math.ceil(fTail) - 1 do
+					checkpoint()
 					local cf = sample(frame / fps)
 					if cf then
 						table.insert(interval.ticks, { pos = cf.Position, frame = frame })

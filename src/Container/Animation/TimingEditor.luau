@@ -39,10 +39,16 @@ function Editor.open(refs, value, onApply)
 	refs.State.PathEasingEditor = Editor
 	local draft = Curve.copy(value)
 	local selected = 1
-	window = Tool.new(refs, "EclipsePathEasing", "PATH TIMING", Vector2.new(440, 394), false, function()
-		window = nil
-	end
-)
+	window = Tool.new(
+		refs,
+		"EclipsePathEasing",
+		"PATH TIMING",
+		Vector2.new(440, 394),
+		false,
+		function()
+			window = nil
+		end
+	)
 	local host, frame = window, window.frame
 	local repaint
 	local modes = {}

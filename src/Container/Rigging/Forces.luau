@@ -87,10 +87,16 @@ function Forces.open()
 		return window.frame
 	end
 
-	window = Tool.new(refs, "EclipsePhysicsForces", "FORCES", Vector2.new(440, 454), false, function()
-		window = nil
-	end
-)
+	window = Tool.new(
+		refs,
+		"EclipsePhysicsForces",
+		"FORCES",
+		Vector2.new(440, 454),
+		false,
+		function()
+			window = nil
+		end
+	)
 	local host, frame = window, window.frame
 	local session, physics = Scene.get(), refs.State.Physics
 	local selected, repaint, stamp, drawnForces

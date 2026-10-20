@@ -202,9 +202,7 @@ function Editor.open(timeline, track, id, anchor)
 
 	local tabs, pages, numericFields = {}, {}, {}
 	local speed, durationLabel, duration
-	local selectedTab = event.Subtitle and "Subtitle"
-		or SoundData.has(event.Sounds) and "Sound"
-		or "Event"
+	local selectedTab = SoundData.has(event.Sounds) and "Sound" or "Event"
 	local sessionSound
 	local layoutSound = function() end
 
@@ -245,10 +243,10 @@ function Editor.open(timeline, track, id, anchor)
 		table.clear(session.connections)
 		WindowFX.clear(window)
 	end)
-	local pendingChange
+	local pendingCodeChange = false
 
 	local function settle()
-		pendingChange = nil
+		pendingCodeChange = false
 		if session.closing then
 			return
 		end
@@ -259,8 +257,7 @@ function Editor.open(timeline, track, id, anchor)
 	end
 
 	session.settle = function()
-		if pendingChange then
-			task.cancel(pendingChange)
+		if pendingCodeChange then
 			settle()
 		end
 	end
@@ -290,13 +287,9 @@ function Editor.open(timeline, track, id, anchor)
 		end
 
 		session.dirty = true
-		if pendingChange then
-			task.cancel(pendingChange)
-			pendingChange = nil
-		end
 
 		if deferred then
-			pendingChange = task.delay(0.25, settle)
+			pendingCodeChange = true
 		else
 			settle()
 		end
@@ -414,16 +407,12 @@ function Editor.open(timeline, track, id, anchor)
 	)
 	round(tabBar, 5)
 	outline(tabBar, 0.35)
-	const tabTitles = { "Event", "Subtitle", "Code Begin", "Code End", "Sound" }
+	local tabTitles = { "Event", "Code Begin", "Code End", "Sound" }
 	for index, tabTitle in tabTitles do
 		local tab = button(
 			tabBar,
 			tabTitle .. "Tab",
-			(
-				tabTitle == "Code Begin" and "Begin"
-				or tabTitle == "Code End" and "End"
-				or tabTitle
-			),
+			(tabTitle == "Code Begin" and "Begin" or tabTitle == "Code End" and "End" or tabTitle),
 			UDim2.new((index - 1) / #tabTitles, 2, 0, 2),
 			UDim2.new(1 / #tabTitles, -4, 0, 26)
 		)
@@ -444,8 +433,8 @@ function Editor.open(timeline, track, id, anchor)
 
 			Editor.commit(timeline)
 			selectedTab = tabTitle
-			window.SpeedLabel.Visible = tabTitle ~= "Subtitle"
-			speed.Parent.Visible = tabTitle ~= "Subtitle"
+			window.SpeedLabel.Visible = true
+			speed.Parent.Visible = true
 			for key, value in pages do
 				value.Visible = key == tabTitle
 				tabs[key].BackgroundTransparency = key == tabTitle and 0 or 1
@@ -460,34 +449,6 @@ function Editor.open(timeline, track, id, anchor)
 		tab.BackgroundTransparency = tabTitle == selectedTab and 0 or 1
 	end
 
-	local subtitleEdit = button(
-		pages.Subtitle,
-		"EditSubtitle",
-		"Edit subtitle…",
-		UDim2.fromOffset(0, 0),
-		UDim2.new(1, 0, 0, 30)
-	)
-	label(
-		pages.Subtitle,
-		"SubtitleHint",
-		"text, presets, motion and style keys",
-		UDim2.fromOffset(0, 40),
-		UDim2.new(1, 0, 0, 26)
-	)
-	subtitleEdit.Activated:Connect(function()
-		if session.closing then
-			return
-		end
-
-		Editor.commit(timeline)
-		if not track.Events[id].Subtitle then
-			change("Subtitle", require("SubtitleData").preset("Clean"))
-			Editor.commit(timeline)
-		end
-
-		Editor.close(timeline)
-		require("SubtitleEditor").open(track, id)
-	end)
 	local eventPage = pages.Event
 	local markerIndex, painting = 1, false
 	local count =
@@ -596,7 +557,7 @@ function Editor.open(timeline, track, id, anchor)
 	local enabled = button(
 		window,
 		"Enabled",
-		event.Enabled ~= false and "✓ Enabled" or "Disabled",
+		event.Enabled ~= false and "\u{2713} Enabled" or "Disabled",
 		UDim2.fromOffset(121, FOOTER_Y),
 		UDim2.fromOffset(86, FIELD_HEIGHT)
 	)
@@ -612,7 +573,7 @@ function Editor.open(timeline, track, id, anchor)
 		end
 
 		change("Enabled", current.Enabled == false)
-		enabled.Text = current.Enabled and "✓ Enabled" or "Disabled"
+		enabled.Text = current.Enabled and "\u{2713} Enabled" or "Disabled"
 	end)
 	for _, field in { "CodeBegin", "CodeEnd" } do
 		local page = pages[field == "CodeBegin" and "Code Begin" or "Code End"]
@@ -634,10 +595,23 @@ function Editor.open(timeline, track, id, anchor)
 			"Scr"
 		)
 		local code = textBox(scroll, field, event[field], true)
-		code.PlaceholderText = "Event code..."
+		code.PlaceholderText = "Code goes here..."
 		code.Size = UDim2.fromOffset(WIDTH - 38, 94)
 		code.AutomaticSize = Enum.AutomaticSize.XY
 		code.TextWrapped = false
+		code.Focused:Connect(function()
+			if session.closing then
+				return
+			end
+			session.codeEditing = code
+			require("EventPlayback").disable()
+		end)
+		code.FocusLost:Connect(function()
+			if session.codeEditing == code then
+				session.codeEditing = nil
+			end
+			Editor.commit(timeline)
+		end)
 		code:GetPropertyChangedSignal("Text"):Connect(function()
 			change(field, code.Text, true)
 		end)
@@ -651,7 +625,7 @@ function Editor.open(timeline, track, id, anchor)
 		UDim2.fromOffset(42, FIELD_HEIGHT)
 	)
 	speedLabel.TextSize = 14
-	speedLabel.Visible = selectedTab ~= "Subtitle"
+	speedLabel.Visible = true
 	speed = box(
 		window,
 		"Speed",
@@ -663,7 +637,7 @@ function Editor.open(timeline, track, id, anchor)
 	speed.Position = UDim2.fromOffset(4, 2)
 	speed.Size = UDim2.new(1, -8, 1, -4)
 	speed.ClearTextOnFocus = true
-	speed.Parent.Visible = selectedTab ~= "Subtitle"
+	speed.Parent.Visible = true
 	speed.TextXAlignment = Enum.TextXAlignment.Center
 	numeric(speed, "Speed")
 	durationLabel = label(
@@ -801,14 +775,20 @@ function Editor.open(timeline, track, id, anchor)
 	end)
 	local footerPositions = {}
 	for _, object in window:GetChildren() do
-		if object:IsA("GuiObject") and object.Position.Y.Offset >= SPEED_Y then footerPositions[object] = object.Position end
+		if object:IsA("GuiObject") and object.Position.Y.Offset >= SPEED_Y then
+			footerPositions[object] = object.Position
+		end
 	end
 	layoutSound = function()
 		local extra = selectedTab == "Sound" and 100 or 0
 		window.Size = UDim2.fromOffset(WIDTH, HEIGHT + extra)
 		pages.Sound.Size = UDim2.new(1, -20, 0, 108 + extra)
-		for object, position in footerPositions do object.Position = position + UDim2.fromOffset(0, extra) end
-		if window.Parent then place(session, restingPosition(window)) end
+		for object, position in footerPositions do
+			object.Position = position + UDim2.fromOffset(0, extra)
+		end
+		if window.Parent then
+			place(session, restingPosition(window))
+		end
 	end
 	layoutSound()
 	window.Parent = parent

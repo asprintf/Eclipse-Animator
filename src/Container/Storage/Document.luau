@@ -234,7 +234,7 @@ function Document.unpack(value)
 end
 
 function Document.unpackArchive(value, budget)
-	assert(type(value) == "string" and #value <= 64000000, "Invalid animation archive")
+	 
 	return decode(require("ChunkStore").decodeJson(value, budget), nil, budget)
 end
 

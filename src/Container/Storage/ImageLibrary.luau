@@ -86,7 +86,9 @@ function Library.add(id, metadata)
 
 	local persistent = {}
 	for _, entry in entries do
-		if not entry.id:match("^rbxtemp://") then table.insert(persistent, entry) end
+		if not entry.id:match("^rbxtemp://") then
+			table.insert(persistent, entry)
+		end
 	end
 	local ok, err = pcall(Data.setSetting, KEY, Http:JSONEncode(persistent))
 	if not ok then
@@ -133,11 +135,12 @@ function Library.resolve(value)
 		return id
 	end
 
-	require("Notification").show("TEMPORARILY DOWN", "Decal ID resolution is temporarily down. Use an image asset ID.", 5)
-	error(
+	require("Notification").show(
+		"TEMPORARILY DOWN",
 		"Decal ID resolution is temporarily down. Use an image asset ID.",
-		0
+		5
 	)
+	error("Decal ID resolution is temporarily down. Use an image asset ID.", 0)
 end
 
 return Library

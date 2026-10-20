@@ -8,6 +8,10 @@ local Bezier = {}
 
 local AUTO_HANDLE_LENGTH = 1 / 2.5614
 
+ 
+ 
+local lastAlpha, lastX1, lastX2, lastParameter
+
 function Bezier.parameter(alpha, x1, x2)
 	if alpha <= 0 then
 		return 0
@@ -18,6 +22,10 @@ function Bezier.parameter(alpha, x1, x2)
 	end
 
 	x1, x2 = math.clamp(x1, 0, 1), math.clamp(x2, 0, 1)
+	if alpha == lastAlpha and x1 == lastX1 and x2 == lastX2 then
+		return lastParameter
+	end
+
 	local lo, hi, u = 0, 1, alpha
 	for _ = 1, 32 do
 		local v = 1 - u
@@ -38,6 +46,7 @@ function Bezier.parameter(alpha, x1, x2)
 		u = candidate > lo and candidate < hi and candidate or (lo + hi) * 0.5
 	end
 
+	lastAlpha, lastX1, lastX2, lastParameter = alpha, x1, x2, u
 	return u
 end
 

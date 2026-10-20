@@ -107,39 +107,78 @@ end
 function MainMenu.bindPreferencesTip(UI)
 	local Data = require("ProjectData")
 	local Notification = require("Notification")
+	local Notice = require("BuildNotice")
+	local root = UI.EclipseGUI
 	local setting = "EclipseAnimator_PreferencesTipSeen_v1"
-	local shown = false
 	local ok, seen = pcall(Data.getSetting, setting)
-	if ok and seen == true then
-		return
-	end
-
+	local shown = ok and seen == true
+	local official = Notice.isOfficial(root:GetAttribute("EclipseSource")) or Data.isOwnerAccount()
+	local layer, dismissNotice
+	local sessionHost = game:GetService("CoreGui")
+	local sessionKey = "EclipseBuildNoticeShownV1"
 	local connections = {}
 
-	local function show()
-		if shown or not UI.EclipseGUI.Enabled or not UI.PrimaryFrame.Visible then
+	local function welcome()
+		if shown or layer or not root.Enabled or not UI.PrimaryFrame.Visible then
 			return
 		end
-
 		local notice = Notification.show(
 			"WELCOME TO ECLIPSE",
 			"Be sure to check Settings > Preferences before animating. These settings are important for choosing how Eclipse works for you.",
 			12
 		)
-		if not notice then
-			return
-		end
-
-		shown = true
-		pcall(Data.setSetting, setting, true)
-		for _, connection in connections do
-			connection:Disconnect()
+		if notice then
+			shown = true
+			pcall(Data.setSetting, setting, true)
 		end
 	end
 
-	table.insert(connections, UI.EclipseGUI:GetPropertyChangedSignal("Enabled"):Connect(show))
-	table.insert(connections, UI.PrimaryFrame:GetPropertyChangedSignal("Visible"):Connect(show))
-	UI.EclipseGUI.Destroying:Once(function()
+	local function close(immediate)
+		if layer and dismissNotice and not immediate then
+			dismissNotice()
+			return
+		end
+		if layer then
+			layer:Destroy()
+			layer = nil
+			dismissNotice = nil
+			root:SetAttribute("EclipseConfirmationOpen", nil)
+		end
+	end
+
+	local function show()
+		if not root.Enabled then
+			close()
+			return
+		end
+		if not sessionHost:GetAttribute(sessionKey) then
+			if not official then
+				layer = Instance.new("ScreenGui")
+				layer.Name = "EclipseBuildNotice"
+				layer.ResetOnSpawn = false
+				layer.IgnoreGuiInset = root.IgnoreGuiInset
+				layer.ScreenInsets = root.ScreenInsets
+				layer.DisplayOrder = 2147483647
+				layer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+				layer:SetAttribute("EclipseOwnedUI", true)
+				layer.Parent = root.Parent
+				root:SetAttribute("EclipseConfirmationOpen", true)
+				local overlay
+				overlay, dismissNotice = Notice.create(layer, function()
+					close(true)
+					welcome()
+				end, UI.NotificationFrame)
+				Theme.addRoot(layer)
+				sessionHost:SetAttribute(sessionKey, true)
+			end
+		end
+		welcome()
+	end
+
+	table.insert(connections, root:GetPropertyChangedSignal("Enabled"):Connect(show))
+	table.insert(connections, UI.PrimaryFrame:GetPropertyChangedSignal("Visible"):Connect(welcome))
+	root.Destroying:Once(function()
+		close(true)
 		for _, connection in connections do
 			connection:Disconnect()
 		end

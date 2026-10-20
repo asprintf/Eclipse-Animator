@@ -172,7 +172,10 @@ local function aliasResolver(rig, available)
 		if not byPart then
 			byPart, byMotor = {}, {}
 			for _, motor in available do
-				if typeof(motor) == "table" and (motor.IsEclipseProperty or motor.IsEclipseMasterControl) then
+				if
+					typeof(motor) == "table"
+					and (motor.IsEclipseProperty or motor.IsEclipseMasterControl)
+				then
 					continue
 				end
 
@@ -209,7 +212,10 @@ local function loadTrack(row, track, motor, fps, budget)
 		return bucket
 	end)
 	if not ok then
-		warn("[Eclipse] A saved layer track could not be read and is kept unchanged: " .. tostring(bucket))
+		warn(
+			"[Eclipse] A saved layer track could not be read and is kept unchanged: "
+				.. tostring(bucket)
+		)
 		return false
 	end
 
@@ -283,6 +289,11 @@ function Storage.retainedCount(rig)
 		end
 	end
 
+	return count
+end
+
+function Storage.unreadableCount(rig)
+	local count = 0
 	for owner in unreadableNodes do
 		if not rig or owner == rig then
 			count += 1
@@ -528,7 +539,11 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 
 		for _, track in pending do
 			const motor = alias(track.id)
-			if not motor or row.keys[motor] or not loadTrack(row, track, motor, raw.FPS, budget) then
+			if
+				not motor
+				or row.keys[motor]
+				or not loadTrack(row, track, motor, raw.FPS, budget)
+			then
 				keep(track)
 			end
 		end
@@ -600,7 +615,11 @@ function Storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 		end
 
 		warn(
-			"[Eclipse] " .. rig.Name .. ": kept saved layer keys for missing controls (" .. table.concat(names, ", ") .. "). They stay in the project and reload when the controls are restored."
+			"[Eclipse] "
+				.. rig.Name
+				.. ": kept saved layer keys for missing controls ("
+				.. table.concat(names, ", ")
+				.. "). They stay in the project and reload when the controls are restored."
 		)
 	end
 
@@ -631,7 +650,12 @@ function Storage.prepareRead(sequence, budget)
 	end
 
 	unreadable[sequence] = node
-	warn("[Eclipse] The animation layers of " .. sequence.Name .. " could not be read. They are kept unchanged in the save: " .. tostring(value))
+	warn(
+		"[Eclipse] The animation layers of "
+			.. sequence.Name
+			.. " could not be read. They are kept unchanged in the save: "
+			.. tostring(value)
+	)
 	return nil
 end
 
@@ -641,7 +665,9 @@ function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 		return false
 	end
 
-	local value = prepared or not unreadable[sequence] and Storage.prepareRead(sequence, budget) or nil
+	local value = prepared
+		or not unreadable[sequence] and Storage.prepareRead(sequence, budget)
+		or nil
 	if not value then
 		const raw = unreadable[sequence]
 		if raw then
@@ -683,9 +709,10 @@ function Storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 				for _, key in layer.keys[motor] or {} do
 					require("Target").retargetKey(key, rig, sequence)
 				end
-				if not respace or
-					typeof(motor) == "table"
-					and (motor.IsEclipseProperty or motor.IsEclipseArmatureControl)
+				if
+					not respace
+					or typeof(motor) == "table"
+						and (motor.IsEclipseProperty or motor.IsEclipseArmatureControl)
 				then
 					continue
 				end

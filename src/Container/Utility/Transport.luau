@@ -198,8 +198,9 @@ local function available()
 		and motor.Part1 ~= nil
 		and motor.Part1.Parent ~= nil
 		and motor.Part0 ~= nil
-		and (not session.attachmentPart or session.attachmentPart.Parent ~= nil
-			and require("Target").attachmentObject(session.rig) == session.attachmentPart)
+		and (not session.attachmentPart or session.attachmentPart.Parent ~= nil and require(
+			"Target"
+		).attachmentObject(session.rig) == session.attachmentPart)
 		and refs.Active()
 		and refs.ScreenGui.Enabled
 		and refs.AnimatorFrame.Visible
@@ -265,7 +266,9 @@ local function buildVisual()
 	end
 
 	session.joint = {
-		point = session.poleEditing and session.original or (session.ragdoll and PivotSpace.get(session.motor)) or session.motor.C1.Position,
+		point = session.poleEditing and session.original or (session.ragdoll and PivotSpace.get(
+			session.motor
+		)) or session.motor.C1.Position,
 		name = session.attachmentPart and "Center" or "Joint",
 		adornment = adorn("SphereHandleAdornment", folder, part, JOINT_COLOR, 7),
 	}
@@ -1345,7 +1348,8 @@ local function buildPanel()
 	local window = Tool.new(
 		{ ScreenGui = refs.ScreenGui, Plugin = refs.Plugin },
 		"EclipsePivotPanel",
-		(session.ragdoll and "RAGDOLL PIVOT · " or "EDIT PIVOT · ") .. string.upper(session.motor.Part1.Name),
+		(session.ragdoll and "RAGDOLL PIVOT · " or "EDIT PIVOT · ")
+			.. string.upper(session.motor.Part1.Name),
 		Vector2.new(PANEL_WIDTH, panelHeight()),
 		false,
 
@@ -1370,9 +1374,16 @@ local function buildPanel()
 			resetToJoint
 		)
 		if not session.attachmentPart and not session.ragdoll then
-			Tool.button(frame, "ToggleSets", "SETS", UDim2.fromOffset(82, y), UDim2.fromOffset(78, 28), function()
-				Editor.toggleSets()
-			end)
+			Tool.button(
+				frame,
+				"ToggleSets",
+				"SETS",
+				UDim2.fromOffset(82, y),
+				UDim2.fromOffset(78, 28),
+				function()
+					Editor.toggleSets()
+				end
+			)
 		end
 	end
 
@@ -1480,11 +1491,17 @@ local function finishPole(saved, cancel)
 	end
 
 	refs.State.currentProjectSaved = false
-	History.record(function()
-		apply(before)
-	end, function()
-		apply(after)
-	end, (saved.controlKind == "pole" and "IK Pole Pivot " or "IK Grab Point ") .. saved.motor.Part1.Name, saved.frame)
+	History.record(
+		function()
+			apply(before)
+		end,
+		function()
+			apply(after)
+		end,
+		(saved.controlKind == "pole" and "IK Pole Pivot " or "IK Grab Point ")
+			.. saved.motor.Part1.Name,
+		saved.frame
+	)
 	return true
 end
 
@@ -1524,7 +1541,11 @@ function Editor.finish(cancel)
 		local start = saved.start[motor]
 		before[motor] = start or false
 		local final = if motor == saved.motor then saved.current else store.get(motor)
-		if motor == saved.motor and (final - (saved.ragdoll and PivotSpace.get(motor) or motor.C1.Position)).Magnitude < 1e-4 then
+		if
+			motor == saved.motor
+			and (final - (saved.ragdoll and PivotSpace.get(motor) or motor.C1.Position)).Magnitude
+				< 1e-4
+		then
 			final = nil
 		end
 
@@ -1561,14 +1582,20 @@ function Editor.finish(cancel)
 	end, (saved.ragdoll and "Ragdoll pivot " or "Pivot ") .. saved.motor.Part1.Name)
 	local motor = saved.motor
 	if saved.ragdoll then
-		Notification.show("RAGDOLL PIVOT", motor.Part1.Name .. " will use this pivot in the next simulation.")
+		Notification.show(
+			"RAGDOLL PIVOT",
+			motor.Part1.Name .. " will use this pivot in the next simulation."
+		)
 		return true
 	end
 	if not selfChanged then
 		Notification.show("PIVOTS UPDATED", "The loaded set is on " .. rig.Name .. " now.")
 	elseif saved.attachmentPart then
-		Notification.show("CAMERA ATTACHMENT", after[motor] and "The camera uses the new point on the attached part."
-			or "The camera uses the center of the attached part again.")
+		Notification.show(
+			"CAMERA ATTACHMENT",
+			after[motor] and "The camera uses the new point on the attached part."
+				or "The camera uses the center of the attached part again."
+		)
 	elseif after[motor] then
 		Notification.show(
 			"PIVOT SET",
@@ -1625,7 +1652,10 @@ function Editor.editPole(kind)
 		chain.owner:GetAttribute("EclipseDisabled")
 		or control and control:GetAttribute("EclipseDisabled")
 	then
-		message(kind == "pole" and "Enable this limb and its pole track first." or "Enable this limb and its IK control track first.")
+		message(
+			kind == "pole" and "Enable this limb and its pole track first."
+				or "Enable this limb and its IK control track first."
+		)
 		return false
 	end
 
@@ -1679,7 +1709,10 @@ function Editor.editPole(kind)
 	destroyVisual()
 	buildVisual()
 	if kind ~= "pole" then
-		Notification.show("EDIT IK HANDLE", "Move where you grab this IK control. The pose stays the same.")
+		Notification.show(
+			"EDIT IK HANDLE",
+			"Move where you grab this IK control. The pose stays the same."
+		)
 	end
 
 	return true
@@ -1752,7 +1785,11 @@ function Editor.start(ragdoll)
 	pivotStore = ragdoll and PivotSpace.ragdoll or PivotSpace
 	local motor = state.Axis and state.Axis:GetPrimaryMotor()
 	local selectedItem = state.Rig and state.Rig._lastClickedItem
-	if selectedItem and state.Rig._selectedItems[selectedItem] and selectedItem.itemKind == "cameraattach" then
+	if
+		selectedItem
+		and state.Rig._selectedItems[selectedItem]
+		and selectedItem.itemKind == "cameraattach"
+	then
 		motor = selectedItem:fetchMotor()
 	end
 	local attachment = require("Target").isAttachment(motor)
@@ -1778,7 +1815,8 @@ function Editor.start(ragdoll)
 	local LimbIK = require("LimbIK")
 	local entry = rig and LimbIK.getRig(rig)
 	local chain = entry and entry.members[motor]
-	local poleChain = not ragdoll and chain
+	local poleChain = not ragdoll
+			and chain
 			and (chain.kind == "R15" or chain.kind == "R6" and chain.limb == "Leg")
 			and chain
 		or nil

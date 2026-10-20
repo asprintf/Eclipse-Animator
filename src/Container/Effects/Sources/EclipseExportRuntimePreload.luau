@@ -137,7 +137,12 @@ return function(require)
 					end
 					table.sort(issues)
 					if #issues > 0 then
-						warn(`eclipse cutscene {package.Name}: some assets could not load, check experience permissions: {table.concat(issues, ", ")}`)
+						warn(
+							`eclipse cutscene {package.Name}: some assets could not load, check experience permissions: {table.concat(
+								issues,
+								", "
+							)}`
+						)
 					end
 				end, debug.traceback)
 				for _, object in temporary do

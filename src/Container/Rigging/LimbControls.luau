@@ -6,7 +6,6 @@ local R6Controls = require("R6Controls")
 local LimbIK = require("LimbIK")
 
 local LimbControls = {}
-local displayScales = setmetatable({}, { __mode = "k" })
 local proxies = setmetatable({}, { __mode = "k" })
 local proxyChains = setmetatable({}, { __mode = "k" })
 local ROOT = {
@@ -107,8 +106,6 @@ function LimbControls.update(rig, folder, camera)
 		return
 	end
 
-	local scale = rig:IsA("Model") and rig:GetScale() or 1
-	displayScales[folder] = scale
 	local states = {}
 	for _, part in folder:GetChildren() do
 		local kind = part:GetAttribute("EclipseLimbControl")
@@ -160,7 +157,7 @@ function LimbControls.update(rig, folder, camera)
 					* DIAMETER
 					/ math.max(camera.ViewportSize.Y, 1)
 			)
-			radius = math.min(radius, MAX_RADIUS) * scale
+			radius = math.min(radius, MAX_RADIUS)
 			part.Size = Vector3.one * radius * 2.4
 			if handle then
 				if handle:IsA("BoxHandleAdornment") then
@@ -173,7 +170,7 @@ function LimbControls.update(rig, folder, camera)
 			end
 
 			if link then
-				link.Thickness = 1.5 * scale
+				link.Thickness = 1.5
 				local _, knee = LimbIK.geometry(chain)
 				local offset = part.CFrame:PointToObjectSpace(knee)
 				link.Visible = offset.Magnitude > 1e-3
@@ -205,7 +202,7 @@ function LimbControls.hitTest(camera, mouse, folders)
 			end
 
 			local distance = (Vector2.new(point.X, point.Y) - mouse).Magnitude
-			if distance <= HIT_RADIUS * (displayScales[folder] or 1) and distance < best then
+			if distance <= HIT_RADIUS and distance < best then
 				nearest, best = part, distance
 			end
 		end

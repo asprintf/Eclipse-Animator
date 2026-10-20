@@ -227,7 +227,9 @@ rebuild = function(frames)
 			BackgroundTransparency = 1,
 			ZIndex = 82,
 		})
-		if LocalGif.is(frame.image) then pcall(LocalGif.apply, thumbnail, frame.image) end
+		if LocalGif.is(frame.image) then
+			pcall(LocalGif.apply, thumbnail, frame.image)
+		end
 		round(thumbnail, 3)
 		local label = text(
 			card,
@@ -433,7 +435,11 @@ function Editor.apply()
 	if session == current then
 		Editor.close(true)
 	end
-	require("Notification").show("SHARING", 'Want to share this to friends? Make sure to make every image "Open Use"!', 5)
+	require("Notification").show(
+		"SHARING",
+		'Want to share this to friends? Make sure to make every image "Open Use"!',
+		5
+	)
 
 	return true
 end

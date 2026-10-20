@@ -1,3 +1,4 @@
+--!native
 --!nocheck
 -- riftkuro
 
@@ -46,12 +47,16 @@ function Mode.invalidate()
 	end
 end
 
-function Mode.withFrozen(callback)
+function Mode.newFrozen()
+	return freshCache(true)
+end
+
+function Mode.withFrozen(callback, cache)
 	if frozenCache then
 		return callback()
 	end
 
-	frozenCache = freshCache(true)
+	frozenCache = cache or freshCache(true)
 	local results = table.pack(pcall(callback))
 	frozenCache = nil
 	if not results[1] then
@@ -103,8 +108,12 @@ function Mode.withPose(callback)
 
 	poseCache = scrubCache
 
-	poseCache.hs = setmetatable({}, { __mode = "k" })
-	poseCache.eligible = setmetatable({}, { __mode = "k" })
+	poseCache.hsGeneration = (poseCache.hsGeneration or 0) + 1
+	if poseCache.eligible then
+		table.clear(poseCache.eligible)
+	else
+		poseCache.eligible = setmetatable({}, { __mode = "k" })
+	end
 	local results = table.pack(pcall(callback))
 	poseCache = nil
 	if not results[1] then
@@ -285,15 +294,22 @@ end
 function Mode.isEnabled(motor, bucket, time)
 	local memo = poseCache and motor ~= nil and poseCache.hs
 	local saved = memo and memo[motor]
-	if saved and saved.time == time and saved.bucket == bucket then
+	if
+		saved
+		and saved.generation == poseCache.hsGeneration
+		and saved.time == time
+		and saved.bucket == bucket
+	then
 		return saved.value
 	end
 
 	local value = enabledAt(motor, bucket, time)
 	if saved then
 		saved.time, saved.bucket, saved.value = time, bucket, value
+		saved.generation = poseCache.hsGeneration
 	elseif memo then
-		memo[motor] = { time = time, bucket = bucket, value = value }
+		memo[motor] =
+			{ time = time, bucket = bucket, value = value, generation = poseCache.hsGeneration }
 	end
 
 	return value

@@ -79,23 +79,29 @@ function Window.open()
 
 	Layers.ensure(Raw)
 	local cancelDrag
-	local view = Tool.new(refs, "AnimationLayers", "ANIMATION LAYERS", Vector2.new(390, 402), true, function()
-		if cancelDrag then
-			cancelDrag()
-		end
+	local view = Tool.new(
+		refs,
+		"AnimationLayers",
+		"ANIMATION LAYERS",
+		Vector2.new(390, 402),
+		true,
+		function()
+			if cancelDrag then
+				cancelDrag()
+			end
 
-		if windowTooltip then
-			windowTooltip:Destroy()
-			windowTooltip = nil
-		end
+			if windowTooltip then
+				windowTooltip:Destroy()
+				windowTooltip = nil
+			end
 
-		window = nil
-		if unsubscribe then
-			unsubscribe()
-			unsubscribe = nil
+			window = nil
+			if unsubscribe then
+				unsubscribe()
+				unsubscribe = nil
+			end
 		end
-	end
-)
+	)
 	window = view
 	local frame = view.frame
 	local shared = refs.State.UIHelpers and refs.State.UIHelpers.hoverDialog
@@ -193,9 +199,19 @@ function Window.open()
 	local additive, addText = button(frame, "Additive", "ADDITIVE", 12, 291, 180, 27, function()
 		Layers.change(Layers.active(Raw).id, "mode", "Additive")
 	end, "Adds a correction to the animation below")
-	local override, overrideText = button(frame, "Override", "OVERRIDE", 198, 291, 180, 27, function()
-		Layers.change(Layers.active(Raw).id, "mode", "Override")
-	end, "Blends keyed tracks toward this layer\u{2019}s pose")
+	local override, overrideText = button(
+		frame,
+		"Override",
+		"OVERRIDE",
+		198,
+		291,
+		180,
+		27,
+		function()
+			Layers.change(Layers.active(Raw).id, "mode", "Override")
+		end,
+		"Blends keyed tracks toward this layer\u{2019}s pose"
+	)
 	local blendLabel = label(frame, "WeightLabel", "BLEND %", 12, 328, 70, 24)
 	tip(blendLabel, "How much this layer affects the animation")
 	local weightBox = field(frame, "Weight", "100", 285, 328, 57, 25)
@@ -356,12 +372,20 @@ function Window.open()
 		picker:SetAttribute("ThemeBg", "Bg")
 		Tool.make("UICorner", picker, "Corner", { CornerRadius = UDim.new(0, 4) })
 		for i, rig in rigs do
-			local b, t = button(picker, "Master" .. i, rig.Name, 4, 4 + (i - 1) * 30, 354, 26, function()
-				picker:Destroy()
-				picker = nil
-				Layers.setMaster(rig)
-			end
-)
+			local b, t = button(
+				picker,
+				"Master" .. i,
+				rig.Name,
+				4,
+				4 + (i - 1) * 30,
+				354,
+				26,
+				function()
+					picker:Destroy()
+					picker = nil
+					Layers.setMaster(rig)
+				end
+			)
 			b.ZIndex = 41
 			t.ZIndex = 42
 			t.TextTruncate = Enum.TextTruncate.AtEnd
@@ -463,7 +487,10 @@ function Window.open()
 				else
 					task.defer(function()
 						if not view.closed and not Layers.select(layer.id) then
-							require("Notification").show("ANIMATION LAYERS", "Finish the active edit or unlock the layer before switching.")
+							require("Notification").show(
+								"ANIMATION LAYERS",
+								"Finish the active edit or unlock the layer before switching."
+							)
 						end
 					end)
 				end
@@ -477,9 +504,19 @@ function Window.open()
 						{ "L", "locked", "lock layer" },
 					}
 				do
-					local b, t = button(row, control[2], control[1], 270 + (n - 1) * 29, 3, 25, 24, function()
-						Layers.toggle(layer.id, control[2])
-					end, control[3])
+					local b, t = button(
+						row,
+						control[2],
+						control[1],
+						270 + (n - 1) * 29,
+						3,
+						25,
+						24,
+						function()
+							Layers.toggle(layer.id, control[2])
+						end,
+						control[3]
+					)
 					b.Position = UDim2.new(1, -(3 - n) * 29 - 17, 0.5, 0)
 					t.TextTransparency = 0
 					t:SetAttribute("ThemeTxt", "Txt")
@@ -511,27 +548,30 @@ function Window.open()
 		paintAvailability()
 	end
 
-	require("NumericInput").connect(weightBox, { step = 1, min = 0, max = 100, integer = true }, function()
-		if not canAdjustWeight() then
-			refreshWeight()
-			return
-		end
+	require("NumericInput").connect(
+		weightBox,
+		{ step = 1, min = 0, max = 100, integer = true },
+		function()
+			if not canAdjustWeight() then
+				refreshWeight()
+				return
+			end
 
-		local value = tonumber((weightBox.Text:gsub("%%", "")))
-		if
-			value
-			and math.abs(
-					math.clamp(value / 100, 0, 1)
-						- Layers.weight(Layers.active(Raw), Raw.CurrentTime, Raw.FPS)
-				)
-				> 0.00001
-		then
-			Layers.change(Layers.active(Raw).id, "weight", value / 100)
-		else
-			refreshWeight()
+			local value = tonumber((weightBox.Text:gsub("%%", "")))
+			if
+				value
+				and math.abs(
+						math.clamp(value / 100, 0, 1)
+							- Layers.weight(Layers.active(Raw), Raw.CurrentTime, Raw.FPS)
+					)
+					> 0.00001
+			then
+				Layers.change(Layers.active(Raw).id, "weight", value / 100)
+			else
+				refreshWeight()
+			end
 		end
-	end
-)
+	)
 
 	local function updateDrag(x)
 		dragValue =

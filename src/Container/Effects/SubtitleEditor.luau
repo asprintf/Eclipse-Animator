@@ -9,10 +9,12 @@ local Hover = require("HoverDialog")
 local Picker = require("Picker")
 local Theme = require("Theme")
 local Data = require("SubtitleData")
+local Presets = require("SubtitlePresets")
 local Subtitles = require("Subtitles")
 local Events = require("Events")
 local Raw = require("RawState")
 local Renderer = require("Renderer")
+local Motion = require("Motion")
 local Window = {}
 local FONT = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Regular)
 local view, selectedTrack, selectedId
@@ -52,47 +54,54 @@ function Window.open(track, id)
 	end
 
 	local current
-	current = Tool.new(refs, "EclipseSubtitlesWindow", "SUBTITLES", Vector2.new(720, 560), true, function()
-		if current.commit then
-			current.commit()
-		end
+	current = Tool.new(
+		refs,
+		"EclipseSubtitlesWindow",
+		"SUBTITLES",
+		Vector2.new(620, 480),
+		true,
+		function()
+			if current.commit then
+				current.commit()
+			end
 
-		if current.closePopup then
-			current.closePopup()
-		end
+			if current.closePopup then
+				current.closePopup()
+			end
 
-		if current.pickerAnchor and Picker.isOpen(current.pickerAnchor) then
-			Picker.close(true)
-		end
+			if current.pickerAnchor and Picker.isOpen(current.pickerAnchor) then
+				Picker.close(true)
+			end
 
-		if current.tooltip then
-			current.tooltip:Destroy()
-		end
+			if current.tooltip then
+				current.tooltip:Destroy()
+			end
 
-		if current.tooltipGui then
-			current.tooltipGui:Destroy()
-		end
+			if current.tooltipGui then
+				current.tooltipGui:Destroy()
+			end
 
-		if current.unsubscribe then
-			current.unsubscribe()
-		end
+			if current.unsubscribe then
+				current.unsubscribe()
+			end
 
-		if refs.State.Library then
-			refs.State.Library.closeSounds(current)
-		end
+			if refs.State.Library then
+				refs.State.Library.closeSounds(current)
+			end
 
-		if view == current then
-			view = nil
-		end
-	end, { Scrollable = true, Resizable = true, MinimumSize = Vector2.new(320, 240) }
-)
+			if view == current then
+				view = nil
+			end
+		end,
+		{ Resizable = true, MinimumSize = Vector2.new(480, 360) }
+	)
 	view = current
 	local frame = current.content or current.frame
 	local pageName, target = "Content", 0
 	local popup, inputEdit, pickerEdit, replay
 	local syncing, pageSignature, previewClock = false, "", 0
 	local bindings, cueRows, tabs = {}, {}, {}
-	local paintPage, sync, chooseCue
+	local paintPage, sync, chooseCue, layout
 
 	local function make(class, parent, name, props)
 		return Tool.make(class, parent, name, props)
@@ -338,12 +347,13 @@ function Window.open(track, id)
 
 			local choices = type(options) == "function" and options() or options
 			local height = math.min(232, #choices * 30 + 8)
-			local scale = math.max(0.01, frame.AbsoluteSize.X / 720)
+			local scale = math.max(0.01, Motion.scale(frame))
+			local size = frame.AbsoluteSize / scale
 			local pos = (b.AbsolutePosition - frame.AbsolutePosition) / scale
 			popup = make("ScrollingFrame", frame, "Choices", {
 				Position = UDim2.fromOffset(
-					math.clamp(pos.X, 8, 720 - w - 8),
-					math.clamp(pos.Y + 30, 32, 550 - height)
+					math.clamp(pos.X, 8, size.X - w - 8),
+					math.clamp(pos.Y + 30, 32, size.Y - height - 10)
 				),
 				Size = UDim2.fromOffset(w, height),
 				CanvasSize = UDim2.fromOffset(0, #choices * 30 + 8),
@@ -356,12 +366,20 @@ function Window.open(track, id)
 			for i, option in choices do
 				local v = type(option) == "table" and option.value or option
 				local title = type(option) == "table" and option.label or tostring(option)
-				local _, t = button(popup, "Option" .. i, title, 4, 4 + (i - 1) * 30, w - 12, 28, function()
-					current.closePopup()
-					callback(v)
-					sync()
-				end
-)
+				local _, t = button(
+					popup,
+					"Option" .. i,
+					title,
+					4,
+					4 + (i - 1) * 30,
+					w - 12,
+					28,
+					function()
+						current.closePopup()
+						callback(v)
+						sync()
+					end
+				)
 				if fonts then
 					t.FontFace = Renderer.font({ Font = v, Bold = false, Italic = false })
 					t.TextSize = 16
@@ -638,31 +656,33 @@ function Window.open(track, id)
 				table.insert(stops, Data.color(s.GradientColor))
 			end
 
-			Picker.open({ ScreenGui = current.gui }, b, { stops = stops, rot = s.GradientAngle }, function(
-				v
+			Picker.open(
+				{ ScreenGui = current.gui },
+				b,
+				{ stops = stops, rot = s.GradientAngle },
+				function(v)
+					edit(function(cue)
+						local k = Data.key(cue, at)
+						if not k then
+							return
+						end
+
+						if target > 0 and name == "Color" then
+							local index = tostring(target)
+							k.Value.Words[index] = k.Value.Words[index] or {}
+							k.Value.Words[index].Color = v.stops[1]:ToHex()
+						else
+							k.Value[property(name)] = v.stops[1]:ToHex()
+						end
+
+						if gradient and target == 0 then
+							k.Value.Gradient = #v.stops > 1
+							k.Value.GradientColor = (v.stops[2] or v.stops[1]):ToHex()
+							k.Value.GradientAngle = v.rot
+						end
+					end, "Subtitle color")
+				end
 			)
-				edit(function(cue)
-					local k = Data.key(cue, at)
-					if not k then
-						return
-					end
-
-					if target > 0 and name == "Color" then
-						local index = tostring(target)
-						k.Value.Words[index] = k.Value.Words[index] or {}
-						k.Value.Words[index].Color = v.stops[1]:ToHex()
-					else
-						k.Value[property(name)] = v.stops[1]:ToHex()
-					end
-
-					if gradient and target == 0 then
-						k.Value.Gradient = #v.stops > 1
-						k.Value.GradientColor = (v.stops[2] or v.stops[1]):ToHex()
-						k.Value.GradientAngle = v.rot
-					end
-				end, "Subtitle color")
-			end
-)
 		end)
 		local swatch = make("Frame", b, "Swatch", {
 			Position = UDim2.fromOffset(9, 7),
@@ -792,13 +812,21 @@ function Window.open(track, id)
 			y += 34
 		elseif pageName == "Style" then
 			for i, option in { { "Caption", 0 }, { "Speaker", -1 } } do
-				local b = button(page, "Target" .. option[1], option[1], (i - 1) * 160, y, 152, 28, function()
-					current.commit()
-					target = option[2]
-					pageSignature = ""
-					sync()
-				end
-)
+				local b = button(
+					page,
+					"Target" .. option[1],
+					option[1],
+					(i - 1) * 160,
+					y,
+					152,
+					28,
+					function()
+						current.commit()
+						target = option[2]
+						pageSignature = ""
+						sync()
+					end
+				)
 				local line = make("Frame", b, "Selected", {
 					Position = UDim2.new(0, 8, 1, -2),
 					Size = UDim2.new(1, -16, 0, 2),
@@ -962,15 +990,51 @@ function Window.open(track, id)
 				y = numeric("Pulse", "Pulse", y, 0, 0.4)
 			end
 		elseif pageName == "Presets" then
-			for i, preset in Data.presets do
+			local presets = Presets.list()
+			local nameBox = Tool.field(
+				page,
+				"PresetName",
+				"",
+				UDim2.fromOffset(0, 0),
+				UDim2.fromOffset(240, 28)
+			)
+			nameBox.PlaceholderText = "Preset name"
+			button(page, "SavePreset", "SAVE CURRENT", 248, 0, 112, 28, function()
+				current.commit()
+				local captured = Data.copy(event().Subtitle)
+				captured.Base = Data.sample(event().Subtitle, offset())
+				local ok, result = pcall(Presets.save, nameBox.Text, captured)
+				if not ok then
+					require("Notification").show("SUBTITLE PRESET", tostring(result), 4)
+					return
+				end
+				edit(function(c)
+					c.Preset = result
+				end, "Subtitle preset")
+				pageSignature = ""
+				sync()
+			end)
+			local remove = button(page, "DeletePreset", "DELETE", 368, 0, 108, 28, function()
+				if Presets.remove(event().Subtitle.Preset) then
+					edit(function(c)
+						c.Preset = "Custom"
+					end, "Remove subtitle preset")
+					pageSignature = ""
+					sync()
+				end
+			end)
+			bind(function()
+				remove.Visible = Presets.isCustom(event().Subtitle.Preset)
+			end)
+			for i, preset in presets do
 				local x = ((i - 1) % 2) * 244
-				local py = math.floor((i - 1) / 2) * 68
+				local py = 40 + math.floor((i - 1) / 2) * 68
 				local b, l = button(page, "Preset" .. i, preset.Name, x, py, 232, 60, function()
 					current.commit()
 					target = 0
 					local at = keyOffset()
 					edit(function(c)
-						local p = Data.preset(preset.Name, c)
+						local p = Presets.apply(preset.Name, c)
 						local k = Data.key(c, at)
 						if at == 0 then
 							c.Base = p.Base
@@ -987,7 +1051,7 @@ function Window.open(track, id)
 					replay = 0
 					sync()
 				end)
-				local ps = Data.preset(preset.Name).Base
+				local ps = Presets.apply(preset.Name).Base
 				l.FontFace = Renderer.font(ps)
 				l.TextSize = math.clamp(ps.Size * 0.5, 14, 20)
 				local selected = outline(b, "Selection")
@@ -997,10 +1061,13 @@ function Window.open(track, id)
 				end)
 			end
 
-			y = math.ceil(#Data.presets / 2) * 68
+			y = 40 + math.ceil(#presets / 2) * 68
 		end
 
 		page.CanvasSize = UDim2.fromOffset(0, y + 8)
+		if layout then
+			layout()
+		end
 		Theme.applyTree(page)
 	end
 
@@ -1045,7 +1112,7 @@ function Window.open(track, id)
 			if not row then
 				local b = make("TextButton", list, "Cue" .. entry.event.Id, {
 					Text = "",
-					Size = UDim2.fromOffset(180, 40),
+					Size = UDim2.new(1, -8, 0, 40),
 					BorderSizePixel = 0,
 					BackgroundTransparency = 1,
 					AutoButtonColor = false,
@@ -1055,7 +1122,9 @@ function Window.open(track, id)
 				local l = text(b, "Caption", "", 10, 1, 160, 22)
 				l.TextXAlignment = Enum.TextXAlignment.Left
 				l.TextTruncate = Enum.TextTruncate.AtEnd
+				l.Size = UDim2.new(1, -20, 0, 22)
 				local timing = text(b, "Time", "", 10, 22, 160, 16)
+				timing.Size = UDim2.new(1, -20, 0, 16)
 				timing.TextSize = 10
 				local accent = make("Frame", b, "Accent", {
 					Position = UDim2.fromOffset(0, 6),
@@ -1145,6 +1214,89 @@ function Window.open(track, id)
 		syncing = false
 	end
 
+	 
+	local pageGeometry = setmetatable({}, { __mode = "k" })
+	layout = function()
+		if current.closed then
+			return
+		end
+		local size = frame.AbsoluteSize / math.max(0.01, Motion.scale(frame))
+		if size.X < 1 or size.Y < 1 then
+			return
+		end
+		local w, h = size.X, size.Y
+		local side = math.clamp(w * 188 / 720, 112, 244)
+		local x, width = side + 32, w - side - 44
+		local ph = math.clamp((h - 180) * 0.35, 60, 200)
+		local function place(name, px, py, pw, height)
+			local o = frame:FindFirstChild(name)
+			if o then
+				o.Position = UDim2.fromOffset(px, py)
+				o.Size = UDim2.fromOffset(pw, height)
+			end
+		end
+		place("Cues", 12, 80, side, math.max(30, h - 166))
+		place("CueListTitle", 12, 40, side, 28)
+		place("Divider", side + 20, 38, 1, h - 52)
+		place("Preview", x, 38, width, ph)
+		local tabY, pageY = 46 + ph, 82 + ph
+		local cell = (width - 24) / 5
+		for i, name in { "TabContent", "TabStyle", "TabMotion", "TabPresets", "Replay" } do
+			place(name, x + (i - 1) * (cell + 6), tabY, cell, 28)
+		end
+		place("Editor", x, pageY, width, math.max(40, h - pageY - 50))
+		place("Add", 12, h - 76, side, 30)
+		place("Duplicate", 12, h - 36, (side - 8) / 2, 26)
+		place("Delete", 16 + side / 2, h - 36, (side - 8) / 2, 26)
+		for _, spec in
+			{ { "Mode", 0, 92 }, { "Key", 100, 106 }, { "AutoKey", 220, 122 }, {
+				"FrameNumber",
+				352,
+				136,
+			} }
+		do
+			place(spec[1], x + spec[2] * width / 488, h - 36, spec[3] * width / 488, 26)
+		end
+		local contentBottom = 0
+		local pageHeight = math.max(40, h - pageY - 50)
+		for _, o in page:GetChildren() do
+			if o:IsA("GuiObject") then
+				local g = pageGeometry[o]
+				if not g then
+					g = { o.Position, o.Size }
+					pageGeometry[o] = g
+				end
+				o.Position = UDim2.new(
+					g[1].X.Scale,
+					g[1].X.Offset * width / 488,
+					g[1].Y.Scale,
+					g[1].Y.Offset
+				)
+				o.Size = UDim2.new(
+					g[2].X.Scale,
+					g[2].X.Offset * width / 488,
+					g[2].Y.Scale,
+					g[2].Y.Offset
+				)
+				if o.Visible then
+					contentBottom = math.max(
+						contentBottom,
+						(o.Position.Y.Scale + o.Size.Y.Scale) * pageHeight
+							+ o.Position.Y.Offset
+							+ o.Size.Y.Offset
+					)
+				end
+			end
+		end
+		page.CanvasSize = UDim2.fromOffset(0, contentBottom + 4)
+	end
+	page.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	table.insert(
+		current.connections,
+		frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	)
+	layout()
 	current.refresh = sync
 	tooltip(frame.Replay, tips.Replay)
 	tooltip(frame.Mode, tips.Mode)

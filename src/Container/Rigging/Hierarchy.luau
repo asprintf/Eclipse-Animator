@@ -933,6 +933,20 @@ local function paintDrop(session, point)
 		)
 	end
 
+	 
+	 
+	if target and require("AfterimageBinding").validTarget(keyFor(target)) then
+		local onlyAfterimages = #drag.keys > 0
+		for _, key in drag.keys do
+			onlyAfterimages = onlyAfterimages and require("AfterimageBinding").is(key)
+		end
+		if onlyAfterimages and not require("AfterimageBinding").validTarget(parent) then
+			parent, index = keyFor(target), nil
+			y, indent =
+				target.appearDetails.AbsolutePosition.Y + target.appearDetails.AbsoluteSize.Y, 14
+		end
+	end
+
 	local ancestor = parent
 	while ancestor do
 		if drag.keySet[ancestor] then
@@ -1102,7 +1116,7 @@ function Hierarchy.click(rig, item)
 		return true
 	end
 
-	if item.itemKind == "events" or item.itemKind == "subtitles" or item.itemKind == "faces" then
+	if item.itemKind == "events" or item.itemKind == "subtitles" then
 		return
 	end
 
@@ -1115,6 +1129,11 @@ function Hierarchy.click(rig, item)
 		return false
 	end
 
+	if item.itemKind == "faces" then
+		item:selectBone()
+		rig:RefreshHierarchySelectionVisuals()
+		return
+	end
 	local key = keyFor(item)
 	if key then
 		local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
@@ -1288,7 +1307,11 @@ function Hierarchy.build(rig, baseItem, saved)
 
 	local function capture(item, parentKey, order)
 		session.authoredChildren[item] = table.clone(item.childItems or {})
-		if not item.trackIsMaster and item.itemKind == "bone" and masters[item.linkedRigInstance] then
+		if
+			not item.trackIsMaster
+			and item.itemKind == "bone"
+			and masters[item.linkedRigInstance]
+		then
 			item.organizationKey = item:fetchMotor()
 		end
 		local key = keyFor(item)
@@ -1357,6 +1380,18 @@ function Hierarchy.build(rig, baseItem, saved)
 
 		local Targets = require("Targets")
 		local Target = require("Target")
+
+		 
+		 
+		for _, entry in natural do
+			if require("AfterimageBinding").is(entry.key) then
+				entry.parent = require("AfterimageBinding").naturalParent(
+					entry.key,
+					entries,
+					require("State").getAllRigs()
+				)
+			end
+		end
 
 		for _, entry in natural do
 			local item = session.byKey[entry.key]
@@ -1753,10 +1788,13 @@ function Hierarchy.build(rig, baseItem, saved)
 			Hierarchy.layout(rig)
 		end
 	end)
-	connect(session, rig.refs.RigListScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"), function()
-		Hierarchy.layout(rig)
-	end
-)
+	connect(
+		session,
+		rig.refs.RigListScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"),
+		function()
+			Hierarchy.layout(rig)
+		end
+	)
 	connect(session, rig.refs.RigListScroll:GetPropertyChangedSignal("AbsolutePosition"), function()
 		session.viewportDirty = true
 	end)
@@ -1791,7 +1829,9 @@ function Hierarchy.build(rig, baseItem, saved)
 			return
 		end
 
-		if kind == "enabled" or kind == "ownEnabled" then
+		if kind == "order" and session.refreshDynamic() then
+			return
+		elseif kind == "enabled" or kind == "ownEnabled" then
 			Hierarchy.enabled(rig)
 			for _, master in rig._masterItems do
 				rig.refs.Timeline:ApplyPoseAtTime(

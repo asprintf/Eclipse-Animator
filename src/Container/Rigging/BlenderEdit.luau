@@ -6,7 +6,9 @@ local State = require("State")
 local Edit = {}
 
 function Edit.blocked(allowDrawing)
-	if State.LimbPointSetupActive then return true end
+	if State.LimbPointSetupActive then
+		return true
+	end
 	if State.LoadingProject and State.ProjectLoadThread ~= coroutine.running() then
 		return true
 	end

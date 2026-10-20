@@ -177,8 +177,12 @@ return function(require)
 					for k, position in Data.reorder(levels, first, last) do
 						const word = group.words[position]
 						if k > 1 then
-							cursor += word.space
-								or Text:GetTextSize(" ", style.Size, word.enum, Vector2.new(10000, 10000)).X
+							cursor += word.space or Text:GetTextSize(
+								" ",
+								style.Size,
+								word.enum,
+								Vector2.new(10000, 10000)
+							).X
 						end
 						word.x = cursor
 						cursor += word.width
@@ -347,15 +351,12 @@ return function(require)
 						Enabled = style.Outline > 0,
 					})
 					item.glyphCount += word.rtl and word.finish - word.start or 1
-					table.insert(
-						row.glyphs,
-						{
-							label = glyph,
-							outline = stroke,
-							x = (x + right) / 2,
-							index = word.rtl and word.start + 1 or item.glyphCount,
-						}
-					)
+					table.insert(row.glyphs, {
+						label = glyph,
+						outline = stroke,
+						x = (x + right) / 2,
+						index = word.rtl and word.start + 1 or item.glyphCount,
+					})
 					if word.rtl then
 						break
 					end
@@ -407,14 +408,9 @@ return function(require)
 				ScaleType = Enum.ScaleType.Crop,
 				ZIndex = 242,
 			})
-			make(
-				"UICorner",
-				item.image,
-				{
-					CornerRadius = style.ImageShape == "Circle" and UDim.new(0.5, 0)
-						or UDim.new(0, 4),
-				}
-			)
+			make("UICorner", item.image, {
+				CornerRadius = style.ImageShape == "Circle" and UDim.new(0.5, 0) or UDim.new(0, 4),
+			})
 		end
 		self.items[id] = item
 		return item

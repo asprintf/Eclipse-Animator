@@ -174,6 +174,7 @@ function Animation.capture(rig, timeline, kind, buildPreview, selectedMotors)
 		kind = kind,
 		fps = state.FPS,
 		sourceFrame = timeline:TimeToFrame(state.CurrentTime),
+		rigId = rig:GetAttribute("EclipseTrackId"),
 		scale = require("PoseSpace").getRigScale(rig),
 		origin = rig:GetPivot(),
 		tracks = {},
@@ -255,6 +256,9 @@ function Animation.capture(rig, timeline, kind, buildPreview, selectedMotors)
 			end
 
 			key.Time = state.CurrentTime
+			local Target = require("Target")
+			key.CamTargetParent = Target.childAt(motor, state.CurrentTime) or false
+			Target.captureChild(motor, key, motor.C0)
 			LimbIK.captureKey(motor, key)
 			key.Time = 0
 			local part = motor.Part1
@@ -448,7 +452,7 @@ local function resolveTracks(data, rig, motors)
 	return plans
 end
 
-function Animation.apply(data, rig, timeline, sanitize, refreshStructure)
+function Animation.apply(data, rig, timeline, sanitize, refreshStructure, options)
 	local state = timeline:GetState()
 	local at = timeline:TimeToFrame(state.CurrentTime)
 	local targetOrigin = rig:GetPivot()
@@ -512,7 +516,7 @@ function Animation.apply(data, rig, timeline, sanitize, refreshStructure)
 	local beforeSubtitles = Events.snapshot(Events.subtitleTrack())
 	local afterSubtitles
 	local changes = {}
-	for path, values in data.appearance or {} do
+	for path, values in options and options.ApplyAppearance and data.appearance or {} do
 		local object = Paths.resolve(rig, path)
 		if object then
 			local old = {}
@@ -616,6 +620,11 @@ function Animation.apply(data, rig, timeline, sanitize, refreshStructure)
 			local combined = table.clone(before[motor])
 			for _, saved in track.keys do
 				local key = copy(saved)
+				require("Target").retargetKey(key, rig, {
+					GetAttribute = function(_, name)
+						return name == "EclipseAuthoredRigId" and data.rigId or nil
+					end,
+				})
 				if r15 and r15[motor.Part1.Name] == motor and typeof(track.default) == "CFrame" then
 					rebaseKey(
 						key,
@@ -806,7 +815,10 @@ const PUBLISH_CLASSES = {
 }
 
 local function facialFolder(object)
-    return object:IsA("Folder") and object.Name == "FaceControls" and object.Parent and object.Parent:IsA("Pose")
+	return object:IsA("Folder")
+		and object.Name == "FaceControls"
+		and object.Parent
+		and object.Parent:IsA("Pose")
 end
 
 local function weightedPose(pose)
@@ -818,10 +830,12 @@ local function weightedPose(pose)
 		if child:IsA("PoseBase") and weightedPose(child) then
 			return true
 		elseif facialFolder(child) then
-            for _, value in child:GetChildren() do
-                if value:IsA("NumberPose") and value.Weight > 0 then return true end
-            end
-        end
+			for _, value in child:GetChildren() do
+				if value:IsA("NumberPose") and value.Weight > 0 then
+					return true
+				end
+			end
+		end
 	end
 
 	return false
@@ -833,9 +847,11 @@ local function stripForPublish(object)
 	end
 
 	for _, child in object:GetChildren() do
-		if (not PUBLISH_CLASSES[child.ClassName] and not facialFolder(child))
-            or facialFolder(object) and not child:IsA("NumberPose")
-            or child:IsA("PoseBase") and not weightedPose(child) then
+		if
+			(not PUBLISH_CLASSES[child.ClassName] and not facialFolder(child))
+			or facialFolder(object) and not child:IsA("NumberPose")
+			or child:IsA("PoseBase") and not weightedPose(child)
+		then
 			child:Destroy()
 		else
 			stripForPublish(child)
@@ -843,12 +859,12 @@ local function stripForPublish(object)
 	end
 end
 
-const PUBLISH_MIN_KEY_GAP = 1e-7
+const PUBLISH_MIN_KEY_GAP = 1 / 70 + 1e-5
 
 Animation.MIN_KEY_GAP = PUBLISH_MIN_KEY_GAP
 
 function Animation.nativeSampleSpacing(fps)
-	return math.max(1, math.floor(120 / fps)), 1
+	return 60, fps  
 end
 
 local function findPose(parent, name, className)
@@ -880,15 +896,20 @@ local function mergePose(targetParent, pose)
 	end
 
 	for _, child in pose:GetChildren() do
-        if child:IsA("PoseBase") then
-            mergePose(existing, child)
-        elseif facialFolder(child) then
-            local folder = existing:FindFirstChild("FaceControls")
-            if not folder then folder = Instance.new("Folder") folder.Name, folder.Parent = "FaceControls", existing end
-            for _, value in child:GetChildren() do
-                if value:IsA("NumberPose") then mergePose(folder, value) end
-            end
-        end
+		if child:IsA("PoseBase") then
+			mergePose(existing, child)
+		elseif facialFolder(child) then
+			local folder = existing:FindFirstChild("FaceControls")
+			if not folder then
+				folder = Instance.new("Folder")
+				folder.Name, folder.Parent = "FaceControls", existing
+			end
+			for _, value in child:GetChildren() do
+				if value:IsA("NumberPose") then
+					mergePose(folder, value)
+				end
+			end
+		end
 	end
 end
 
@@ -928,13 +949,15 @@ function Animation.enforceKeySpacing(sequence, minimumGap)
 		if not previous or keyframe.Time - previous.Time >= gap then
 			table.insert(kept, keyframe)
 		elseif keyframe == final then
-			if #kept > 1 then
-				mergeKeyframe(keyframe, previous)
-				kept[#kept] = keyframe
+			while #kept > 1 and keyframe.Time - kept[#kept].Time < gap do
+				mergeKeyframe(keyframe, table.remove(kept))
 				merged += 1
-			else
-				table.insert(kept, keyframe)
 			end
+			 
+			if keyframe.Time - kept[#kept].Time < gap then
+				keyframe.Time = kept[#kept].Time + gap
+			end
+			table.insert(kept, keyframe)
 		else
 			mergeKeyframe(previous, keyframe)
 			merged += 1
@@ -946,17 +969,68 @@ end
 
 function Animation.publishCopy(sequence)
 	const copy = sequence:Clone()
+	if copy:IsA("CurveAnimation") then
+		Animation.enforceCurveSpacing(copy)
+		return copy
+	end
 	stripForPublish(copy)
 	Animation.enforceKeySpacing(copy)
 	return copy
 end
 
+ 
+ 
+function Animation.enforceCurveSpacing(clip)
+	local changed = 0
+	for _, curve in clip:GetDescendants() do
+		if not (curve:IsA("FloatCurve") or curve:IsA("RotationCurve")) then
+			continue
+		end
+		local keys = curve:GetKeys()
+		local crowded = false
+		for i = 2, #keys do
+			if keys[i].Time - keys[i - 1].Time < PUBLISH_MIN_KEY_GAP then
+				crowded = true
+				break
+			end
+		end
+		if not crowded then
+			continue
+		end
+		local first, last = keys[1].Time, keys[#keys].Time
+		local duration = math.max(last - first, 1 / 60)
+		local intervals = math.max(1, math.floor(duration * 60 + 1e-5))
+		local output = table.create(intervals + 1)
+		for i = 0, intervals do
+			local time = first + duration * i / intervals
+			local value = curve:GetValueAtTime(math.min(time, last))
+			output[i + 1] = curve:IsA("FloatCurve")
+					and FloatCurveKey.new(time, value, Enum.KeyInterpolationMode.Linear)
+				or RotationCurveKey.new(time, value, Enum.KeyInterpolationMode.Linear)
+		end
+		if curve:IsA("RotationCurve") then
+			 
+			curve:RemoveKeyAtIndex(1, #keys)
+			for _, key in output do
+				curve:InsertKey(key)
+			end
+		else
+			curve:SetKeys(output)
+		end
+		local written = curve:GetKeys()
+		for i = 2, #written do
+			assert(
+				written[i].Time - written[i - 1].Time >= PUBLISH_MIN_KEY_GAP,
+				"Animation curve exceeds the native upload frame rate"
+			)
+		end
+		changed += 1
+	end
+	return changed
+end
+
 local function pivotTrack(rig, timeline)
-	if
-		typeof(rig) ~= "Instance"
-		or not rig:IsA("Model")
-		or not timeline
-	then
+	if typeof(rig) ~= "Instance" or not rig:IsA("Model") or not timeline then
 		return nil
 	end
 
@@ -1035,10 +1109,20 @@ function Animation.objectMotion(rig, timeline, motorByPart1, motors)
 	for _, motor in motors do
 		const parent = typeof(motor) == "table" and motor.IsEclipseBoneMotor and motor.RealPart0
 			or typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Part0
-		if parent and parent:IsA("BasePart") and motor.Part1 and not motorByPart1[parent] and parent:IsDescendantOf(rig) then
+		if
+			parent
+			and parent:IsA("BasePart")
+			and motor.Part1
+			and not motorByPart1[parent]
+			and parent:IsDescendantOf(rig)
+		then
 			roots[motor] = parent
 			const homeFrame, homePivot = require("RigPose").homePartFrame(rig, parent)
-			offsets[parent] = start * (homeFrame and homePivot:ToObjectSpace(homeFrame) or pivot:ToObjectSpace(parent.CFrame))
+			offsets[parent] = start
+				* (
+					homeFrame and homePivot:ToObjectSpace(homeFrame)
+					or pivot:ToObjectSpace(parent.CFrame)
+				)
 		end
 	end
 
@@ -1074,12 +1158,24 @@ function Animation.exportNotice(rig, timeline)
 	end
 
 	for _, object in require("RigTraversal").rigDescendants(rig) do
-		if not (object:IsA("WeldConstraint") or object:IsA("JointInstance") and not object:IsA("Motor6D")) then
+		if
+			not (
+				object:IsA("WeldConstraint")
+				or object:IsA("JointInstance") and not object:IsA("Motor6D")
+			)
+		then
 			continue
 		end
 
 		const a, b = object.Part0, object.Part1
-		if a and b and (roots[a] and not driven[b] and not roots[b] or roots[b] and not driven[a] and not roots[a]) then
+		if
+			a
+			and b
+			and (
+				roots[a] and not driven[b] and not roots[b]
+				or roots[b] and not driven[a] and not roots[a]
+			)
+		then
 			return "CFrame track motion was baked into the root Motor6D joints. Parts welded straight to the root part stay still in Roblox; weld them to a jointed part instead."
 		end
 	end

@@ -36,7 +36,12 @@ function Icons.gear(parent)
 end
 
 function Icons.dynamic(parent, kind, size)
-	local ids = { trash = "rbxassetid://101065966087803", controls = "rbxassetid://72473799769133", sliders = "rbxassetid://73239604571560", eye = "rbxassetid://90671086059426" }
+	local ids = {
+		trash = "rbxassetid://101065966087803",
+		controls = "rbxassetid://72473799769133",
+		sliders = "rbxassetid://73239604571560",
+		eye = "rbxassetid://90671086059426",
+	}
 	local icon = Instance.new("ImageLabel")
 	icon.Name = "Dynamic" .. kind
 	icon.BackgroundTransparency = 1

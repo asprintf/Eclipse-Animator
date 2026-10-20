@@ -11,6 +11,14 @@ local function source(module)
 end
 
 local sources = {
+	["Subsystems/EventClock"] = source(script.EclipseExportSubsystemsEventClock),
+	["Subsystems/EventParticles"] = source(script.EclipseExportSubsystemsEventParticles),
+	["Subsystems/EventOrientation"] = source(script.EclipseExportSubsystemsEventOrientation),
+	["Subsystems/EventFlipbook"] = source(script.EclipseExportSubsystemsEventFlipbook),
+	["Subsystems/EventCleanup"] = source(script.EclipseExportSubsystemsEventCleanup),
+	["Helpers/AfterimageConfig"] = source(script.EclipseExportHelpersAfterimageConfig),
+	["Helpers/AfterimageVisual"] = source(script.EclipseExportHelpersAfterimageVisual),
+	["Runtime/Afterimages"] = source(script.EclipseExportRuntimeAfterimages),
 	["Helpers/CameraProjection"] = source(script.EclipseExportHelpersCameraProjection),
 	["Helpers/EffectLayer"] = source(script.EclipseExportHelpersEffectLayer),
 	["Helpers/EffectObjects"] = source(script.EclipseExportHelpersEffectObjects),
@@ -26,7 +34,13 @@ local sources = {
 	["Subsystems/SubtitleRenderer"] = source(script.EclipseExportSubsystemsSubtitleRenderer),
 }
 
-for _, name in { "EclipseRGB", "EclipseOklab", "EclipsePromise", "EclipseShake", "EclipseDrawing", "EclipseSoundTiming" } do
+for _, name in
+	{
+		"EclipseShake",
+		"EclipseDrawing",
+		"EclipseSoundTiming",
+	}
+do
 	local library = script:FindFirstAncestor("Container").Shared[name]
 	sources["Shared/" .. name] = "return function(require)\n" .. library.Source .. "\nend\n"
 end

@@ -11,6 +11,7 @@ local active = {}
 local prepared = {}
 local version = 0
 local ready = false
+local warnedLocal = {}
 
 function Sounds.isPrepared()
 	return ready
@@ -70,16 +71,21 @@ function Sounds.prepare(timeline, isCurrent)
 			for index, data in event.Sounds or {} do
 				local id = Data.playback(data)
 				if not id and LocalAudio.is(data.AudioId) then
-					missingLocal = true
+					if not warnedLocal[data.AudioId] then
+						missingLocal = true
+						warnedLocal[data.AudioId] = true
+					end
 				end
 
+				if id and LocalAudio.is(data.AudioId) then
+					warnedLocal[data.AudioId] = nil
+				end
 				if not id then
 					continue
 				end
 
 				if not parent then
-					Sounds.clear()
-					return false
+					continue
 				end
 
 				local sound = Instance.new("Sound")
@@ -125,12 +131,18 @@ function Sounds.prepare(timeline, isCurrent)
 		)
 	end
 
-	if not StudioAudio.preload(pending, current) then
-		if currentVersion == version then
-			Sounds.clear()
+	if not StudioAudio.preload(pending, current, 3) then
+		if not current() then
+			if currentVersion == version then
+				Sounds.clear()
+			end
+			return false
 		end
-
-		return false
+		require("Notification").show(
+			"AUDIO UNAVAILABLE",
+			"Some audio could not load. Animation playback will continue.",
+			5
+		)
 	end
 
 	local changed = {}
@@ -167,7 +179,10 @@ function Sounds.play(rig, event, elapsed, timeline)
 
 		local entry = entries and entries[index]
 		if not entry or entry.sound.SoundId ~= id or not entry.sound.IsLoaded then
-			warn("audio wasnt preloaded " .. id)
+			if entry and not entry.warned then
+				entry.warned = true
+				warn("Eclipse: skipping unavailable audio " .. id)
+			end
 			continue
 		end
 
@@ -197,7 +212,9 @@ function Sounds.update(time)
 			stop(entry)
 		else
 			sound.Volume = Data.volume(entry.data.Volume) * gain
-			if math.abs(sound.TimePosition - offset) > 0.12 then sound.TimePosition = offset end
+			if math.abs(sound.TimePosition - offset) > 0.12 then
+				sound.TimePosition = offset
+			end
 		end
 	end
 end

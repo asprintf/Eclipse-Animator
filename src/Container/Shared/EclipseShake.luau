@@ -1,47 +1,15 @@
 -- riftkuro
 
 return function(env, libraries)
-	local game, task, os, math, Random, coroutine, type, warn =
-		env.game, env.task, env.os, env.math, env.Random, env.coroutine, env.type, env.warn
-	local RunService = game:GetService("RunService")
-
-	type UpdateCallbackFn = () -> (Vector3, Vector3, boolean)
-
-	export type EclipseShake = {
-		Amplitude: number,
-		Frequency: number,
-		FadeInTime: number,
-		FadeOutTime: number,
-		SustainTime: number,
-		Sustain: boolean,
-		PositionInfluence: Vector3,
-		RotationInfluence: Vector3,
-		TimeFunction: () -> number,
-
-		Start: (self: EclipseShake) -> (),
-		Stop: (self: EclipseShake) -> (),
-		IsShaking: (self: EclipseShake) -> boolean,
-		StopSustain: (self: EclipseShake) -> (),
-		Update: (self: EclipseShake) -> (Vector3, Vector3, boolean),
-		OnSignal: (
-			self: EclipseShake,
-			signal: RBXScriptSignal,
-			callback: (Vector3, Vector3, boolean) -> ()
-		) -> RBXScriptConnection,
-		BindToRenderStep: (
-			self: EclipseShake,
-			name: string,
-			priority: number,
-			callback: (Vector3, Vector3, boolean) -> ()
-		) -> (),
-		Clone: (self: EclipseShake) -> EclipseShake,
-		Destroy: (self: EclipseShake) -> (),
-	}
-
-	local seed = Random.new()
-	local nameCounter = 0
-
-	local DEFAULTS = {
+	env = env or {}
+	local run = (env.game or game):GetService("RunService")
+	local clock = env.time or (env.os or os).clock
+	local random = (env.Random or Random).new()
+	local bound = {}
+	local sequence = 0
+	local zero = Vector3.zero
+	local modulus = 4294967296
+	local settings = {
 		Amplitude = 1,
 		Frequency = 1,
 		FadeInTime = 1,
@@ -51,148 +19,227 @@ return function(env, libraries)
 		PositionInfluence = Vector3.one,
 		RotationInfluence = Vector3.one,
 	}
+	local methods = {}
+	local objectType = { __index = methods }
 
-	local function envelope(shake, elapsed: number): (number, boolean)
-		local fadeIn = shake.FadeInTime
-		local hold = shake.SustainTime
-		local fadeOut = shake.FadeOutTime
-
-		local gainIn = 1
-		local gainOut = 1
-		local finished = false
-
-		if elapsed < fadeIn then
-			gainIn = elapsed / fadeIn
+	local function finite(value, fallback)
+		if type(value) ~= "number" or value ~= value or math.abs(value) == math.huge then
+			return fallback
 		end
+		return value
+	end
 
-		if not shake.Sustain and elapsed > fadeIn + hold then
-			if fadeOut == 0 then
-				finished = true
-			else
-				gainOut = 1 - (elapsed - fadeIn - hold) / fadeOut
-				finished = elapsed >= fadeIn + hold + fadeOut
+	local function seconds(value)
+		return math.max(0, finite(value, 0))
+	end
+
+	local function smooth(value)
+		value = math.clamp(value, 0, 1)
+		return value * value * value * (value * (value * 6 - 15) + 10)
+	end
+
+	local function controlPoint(seed, cell, channel)
+		local word = (seed + (cell % modulus) * 67 + channel * 104729) % modulus
+		word = bit32.bxor(word, bit32.lshift(word, 13))
+		word = (word * 1664525 + 1013904223) % modulus
+		word = bit32.bxor(word, bit32.rshift(word, 17))
+		word = (word * 1664525 + 1013904223) % modulus
+		return word / 2147483647.5 - 1
+	end
+
+	local function channelAt(seed, phase, channel)
+		local cell = math.floor(phase)
+		local blend = smooth(phase - cell)
+		local first = controlPoint(seed, cell, channel)
+		return first + (controlPoint(seed, cell + 1, channel) - first) * blend
+	end
+
+	local function vectorAt(seed, phase, first)
+		return Vector3.new(
+			channelAt(seed, phase, first),
+			channelAt(seed, phase + 0.37, first + 1),
+			channelAt(seed, phase + 0.73, first + 2)
+		)
+	end
+
+	local function influence(value)
+		if typeof(value) ~= "Vector3" then
+			return zero
+		end
+		return Vector3.new(finite(value.X, 0), finite(value.Y, 0), finite(value.Z, 0))
+	end
+
+	local function gainAt(self, elapsed)
+		if elapsed < 0 then
+			return 0, false
+		end
+		local attack = seconds(self.FadeInTime)
+		local attackGain = attack == 0 and 1 or smooth(elapsed / attack)
+		local release = self.releaseAt
+		local level = self.releaseGain
+		if release == nil then
+			if self.Sustain then
+				return attackGain, false
 			end
+			release = attack + seconds(self.SustainTime)
+			level = 1
 		end
-
-		return math.min(gainIn, gainOut), finished
-	end
-
-	local EclipseShake = {}
-	EclipseShake.__index = EclipseShake
-
-	function EclipseShake.new(): EclipseShake
-		local self = setmetatable({
-			TimeFunction = if RunService:IsRunning() then time else os.clock,
-			_timeOffset = seed:NextNumber(-1e6, 1e6),
-			_startTime = 0,
-			_running = false,
-			_teardown = {},
-		}, EclipseShake)
-
-		for name, value in DEFAULTS do
-			self[name] = value
+		if elapsed < release then
+			return attackGain, false
 		end
-
-		return self
+		local duration = seconds(self.FadeOutTime)
+		if duration == 0 or elapsed >= release + duration then
+			return 0, true
+		end
+		return level * (1 - smooth((elapsed - release) / duration)), false
 	end
 
-	function EclipseShake.InverseSquare(shake: Vector3, distance: number): Vector3
-		local reach = math.max(distance, 1)
-		return shake / (reach * reach)
-	end
-
-	function EclipseShake.NextRenderName(): string
-		nameCounter += 1
-		return string.format("EclipseShake_%04d", nameCounter)
-	end
-
-	function EclipseShake:Start()
-		self._startTime = self.TimeFunction()
-		self._running = true
-	end
-
-	function EclipseShake:Stop()
-		self._running = false
-
-		for _, release in self._teardown do
+	local function disconnect(self)
+		local pending = self.subscriptions
+		self.subscriptions = {}
+		for release in pending do
 			release()
 		end
-
-		table.clear(self._teardown)
 	end
 
-	function EclipseShake:IsShaking(): boolean
-		return self._running
+	local function stop(self)
+		self.active = false
+		disconnect(self)
 	end
 
-	function EclipseShake:StopSustain()
-		self.Sustain = false
-		self.SustainTime = (self.TimeFunction() - self._startTime) - self.FadeInTime
-	end
-
-	function EclipseShake:Update(): (Vector3, Vector3, boolean)
-		local now = self.TimeFunction()
-		local gain, finished = envelope(self, now - self._startTime)
-		local phase = ((now + self._timeOffset) / self.Frequency) % 10000
-
-		local offset = Vector3.new(
-			math.noise(phase, 0) / 2,
-			math.noise(0, phase) / 2,
-			math.noise(phase, phase) / 2
-		) * self.Amplitude * gain
-
-		if finished then
-			self:Stop()
+	local function start(self)
+		if self.disposed then
+			return
 		end
-
-		return self.PositionInfluence * offset, self.RotationInfluence * offset, finished
+		self.origin = finite(self.TimeFunction(), 0)
+		self.releaseAt, self.releaseGain = nil, nil
+		self.active = true
 	end
 
-	function EclipseShake:OnSignal(signal, callbackFn: UpdateCallbackFn)
+	local function releaseSustain(self)
+		if not self.active or self.releaseAt ~= nil then
+			return
+		end
+		local elapsed = seconds(self.TimeFunction() - self.origin)
+		local gain = gainAt(self, elapsed)
+		self.releaseAt, self.releaseGain = elapsed, gain
+		self.Sustain = false
+	end
+
+	local function update(self)
+		if not self.active then
+			return zero, zero, true
+		end
+		local now = finite(self.TimeFunction(), self.origin)
+		local elapsed = now - self.origin
+		local gain, finished = gainAt(self, elapsed)
+		if finished then
+			stop(self)
+			return zero, zero, true
+		end
+		local interval = math.abs(finite(self.Frequency, 0))
+		local phase = interval > 0 and finite(elapsed / interval, 0) or 0
+		local scale = interval > 0 and finite(self.Amplitude, 0) * gain * 0.5 or 0
+		local seed = math.floor(finite(self.Seed, 0)) % modulus
+		return vectorAt(seed, phase, 1) * influence(self.PositionInfluence) * scale,
+			vectorAt(seed, phase, 4) * influence(self.RotationInfluence) * scale,
+			false
+	end
+
+	local function dispatch(self, callback)
+		local position, rotation, finished = update(self)
+		local ok, issue = pcall(callback, position, rotation, finished)
+		if not ok then
+			stop(self)
+			error(issue, 0)
+		end
+	end
+
+	local function onSignal(self, signal, callback)
+		assert(not self.disposed, "Cannot connect a destroyed EclipseShake")
+		assert(type(callback) == "function", "EclipseShake callback must be a function")
 		local connection = signal:Connect(function()
-			callbackFn(self:Update())
+			dispatch(self, callback)
 		end)
-
-		table.insert(self._teardown, function()
+		self.subscriptions[function()
 			connection:Disconnect()
-		end)
-
+		end] = true
 		return connection
 	end
 
-	function EclipseShake:BindToRenderStep(
-		name: string,
-		priority: number,
-		callbackFn: UpdateCallbackFn
-	)
-		RunService:BindToRenderStep(name, priority, function()
-			callbackFn(self:Update())
+	local function bindRender(self, name, priority, callback)
+		assert(not self.disposed, "Cannot bind a destroyed EclipseShake")
+		assert(type(callback) == "function", "EclipseShake callback must be a function")
+		if bound[name] then
+			bound[name]()
+		end
+		local release
+		release = function()
+			self.subscriptions[release] = nil
+			if bound[name] == release then
+				bound[name] = nil
+				run:UnbindFromRenderStep(name)
+			end
+		end
+		run:BindToRenderStep(name, priority, function()
+			dispatch(self, callback)
 		end)
-
-		table.insert(self._teardown, function()
-			RunService:UnbindFromRenderStep(name)
-		end)
+		bound[name] = release
+		self.subscriptions[release] = true
 	end
 
-	function EclipseShake:Clone()
-		local copy = EclipseShake.new()
-
-		for name in DEFAULTS do
-			copy[name] = self[name]
+	local function create(seed)
+		local self = setmetatable({
+			Seed = finite(seed, random:NextInteger(0, 2147483647)),
+			TimeFunction = clock,
+			origin = 0,
+			active = false,
+			disposed = false,
+			subscriptions = {},
+		}, objectType)
+		for key, value in settings do
+			self[key] = value
 		end
+		return self
+	end
 
+	local function clone(self)
+		local copy = create(self.Seed)
+		for key in settings do
+			copy[key] = self[key]
+		end
 		copy.TimeFunction = self.TimeFunction
-
 		return copy
 	end
 
-	function EclipseShake:Destroy()
-		self:Stop()
+	local function destroy(self)
+		stop(self)
+		self.disposed = true
 	end
 
-	return {
-		new = EclipseShake.new,
-		InverseSquare = EclipseShake.InverseSquare,
-		NextRenderName = EclipseShake.NextRenderName,
-	}
+	local function isShaking(self)
+		return self.active
+	end
+
+	local function distanceScale(value, distance)
+		distance = math.max(1, math.abs(finite(distance, 1)))
+		return value / distance / distance
+	end
+
+	local function renderName()
+		sequence += 1
+		return "EclipseShake_" .. tostring(sequence)
+	end
+
+	methods.Start = start
+	methods.Stop = stop
+	methods.Update = update
+	methods.StopSustain = releaseSustain
+	methods.IsShaking = isShaking
+	methods.OnSignal = onSignal
+	methods.BindToRenderStep = bindRender
+	methods.Clone = clone
+	methods.Destroy = destroy
+
+	return { new = create, InverseSquare = distanceScale, NextRenderName = renderName }
 end

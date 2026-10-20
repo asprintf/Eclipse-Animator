@@ -31,6 +31,9 @@ local pressed, mouseEvents = {}, {}
 local dockPresses = setmetatable({}, { __mode = "k" })
 local events, seen = {}, {}
 local capture
+local selectAllRequest = Instance.new("BindableEvent")
+events.SelectAllRequested = selectAllRequest
+Input.SelectAllRequested = selectAllRequest.Event
 local capturedInputs = setmetatable({}, { __mode = "k" })
 
 function Input.isCapturedInput(input)
@@ -48,7 +51,12 @@ function Input.isCameraKeyBlocked(key)
 		return false
 	end
 
-	if key == Enum.KeyCode.Left or key == Enum.KeyCode.Right or key == Enum.KeyCode.Up or key == Enum.KeyCode.Down then
+	if
+		key == Enum.KeyCode.Left
+		or key == Enum.KeyCode.Right
+		or key == Enum.KeyCode.Up
+		or key == Enum.KeyCode.Down
+	then
 		return true
 	end
 
@@ -86,11 +94,27 @@ local function clearKey(key)
 end
 
 const modifierGroups = {
-	{ modifier = Enum.ModifierKey.Ctrl, left = Enum.KeyCode.LeftControl, right = Enum.KeyCode.RightControl },
-	{ modifier = Enum.ModifierKey.Shift, left = Enum.KeyCode.LeftShift, right = Enum.KeyCode.RightShift },
+	{
+		modifier = Enum.ModifierKey.Ctrl,
+		left = Enum.KeyCode.LeftControl,
+		right = Enum.KeyCode.RightControl,
+	},
+	{
+		modifier = Enum.ModifierKey.Shift,
+		left = Enum.KeyCode.LeftShift,
+		right = Enum.KeyCode.RightShift,
+	},
 	{ modifier = Enum.ModifierKey.Alt, left = Enum.KeyCode.LeftAlt, right = Enum.KeyCode.RightAlt },
-	{ modifier = Enum.ModifierKey.Meta, left = Enum.KeyCode.LeftMeta, right = Enum.KeyCode.RightMeta },
-	{ modifier = Enum.ModifierKey.Meta, left = Enum.KeyCode.LeftSuper, right = Enum.KeyCode.RightSuper },
+	{
+		modifier = Enum.ModifierKey.Meta,
+		left = Enum.KeyCode.LeftMeta,
+		right = Enum.KeyCode.RightMeta,
+	},
+	{
+		modifier = Enum.ModifierKey.Meta,
+		left = Enum.KeyCode.LeftSuper,
+		right = Enum.KeyCode.RightSuper,
+	},
 }
 const commandKeys = {
 	[Enum.KeyCode.LeftControl] = true,
@@ -100,7 +124,12 @@ const commandKeys = {
 	[Enum.KeyCode.LeftSuper] = true,
 	[Enum.KeyCode.RightSuper] = true,
 }
-const macCommandKeys = { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper }
+const macCommandKeys = {
+	Enum.KeyCode.LeftMeta,
+	Enum.KeyCode.RightMeta,
+	Enum.KeyCode.LeftSuper,
+	Enum.KeyCode.RightSuper,
+}
 
 local function nativeCommandDown()
 	for _, key in macCommandKeys do
@@ -387,7 +416,12 @@ function Input.endTransformCamera(resumeNavigation)
 		and not state.CameraPoseMode
 		and not (state.CameraPreview and state.CameraPreview.isFull())
 	then
-		state.BlenderNavigation.resumeAfterTransform(current.camera, current.frame, current.focus, velocity)
+		state.BlenderNavigation.resumeAfterTransform(
+			current.camera,
+			current.frame,
+			current.focus,
+			velocity
+		)
 	end
 
 	current.release()
@@ -1062,11 +1096,22 @@ local function duplicate(name, input)
 end
 
 local function emit(name, input, processed, owner)
-	if name == "InputChanged" and input and input.UserInputType == Enum.UserInputType.MouseMovement then
+	if
+		name == "InputChanged"
+		and input
+		and input.UserInputType == Enum.UserInputType.MouseMovement
+	then
 		local current = transformCamera and transformCamera.looking and transformCamera
 			or uiCamera and uiCamera.navigation and uiCamera
-		if current and pointerOwner == current and not current.keyboardOnly and not seen.InputChanged[input] then
-			current.lookDelta = (current.lookDelta or Vector2.zero) + Vector2.new(input.Delta.X, input.Delta.Y) * math.max(0, Native.MouseDeltaSensitivity)
+		if
+			current
+			and pointerOwner == current
+			and not current.keyboardOnly
+			and not seen.InputChanged[input]
+		then
+			current.lookDelta = (current.lookDelta or Vector2.zero)
+				+ Vector2.new(input.Delta.X, input.Delta.Y)
+					* math.max(0, Native.MouseDeltaSensitivity)
 		end
 	end
 	if not alive() then
@@ -1091,7 +1136,8 @@ local function emit(name, input, processed, owner)
 
 	if input and clipboardOwner and not (owner or Input.pointerOverUI()) then
 		local kind = input.UserInputType
-		if kind == Enum.UserInputType.MouseButton1
+		if
+			kind == Enum.UserInputType.MouseButton1
 			or kind == Enum.UserInputType.MouseButton2
 			or kind == Enum.UserInputType.MouseButton3
 			or kind == Enum.UserInputType.MouseWheel
@@ -1112,9 +1158,15 @@ local function emit(name, input, processed, owner)
 			return
 		end
 
-		if input.UserInputType == Enum.UserInputType.Keyboard
+		if
+			input.UserInputType == Enum.UserInputType.Keyboard
 			and commandKeys[input.KeyCode]
-			and (clipboardOwner or owner or Input.pointerOverUI() or require("UI").isAnimatorActive())
+			and (
+				clipboardOwner
+				or owner
+				or Input.pointerOverUI()
+				or require("UI").isAnimatorActive()
+			)
 		then
 			Input.focusClipboard()
 		end
@@ -1261,8 +1313,15 @@ local function emit(name, input, processed, owner)
 		end
 	end
 
-	if input and input.UserInputType == Enum.UserInputType.Keyboard and not Input:GetFocusedTextBox() then
-		if widget and widget.Enabled and focused or clipboardFocus and focusSink and focusSink:IsFocused() then
+	if
+		input
+		and input.UserInputType == Enum.UserInputType.Keyboard
+		and not Input:GetFocusedTextBox()
+	then
+		if
+			widget and widget.Enabled and focused
+			or clipboardFocus and focusSink and focusSink:IsFocused()
+		then
 			processed = false
 		end
 	end
@@ -1350,6 +1409,10 @@ function Input.isWindowFocused()
 	return viewportFocused
 end
 
+function Input.isDockKeyboardFocused()
+	return widget ~= nil and widget.Enabled and focused == true
+end
+
 function Input.pointerInWidget()
 	if not widget or not widget.Enabled or not over then
 		return false
@@ -1411,7 +1474,11 @@ function Input:GetMouseLocation()
 end
 
 function Input:GetPointerPosition(input)
-	if widget and widget.Enabled and (dockPresses[input] == widget or over or widgetPointerHeld()) then
+	if
+		widget
+		and widget.Enabled
+		and (dockPresses[input] == widget or over or widgetPointerHeld())
+	then
 		return widget:GetRelativeMousePosition()
 	end
 	return Vector2.new(input.Position.X, input.Position.Y)
@@ -1428,7 +1495,11 @@ function Input.trackGuiPress(input, gui)
 	end
 
 	local kind = input.UserInputType
-	if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.MouseButton2 and kind ~= Enum.UserInputType.MouseButton3 then
+	if
+		kind ~= Enum.UserInputType.MouseButton1
+		and kind ~= Enum.UserInputType.MouseButton2
+		and kind ~= Enum.UserInputType.MouseButton3
+	then
 		return
 	end
 
@@ -1485,8 +1556,12 @@ end
 
 function Input:GetFocusedTextBox()
 	local box = Native:GetFocusedTextBox()
-	if box and box ~= focusSink then return box end
-	if Input.inWidget() and textBox and textBox ~= focusSink and textBox:IsFocused() then return textBox end
+	if box and box ~= focusSink then
+		return box
+	end
+	if Input.inWidget() and textBox and textBox ~= focusSink and textBox:IsFocused() then
+		return textBox
+	end
 	return nil
 end
 
@@ -1508,34 +1583,68 @@ function Input:IsKeyDown(key)
 end
 
 local function returnFocus(keep)
-	if widget and widget.Enabled and focused then
-		Input.releaseClipboard()
-		return
-	end
-
-	const host = game:GetService("CoreGui")
+	const docked = widget and widget.Enabled and focused
+	const host = docked and widget or game:GetService("CoreGui")
 	if not focusSink or not focusSink.Parent or focusSink.Parent.Parent ~= host then
 		if focusSink and focusSink.Parent then
 			focusSink.Parent:Destroy()
 		end
 
-		local gui = Instance.new("ScreenGui")
+		local gui = Instance.new(docked and "Frame" or "ScreenGui")
 		gui.Name = "EclipseFocusSink"
-		gui.ResetOnSpawn = false
-		gui.DisplayOrder = -1000
+		if docked then
+			gui.Size = UDim2.fromOffset(1, 1)
+			gui.BackgroundTransparency = 1
+		else
+			gui.ResetOnSpawn = false
+			gui.DisplayOrder = -1000
+		end
 		gui.Archivable = false
 		local box = Instance.new("TextBox")
 		box.Name = "Sink"
 		box.Size = UDim2.fromOffset(1, 1)
 		box.BackgroundTransparency = 1
 		box.TextTransparency = 1
-		box.Text = ""
+		box.Text = docked and "  " or ""
 		box.ClearTextOnFocus = false
+		local sentinel = docked and "  " or ""
+		local resetting = false
+		local function resetCaret()
+			resetting = true
+			box.Text = sentinel
+			box.SelectionStart = -1
+			box.CursorPosition = #sentinel + 1
+			resetting = false
+		end
+		box.Focused:Connect(function()
+			resetting = true
+			task.defer(function()
+				if box.Parent then
+					resetCaret()
+				end
+			end)
+		end)
 		box:GetPropertyChangedSignal("Text"):Connect(function()
-			if box.Text ~= "" then
-				box.Text = ""
+			if not resetting and box.Text ~= sentinel then
+				resetCaret()
 			end
 		end)
+		 
+		 
+		local function selected()
+			if resetting or not docked or not box:IsFocused() then
+				return
+			end
+			local a, b = box.SelectionStart, box.CursorPosition
+			if math.min(a, b) == 1 and math.max(a, b) == #sentinel + 1 then
+				resetCaret()
+				if alive() and clipboardFocus then
+					selectAllRequest:Fire()
+				end
+			end
+		end
+		box:GetPropertyChangedSignal("SelectionStart"):Connect(selected)
+		box:GetPropertyChangedSignal("CursorPosition"):Connect(selected)
 		for _, name in { "InputBegan", "InputChanged", "InputEnded" } do
 			box[name]:Connect(function(input)
 				if alive() and input.UserInputType == Enum.UserInputType.Keyboard then
@@ -1573,7 +1682,18 @@ local function clipboardModifierDown()
 end
 
 function Input.focusClipboard()
-	if not alive() or not viewportFocused or capture or Input:GetFocusedTextBox() or not require("UI").isAnimatorActive() then
+	 
+	 
+	if widget and widget.Enabled and focused then
+		return false
+	end
+	if
+		not alive()
+		or not viewportFocused
+		or capture
+		or Input:GetFocusedTextBox()
+		or not require("UI").isAnimatorActive()
+	then
 		return false
 	end
 	returnFocus(true)
@@ -1583,8 +1703,11 @@ function Input.focusClipboard()
 end
 
 function Input.ownsClipboard()
-	return alive() and viewportFocused and not capture
-		and not Input:GetFocusedTextBox() and require("UI").isAnimatorActive()
+	return alive()
+		and viewportFocused
+		and not capture
+		and not Input:GetFocusedTextBox()
+		and require("UI").isAnimatorActive()
 end
 
 function Input.releaseClipboard(keepOwner)
@@ -1601,6 +1724,9 @@ function Input.releaseClipboard(keepOwner)
 end
 
 armClipboard = function(held)
+	if widget and widget.Enabled and focused then
+		return
+	end
 	if
 		not alive()
 		or held and not clipboardModifierDown()
@@ -1766,7 +1892,7 @@ function Input.attach(target)
 			pressed[tostring(input.UserInputType) .. tostring(input.KeyCode)] = nil
 		end
 
-		emit(name, input, textBox ~= nil, widget)
+		emit(name, input, textBox ~= nil and textBox ~= focusSink, widget)
 	end
 
 	local watched = {}
@@ -2077,9 +2203,12 @@ function Input.mouse(original)
 			end
 
 			local code = keyFor(value)
-			if not code or not Native:IsKeyDown(code)
+			if
+				not code
+				or not Native:IsKeyDown(code)
 				or nativeCommandDown()
-				or Input:IsKeyDown(code) and held[code] then
+				or Input:IsKeyDown(code) and held[code]
+			then
 				return
 			end
 

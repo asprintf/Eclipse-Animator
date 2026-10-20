@@ -15,8 +15,12 @@ return function(require)
 		local keys = {}
 		for i, key in row.Keys or {} do
 			local value = table.clone(key.Value or {})
-			if value.Text == nil then value.Text = row.Text end
-			if value.Speaker == nil then value.Speaker = row.Speaker end
+			if value.Text == nil then
+				value.Text = row.Text
+			end
+			if value.Speaker == nil then
+				value.Speaker = row.Speaker
+			end
 			keys[i] = { Frame = key.Frame, Ease = key.Ease, Value = value }
 		end
 
@@ -67,11 +71,15 @@ return function(require)
 		for _, phase in { "Begin", "End" } do
 			local fn = row[phase]
 			if fn then
-				assert(type(fn) == "function", `{phase} of event {data.Name} must be a function`)
+				assert(
+					type(fn) == "function" or type(fn) == "table" and type(fn.factory) == "function",
+					`{phase} of event {data.Name} must be a function or code factory`
+				)
 				local key = `{id}:{phase}`
-				factories[key] = function()
-					return fn
-				end
+				factories[key] = type(fn) == "table" and fn.factory
+					or function()
+						return fn
+					end
 				entry[phase] = key
 			end
 		end
@@ -80,16 +88,29 @@ return function(require)
 	end
 
 	local function assemble(root, config)
-		local baked = require(root:FindFirstChild("Baked") or error(`{root.Name} has no Baked module`))
+		local baked =
+			require(root:FindFirstChild("Baked") or error(`{root.Name} has no Baked module`))
 		local factories = {}
+		local code = root:FindFirstChild("Code")
+		if code then
+			for _, entry in code:GetChildren() do
+				if entry:IsA("ModuleScript") then
+					factories[entry.Name] = require(entry)
+				end
+			end
+		end
 		local data = table.clone(baked)
 
-		assert(config.Camera ~= "Authored" or baked.Authored, `{root.Name} was exported without an authored camera`)
+		assert(
+			config.Camera ~= "Authored" or baked.Authored,
+			`{root.Name} was exported without an authored camera`
+		)
 
 		data.Version = 2
 		data.FPS = config.FPS
 		data.LastFrame = config.LastFrame
-		data.ContentLastFrame = math.min(baked.ContentLastFrame or config.LastFrame, config.LastFrame)
+		data.ContentLastFrame =
+			math.min(baked.ContentLastFrame or config.LastFrame, config.LastFrame)
 		data.CameraMode = config.Camera or "Game"
 		data.Loop = config.Loop == true
 		data.Events = {}
@@ -118,13 +139,25 @@ return function(require)
 	end
 
 	function Eclipse.build(root, config)
-		assert(typeof(root) == "Instance" and root:IsA("ModuleScript"), "build expects the cutscene module as its first argument")
+		assert(
+			typeof(root) == "Instance" and root:IsA("ModuleScript"),
+			"build expects the cutscene module as its first argument"
+		)
 		assert(type(config) == "table", "build expects the cutscene table as its second argument")
-		assert(type(config.FPS) == "number" and config.FPS > 0, "cutscene FPS must be a positive number")
-		assert(type(config.LastFrame) == "number" and config.LastFrame >= 1, "cutscene LastFrame must be at least 1")
+		assert(
+			type(config.FPS) == "number" and config.FPS > 0,
+			"cutscene FPS must be a positive number"
+		)
+		assert(
+			type(config.LastFrame) == "number" and config.LastFrame >= 1,
+			"cutscene LastFrame must be at least 1"
+		)
 
 		local camera = config.Camera or "Game"
-		assert(camera == "Game" or camera == "Authored" or camera == "Studio", `unknown camera mode {camera}`)
+		assert(
+			camera == "Game" or camera == "Authored" or camera == "Studio",
+			`unknown camera mode {camera}`
+		)
 
 		local settings = {
 			CameraMode = camera,

@@ -141,7 +141,9 @@ return function(Timeline)
 				and bucket[key.Frame] == key
 				and not key.GraphOnly
 				and keyMotor.Part1
-				and (typeof(keyMotor) ~= "Instance" or keyMotor.Parent and not keyMotor:GetAttribute("EclipseDisabled"))
+				and (typeof(keyMotor) ~= "Instance" or keyMotor.Parent and not keyMotor:GetAttribute(
+					"EclipseDisabled"
+				))
 				and not LimbIK.isDriven(keyMotor, key.Time)
 				and not HeadStabilizer.isEnabled(keyMotor, key.Time)
 				and not Target.childAt(keyMotor, key.Time)
@@ -164,7 +166,13 @@ return function(Timeline)
 	function Timeline:SwitchParentingForKeys(keys, controls)
 		local allParented = true
 		for _, key in keys do
-			if not Parenting.keyIsParented(key.Motor, key, TimelineState.ParentingDefaults[key.Motor]) then
+			if
+				not Parenting.keyIsParented(
+					key.Motor,
+					key,
+					TimelineState.ParentingDefaults[key.Motor]
+				)
+			then
 				allParented = false
 				break
 			end
@@ -218,7 +226,13 @@ return function(Timeline)
 
 				for _, key in list do
 					const keyMotor, capture = key.Motor, captured[key]
-					self:RecordKeyframeForMotorAtCurrentTime(keyMotor.Part1, keyMotor, capture.c0, nil, sanitize)
+					self:RecordKeyframeForMotorAtCurrentTime(
+						keyMotor.Part1,
+						keyMotor,
+						capture.c0,
+						nil,
+						sanitize
+					)
 					const bucket = TimelineState.Keyframes[keyMotor]
 					const current = bucket and bucket[frame]
 					if current then
@@ -265,11 +279,16 @@ return function(Timeline)
 			after[keyMotor] = self:_snapshotMotorBucket(keyMotor)
 		end
 
-		History.record(function()
-			restore(before)
-		end, function()
-			restore(after)
-		end, "Switch " .. #keys .. " keyframes to " .. (parented and "Parent" or "World"), self:TimeToFrame(startTime))
+		History.record(
+			function()
+				restore(before)
+			end,
+			function()
+				restore(after)
+			end,
+			"Switch " .. #keys .. " keyframes to " .. (parented and "Parent" or "World"),
+			self:TimeToFrame(startTime)
+		)
 		refresh()
 	end
 

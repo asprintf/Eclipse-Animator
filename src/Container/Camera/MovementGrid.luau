@@ -17,7 +17,10 @@ local settings
 local owner, ownerSettings, distanceCache
 
 local function number(value, default, low, high)
-	return type(value) == "number" and value == value and math.round(math.clamp(value, low, high) * 100) / 100 or default
+	return type(value) == "number"
+			and value == value
+			and math.round(math.clamp(value, low, high) * 100) / 100
+		or default
 end
 
 function Grid.normalize(value)
@@ -35,26 +38,45 @@ function Grid.normalize(value)
 		speed = number(value.speed, 12, -1000, 1000),
 		direction = number(value.direction, 0, -360, 360),
 		opacity = number(value.opacity, 0.55, 0, 1),
-		color = type(value.color) == "string" and value.color:match("^%x%x%x%x%x%x$") and value.color or "FFFFFF",
+		color = type(value.color) == "string"
+				and value.color:match("^%x%x%x%x%x%x$")
+				and value.color
+			or "FFFFFF",
 		keys = {},
 	}
 	out.spacing = math.max(out.spacing, out.width / 64, out.depth / 64)
 	const seen = {}
 	for _, key in type(value.keys) == "table" and value.keys or {} do
-		if #out.keys >= 256 then break end
-		if type(key) == "table" and type(key.time) == "number" and key.time == key.time and key.time >= 0 and key.time <= 86400 then
+		if #out.keys >= 256 then
+			break
+		end
+		if
+			type(key) == "table"
+			and type(key.time) == "number"
+			and key.time == key.time
+			and key.time >= 0
+			and key.time <= 86400
+		then
 			if not seen[key.time] then
 				seen[key.time] = true
-				table.insert(out.keys, {time = key.time, speed = number(key.speed, out.speed, -1000, 1000)})
+				table.insert(
+					out.keys,
+					{ time = key.time, speed = number(key.speed, out.speed, -1000, 1000) }
+				)
 			end
 		end
 	end
-	table.sort(out.keys, function(a, b) return a.time < b.time end)
+	table.sort(out.keys, function(a, b)
+		return a.time < b.time
+	end)
 	return out
 end
 
 local function clear()
-	if plane then plane:Destroy() plane = nil end
+	if plane then
+		plane:Destroy()
+		plane = nil
+	end
 	table.clear(lines)
 	previousTime = nil
 end
@@ -76,7 +98,11 @@ function Grid.configure(value)
 		end
 		apply(encoded)
 		if before ~= encoded then
-			require("History").record(function() apply(before) end, function() apply(encoded) end, "Movement grid settings")
+			require("History").record(function()
+				apply(before)
+			end, function()
+				apply(encoded)
+			end, "Movement grid settings")
 		end
 	end
 	clear()
@@ -94,7 +120,10 @@ function Grid.restore(entry, scope)
 	const object = Instance.new("NumberValue")
 	object.Name = entry:GetAttribute("RigName") or "Movement Grid"
 	object:SetAttribute("EclipseMovementGrid", true)
-	object:SetAttribute("EclipseGridSettings", Http:JSONEncode(decode(entry:GetAttribute("EclipseGridSettings"))))
+	object:SetAttribute(
+		"EclipseGridSettings",
+		Http:JSONEncode(decode(entry:GetAttribute("EclipseGridSettings")))
+	)
 	object:SetAttribute("EclipseTrackId", entry:GetAttribute("RigId"))
 	object.Value = decode(object:GetAttribute("EclipseGridSettings")).speed
 	object.Parent = scope or workspace
@@ -103,7 +132,9 @@ end
 
 local function track()
 	for _, object in refs and refs.State.getAllRigs() or {} do
-		if object:IsA("NumberValue") and object:GetAttribute("EclipseMovementGrid") == true then return object end
+		if object:IsA("NumberValue") and object:GetAttribute("EclipseMovementGrid") == true then
+			return object
+		end
 	end
 end
 
@@ -122,8 +153,12 @@ end
 
 function Grid.ensureTrack()
 	const existing = track()
-	if existing then return existing end
-	if not refs or not refs.Active() then return nil end
+	if existing then
+		return existing
+	end
+	if not refs or not refs.Active() then
+		return nil
+	end
 	settings = Grid.align(settings, refs.State.currentRig)
 	const object = Instance.new("NumberValue")
 	object.Name = "Movement Grid"
@@ -136,15 +171,30 @@ function Grid.ensureTrack()
 	local motor
 	local ok, issue = pcall(function()
 		motor = Properties.enable(object, "Value", true, raw)
-		for _, key in {{time = 0, speed = settings.speed}, table.unpack(settings.keys)} do
-			timeline:RecordKeyframeForMotorAtCurrentTime(motor.Part1, motor, Properties.encode(key.speed), {Frame = math.round(key.time * raw.FPS), ImportRaw = true, PropertyValue = key.speed}, refs.State.UIHelpers.SanitizeName)
+		for _, key in { { time = 0, speed = settings.speed }, table.unpack(settings.keys) } do
+			timeline:RecordKeyframeForMotorAtCurrentTime(
+				motor.Part1,
+				motor,
+				Properties.encode(key.speed),
+				{
+					Frame = math.round(key.time * raw.FPS),
+					ImportRaw = true,
+					PropertyValue = key.speed,
+				},
+				refs.State.UIHelpers.SanitizeName
+			)
 			const point = raw.Keyframes[motor][math.round(key.time * raw.FPS)]
 			point.EasingStyle = "Constant"
 		end
-		assert(require("Project").addRigToTimeline(object), "Could not add movement grid to the timeline")
+		assert(
+			require("Project").addRigToTimeline(object),
+			"Could not add movement grid to the timeline"
+		)
 	end)
 	if not ok then
-		if motor then raw.Keyframes[motor], raw.DefaultPose[motor] = nil, nil end
+		if motor then
+			raw.Keyframes[motor], raw.DefaultPose[motor] = nil, nil
+		end
 		object:Destroy()
 		error(issue, 0)
 	end
@@ -157,9 +207,11 @@ end
 function Grid.travel(motor, bucket, time)
 	const token = Curves.compile(bucket)
 	if not distanceCache or distanceCache.motor ~= motor or distanceCache.token ~= token then
-		distanceCache = {motor = motor, token = token, times = {0}, distances = {0}}
+		distanceCache = { motor = motor, token = token, times = { 0 }, distances = { 0 } }
 		for _, key in bucket or {} do
-			if not key.Disabled and key.Time > 0 then table.insert(distanceCache.times, key.Time) end
+			if not key.Disabled and key.Time > 0 then
+				table.insert(distanceCache.times, key.Time)
+			end
 		end
 		table.sort(distanceCache.times)
 	end
@@ -176,10 +228,14 @@ function Grid.travel(motor, bucket, time)
 	local index, last = 1, #times
 	while index < last do
 		const middle = math.ceil((index + last) / 2)
-		if times[middle] <= time then index = middle else last = middle - 1 end
+		if times[middle] <= time then
+			index = middle
+		else
+			last = middle - 1
+		end
 	end
 	for i = #distances + 1, index do
-		distances[i] = distances[i-1] + integrate(times[i-1], times[i])
+		distances[i] = distances[i - 1] + integrate(times[i - 1], times[i])
 	end
 	return distances[index] + integrate(times[index], time)
 end
@@ -193,7 +249,7 @@ local function build(camera)
 	plane.CFrame = CFrame.new(settings.x, settings.y, settings.z)
 		* CFrame.Angles(math.rad(settings.rx), math.rad(settings.ry), math.rad(settings.rz))
 	require("Recovery").mark(plane)
-	for axis, length in {settings.width, settings.depth} do
+	for axis, length in { settings.width, settings.depth } do
 		for index = -1, math.ceil(length / settings.spacing) do
 			const line = Instance.new("LineHandleAdornment")
 			line.Name, line.Adornee = "GridLine", plane
@@ -202,7 +258,7 @@ local function build(camera)
 			line.Thickness = 3
 			line.Length = axis == 1 and settings.depth or settings.width
 			line.Parent = plane
-			table.insert(lines, {line = line, axis = axis, index = index, length = length})
+			table.insert(lines, { line = line, axis = axis, index = index, length = length })
 		end
 	end
 	plane.Parent = camera
@@ -210,36 +266,61 @@ end
 
 function Grid.refresh()
 	const camera = workspace.CurrentCamera
-	if not enabled or not refs or not refs.ScreenGui.Parent or not refs.ScreenGui.Enabled or not refs.Active() or not camera then
-		if plane then clear() end
+	if
+		not enabled
+		or not refs
+		or not refs.ScreenGui.Parent
+		or not refs.ScreenGui.Enabled
+		or not refs.Active()
+		or not camera
+	then
+		if plane then
+			clear()
+		end
 		return
 	end
 	const object = track()
-	if not object then clear() owner = nil return end
+	if not object then
+		clear()
+		owner = nil
+		return
+	end
 	const encoded = object:GetAttribute("EclipseGridSettings")
 	if owner ~= object or ownerSettings ~= encoded then
 		owner, ownerSettings = object, encoded
 		settings = decode(encoded)
 		clear()
 	end
-	if plane and plane.Parent ~= camera then clear() end
-	if not plane then build(camera) end
+	if plane and plane.Parent ~= camera then
+		clear()
+	end
+	if not plane then
+		build(camera)
+	end
 	const raw = refs.State.Timeline:GetState()
 	const time = raw.CurrentTime or 0
 	const motor = Properties.list(object)[1]
-	if not motor or motor:GetAttribute("EclipseDisabled") then clear() return end
+	if not motor or motor:GetAttribute("EclipseDisabled") then
+		clear()
+		return
+	end
 	const bucket = raw.Keyframes[motor]
 	const token = Curves.compile(bucket)
-	if time == previousTime and distanceCache and distanceCache.token == token then return end
+	if time == previousTime and distanceCache and distanceCache.token == token then
+		return
+	end
 	previousTime = time
 	const distance = Grid.travel(motor, bucket, time)
 	const angle = math.rad(settings.direction)
-	const x, z = distance * math.sin(angle) % settings.spacing, -distance * math.cos(angle) % settings.spacing
+	const x, z =
+		distance * math.sin(angle) % settings.spacing,
+		-distance * math.cos(angle) % settings.spacing
 	for _, row in lines do
 		const position = row.index * settings.spacing + (row.axis == 1 and x or z) - row.length / 2
 		row.line.Visible = math.abs(position) <= row.length / 2
 		row.line.CFrame = row.axis == 1 and CFrame.new(position, 0.01, settings.depth / 2)
-			or CFrame.new(-settings.width / 2, 0.01, position) * CFrame.Angles(0, -math.pi / 2, 0)
+			or CFrame.new(-settings.width / 2, 0.01, position)
+				* CFrame.Angles(0, -math.pi / 2, 0)
 	end
 end
 
@@ -248,7 +329,9 @@ function Grid.isEnabled()
 end
 
 function Grid.toggle()
-	if not enabled and not Grid.ensureTrack() then return false end
+	if not enabled and not Grid.ensureTrack() then
+		return false
+	end
 	enabled = not enabled
 	Grid.refresh()
 	return enabled
@@ -263,16 +346,36 @@ function Grid.closeSettings()
 end
 
 function Grid.toggleSettings()
-	if window then Grid.closeSettings() return end
-	if not refs then return end
+	if window then
+		Grid.closeSettings()
+		return
+	end
+	if not refs then
+		return
+	end
 	const object = track()
-	if object then owner, ownerSettings = object, object:GetAttribute("EclipseGridSettings") settings = decode(ownerSettings) end
-	const view = Tool.new(refs, "EclipseMovementGridSettingsCompact", "MOVEMENT GRID SETTINGS", Vector2.new(398, 306), false, function() window = nil end, { Resizable = false })
+	if object then
+		owner, ownerSettings = object, object:GetAttribute("EclipseGridSettings")
+		settings = decode(ownerSettings)
+	end
+	const view = Tool.new(
+		refs,
+		"EclipseMovementGridSettingsCompact",
+		"MOVEMENT GRID SETTINGS",
+		Vector2.new(398, 306),
+		false,
+		function()
+			window = nil
+		end,
+		{ Resizable = false }
+	)
 	window = view
 	local draft = Grid.configuration()
 	const fields = {}
 	local function sync()
-		for id, box in fields do box.Text = tostring(draft[id]) end
+		for id, box in fields do
+			box.Text = tostring(draft[id])
+		end
 	end
 	local function apply()
 		Grid.configure(draft)
@@ -284,11 +387,21 @@ function Grid.toggleSettings()
 		Tool.label(view.frame, label, label, UDim2.fromOffset(10, y), UDim2.fromOffset(122, 24))
 		const width = 254 / #ids
 		for i, id in ids do
-			const box = Tool.field(view.frame, id, draft[id], UDim2.fromOffset(136 + (i-1) * width, y), UDim2.fromOffset(width-4, 24))
+			const box = Tool.field(
+				view.frame,
+				id,
+				draft[id],
+				UDim2.fromOffset(136 + (i - 1) * width, y),
+				UDim2.fromOffset(width - 4, 24)
+			)
 			fields[id] = box
 			box.FocusLost:Connect(function()
 				local value = id == "color" and box.Text:gsub("#", "") or tonumber(box.Text)
-				if value == nil or type(value) == "number" and (value ~= value or math.abs(value) == math.huge) or id == "color" and not value:match("^%x%x%x%x%x%x$") then
+				if
+					value == nil
+					or type(value) == "number" and (value ~= value or math.abs(value) == math.huge)
+					or id == "color" and not value:match("^%x%x%x%x%x%x$")
+				then
 					box.Text = tostring(draft[id])
 					return
 				end
@@ -297,22 +410,55 @@ function Grid.toggleSettings()
 			end)
 		end
 	end
-	row("Position X / Y / Z", {"x", "y", "z"}, 38)
-	row("Rotation X / Y / Z", {"rx", "ry", "rz"}, 70)
-	row("Width / depth", {"width", "depth"}, 102)
-	row("Spacing (studs)", {"spacing"}, 134)
-	row("Direction (degrees)", {"direction"}, 166)
-	row("Opacity (0–1)", {"opacity"}, 198)
-	row("Color (hex)", {"color"}, 230)
-	Tool.button(view.frame, "Floor", "FLOOR", UDim2.fromOffset(10, 270), UDim2.fromOffset(74, 24), function() draft.rx, draft.rz = 0, 0 apply() end)
-	Tool.button(view.frame, "Wall", "WALL", UDim2.fromOffset(90, 270), UDim2.fromOffset(74, 24), function() draft.rx, draft.rz = 90, 0 apply() end)
-	Tool.button(view.frame, "Center", "ALIGN TO RIG", UDim2.fromOffset(170, 270), UDim2.fromOffset(218, 24), function() draft = Grid.align(draft, refs.State.currentRig) apply() end)
+	row("Position X / Y / Z", { "x", "y", "z" }, 38)
+	row("Rotation X / Y / Z", { "rx", "ry", "rz" }, 70)
+	row("Width / depth", { "width", "depth" }, 102)
+	row("Spacing (studs)", { "spacing" }, 134)
+	row("Direction (degrees)", { "direction" }, 166)
+	row("Opacity (0–1)", { "opacity" }, 198)
+	row("Color (hex)", { "color" }, 230)
+	Tool.button(
+		view.frame,
+		"Floor",
+		"FLOOR",
+		UDim2.fromOffset(10, 270),
+		UDim2.fromOffset(74, 24),
+		function()
+			draft.rx, draft.rz = 0, 0
+			apply()
+		end
+	)
+	Tool.button(
+		view.frame,
+		"Wall",
+		"WALL",
+		UDim2.fromOffset(90, 270),
+		UDim2.fromOffset(74, 24),
+		function()
+			draft.rx, draft.rz = 90, 0
+			apply()
+		end
+	)
+	Tool.button(
+		view.frame,
+		"Center",
+		"ALIGN TO RIG",
+		UDim2.fromOffset(170, 270),
+		UDim2.fromOffset(218, 24),
+		function()
+			draft = Grid.align(draft, refs.State.currentRig)
+			apply()
+		end
+	)
 	sync()
 	require("Theme").applyTree(view.frame)
 end
 
 function Grid.destroy()
-	if connection then connection:Disconnect() connection = nil end
+	if connection then
+		connection:Disconnect()
+		connection = nil
+	end
 	Grid.closeSettings()
 	clear()
 	enabled, refs = false, nil
@@ -325,7 +471,9 @@ function Grid.init(options)
 	const saved = Data.getSetting(SETTING)
 	settings = decode(saved or Data.getSetting("EclipseMovementGridV1"))
 	if not saved then
-		if settings.width == 40 and settings.depth == 40 then settings.width, settings.depth = 12, 12 end
+		if settings.width == 40 and settings.depth == 40 then
+			settings.width, settings.depth = 12, 12
+		end
 		settings.direction = 0
 	end
 	connection = game:GetService("RunService").RenderStepped:Connect(Grid.refresh)

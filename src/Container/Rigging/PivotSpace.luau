@@ -76,16 +76,22 @@ end
 PivotSpace.ragdoll = {}
 
 function PivotSpace.ragdoll.get(motor)
-	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then return nil end
+	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then
+		return nil
+	end
 	local value = (shared(motor) or motor):GetAttribute("EclipseRagdollPivot")
 	return typeof(value) == "Vector3" and value or nil
 end
 
 function PivotSpace.ragdoll.set(motor, value)
-	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then return end
+	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then
+		return
+	end
 	motor:SetAttribute("EclipseRagdollPivot", value)
 	local original = shared(motor)
-	if original then original:SetAttribute("EclipseRagdollPivot", value) end
+	if original then
+		original:SetAttribute("EclipseRagdollPivot", value)
+	end
 end
 
 function PivotSpace.ragdoll.offset(motor)
@@ -113,9 +119,14 @@ function PivotSpace.write(sequence, rig)
 	local ragdoll = {}
 	for key, motor in rigMotors(rig) do
 		local value = motor and PivotSpace.ragdoll.get(motor)
-		if value then ragdoll[key] = {value.X, value.Y, value.Z} end
+		if value then
+			ragdoll[key] = { value.X, value.Y, value.Z }
+		end
 	end
-	sequence:SetAttribute("EclipseRagdollPivots", next(ragdoll) and HttpService:JSONEncode(ragdoll) or nil)
+	sequence:SetAttribute(
+		"EclipseRagdollPivots",
+		next(ragdoll) and HttpService:JSONEncode(ragdoll) or nil
+	)
 	local saved = {}
 	local any = false
 	for key, motor in rigMotors(rig) do
@@ -139,9 +150,17 @@ function PivotSpace.read(sequence, rig)
 					local value = data[key]
 					local valid = type(value) == "table" and #value == 3
 					if valid then
-						for _, n in value do valid = valid and type(n) == "number" and n == n and math.abs(n) < math.huge end
+						for _, n in value do
+							valid = valid
+								and type(n) == "number"
+								and n == n
+								and math.abs(n) < math.huge
+						end
 					end
-					PivotSpace.ragdoll.set(motor, valid and Vector3.new(value[1],value[2],value[3]) or nil)
+					PivotSpace.ragdoll.set(
+						motor,
+						valid and Vector3.new(value[1], value[2], value[3]) or nil
+					)
 				end
 			end
 		end

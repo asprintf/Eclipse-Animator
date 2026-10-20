@@ -304,7 +304,10 @@ function Connections.canRecordExternal(motor, rig)
 		return false
 	end
 
-	if os.clock() > nativeEditUntil and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+	if
+		os.clock() > nativeEditUntil
+		and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+	then
 		return false
 	end
 
@@ -322,7 +325,10 @@ function Connections.canRecordExternal(motor, rig)
 			continue
 		end
 
-		if object:IsDescendantOf(selected) or motor.Part1 and motor.Part1:IsDescendantOf(selected) then
+		if
+			object:IsDescendantOf(selected)
+			or motor.Part1 and motor.Part1:IsDescendantOf(selected)
+		then
 			return true
 		end
 	end
@@ -437,7 +443,13 @@ function Connections.stepRecording()
 				local c0 = adapter.C0
 				local last = State.lastCFrames[adapter]
 				local compensated = MotorMath.consumeParentCompensation(adapter, c0, last)
-				if not suppress and not compensated and last and c0 ~= last and Connections.canRecordExternal(adapter, rig) then
+				if
+					not suppress
+					and not compensated
+					and last
+					and c0 ~= last
+					and Connections.canRecordExternal(adapter, rig)
+				then
 					State.Timeline:RecordChangedKeyframeForMotorAtCurrentTime(
 						motor,
 						adapter,
@@ -529,7 +541,10 @@ function Connections.stepPlayback(dt)
 		return
 	end
 
-	if Project.hasLiveRecording() and (not State.Timeline:GetState().Playing or not State.Timeline:GetState().Recording) then
+	if
+		Project.hasLiveRecording()
+		and (not State.Timeline:GetState().Playing or not State.Timeline:GetState().Recording)
+	then
 		Project.finalizeCurrentManipulation()
 		Project.finishLiveRecording(false)
 	end
@@ -551,7 +566,8 @@ function Connections.stepPlayback(dt)
 
 	local hideMarkers = require("Visibility").bonesHidden()
 		or (State.PivotEditor ~= nil and State.PivotEditor.isActive())
-	local playbackHidden = State.Timeline:GetState().Playing and not State.Timeline:GetState().Recording
+	local playbackHidden = State.Timeline:GetState().Playing
+		and not State.Timeline:GetState().Recording
 	State.Axis:SetPlaybackHidden(hideMarkers or playbackHidden, hideMarkers)
 	if markersHiddenForPlayback and not playbackHidden and not hideMarkers then
 		for _, rig in State.getAllRigs() do
@@ -880,8 +896,12 @@ local function attach()
 			return
 		end
 
-		if State.PoseSliders and State.PoseSliders.isEditing() then return end
-		if State.FaceHandles and State.FaceHandles.input(input, gameProcessed) then return end
+		if State.PoseSliders and State.PoseSliders.isEditing() then
+			return
+		end
+		if State.FaceHandles and State.FaceHandles.input(input, gameProcessed) then
+			return
+		end
 		if State.PropertyGizmo and State.PropertyGizmo.input(input, gameProcessed) then
 			return
 		end
@@ -1288,7 +1308,9 @@ local function attach()
 	end)
 
 	connect(RunService.Heartbeat, function()
-		if not viewportPress then return end
+		if not viewportPress then
+			return
+		end
 		local status = viewportPress.UserInputState
 		if status == Enum.UserInputState.End or status == Enum.UserInputState.Cancel then
 			viewportPress = nil
@@ -1297,7 +1319,10 @@ local function attach()
 	end)
 	connect(RunService.Heartbeat, ViewportSelection.validate)
 	connect(UserInputService.InputBegan, function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Keyboard then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Keyboard
+		then
 			Connections.noteNativeEdit(Selection:Get())
 		end
 	end)

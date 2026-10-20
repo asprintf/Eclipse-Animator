@@ -335,7 +335,9 @@ function Subtitles.step()
 
 	local owner = refs
 	local Camera = require("CameraPreview")
-	if refs ~= owner then return end
+	if refs ~= owner then
+		return
+	end
 	local active = refs.ScreenGui.Parent
 		and refs.ScreenGui.Enabled
 		and (refs.Active() or Camera.isFull())
@@ -344,7 +346,9 @@ function Subtitles.step()
 	if active and membership == signature and refs.State.Rig and appliedOrder ~= entryCache then
 		appliedOrder = entryCache
 		local indices = {}
-		for index, entry in sortedEntries() do indices[entry.id] = index end
+		for index, entry in sortedEntries() do
+			indices[entry.id] = index
+		end
 		local changed = false
 		for _, item in refs.State.Rig._subtitleItems or {} do
 			local track = Events.get(item.linkedRigInstance)
@@ -356,7 +360,9 @@ function Subtitles.step()
 			end
 		end
 		if changed then
-			table.sort(refs.State.Rig._subtitleItems, function(a, b) return a.subtitleIndex < b.subtitleIndex end)
+			table.sort(refs.State.Rig._subtitleItems, function(a, b)
+				return a.subtitleIndex < b.subtitleIndex
+			end)
 			require("Hierarchy").refreshDynamic(refs.State.Rig)
 		end
 	end

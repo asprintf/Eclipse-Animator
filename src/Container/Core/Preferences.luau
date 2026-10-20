@@ -4,10 +4,7 @@ local require = require(script:FindFirstAncestor("Container").Require)
 local HttpService = game:GetService("HttpService")
 
 local Preferences = {}
-local UNAVAILABLE = table.freeze({
-	VFXPausePreview = "Temporarily unavailable. Effects continue in real time instead of freezing when paused.",
-	VFXScrubberPreview = "Temporarily unavailable. Effects emit during playback; scrubbing does not reconstruct them.",
-})
+local UNAVAILABLE = table.freeze({})
 local SETTING_KEY = "EclipseAnimator_Preferences"
 local TOPBAR_SHAPE_VERSION = 2
 local DEFAULTS = table.freeze({
@@ -113,6 +110,7 @@ local DEFAULTS = table.freeze({
 	UsePreviousEasing = false,
 	VFXScrubberPreview = true,
 	VFXPausePreview = true,
+	ShowTrackSearch = false,
 	ShowFKIK = true,
 	ShowHeadStabilizer = true,
 	EventsByDefault = true,
@@ -627,7 +625,9 @@ function Preferences.unavailableReason(key)
 end
 
 function Preferences.get(key)
-	if UNAVAILABLE[key] then return false end
+	if UNAVAILABLE[key] then
+		return false
+	end
 	return values[key]
 end
 
@@ -637,16 +637,22 @@ end
 
 function Preferences.defaults()
 	local defaults = table.clone(DEFAULTS)
-	for key in UNAVAILABLE do defaults[key] = false end
+	for key in UNAVAILABLE do
+		defaults[key] = false
+	end
 	return defaults
 end
 
 function Preferences.setMany(changes)
 	for key, value in changes do
-		if UNAVAILABLE[key] and value ~= false then return false end
+		if UNAVAILABLE[key] and value ~= false then
+			return false
+		end
 	end
 	changes = table.clone(changes)
-	for key in UNAVAILABLE do changes[key] = nil end
+	for key in UNAVAILABLE do
+		changes[key] = nil
+	end
 	local defaultSpace = normalize("DefaultAxisSpace", changes.DefaultAxisSpace)
 	if defaultSpace == 1 or defaultSpace == 2 then
 		changes = table.clone(changes)

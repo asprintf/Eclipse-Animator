@@ -40,12 +40,15 @@ local function diamond(parent, name)
 	return b
 end
 
-local function endpoint(parent, name)
-	local hit = button(parent, name)
-	hit.BackgroundTransparency = 1
-	hit.Size = UDim2.new(0, 12, 1, 0)
-	hit.AnchorPoint = Vector2.new(0.5, 0.5)
-	hit.ZIndex = 9
+local function endpointArtwork(hit)
+	local current = hit:FindFirstChild("Key")
+	local inner = current and current:FindFirstChild("Inset")
+	if current and current:IsA("Frame") and inner and inner:IsA("Frame") then
+		return current, inner
+	end
+	if current then
+		current:Destroy()
+	end
 	local face = Instance.new("Frame")
 
 	face.Name = "Key"
@@ -73,6 +76,16 @@ local function endpoint(parent, name)
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 180, 180)),
 	})
 	shading.Parent = face
+	return face, inset
+end
+
+local function endpoint(parent, name)
+	local hit = button(parent, name)
+	hit.BackgroundTransparency = 1
+	hit.Size = UDim2.new(0, 12, 1, 0)
+	hit.AnchorPoint = Vector2.new(0.5, 0.5)
+	hit.ZIndex = 9
+	endpointArtwork(hit)
 	return hit
 end
 
@@ -193,7 +206,10 @@ function Tracks.trim(timeline, rig, id, edge, frame, original)
 		cue.Duration = math.clamp(
 			math.round(frame) - source.Frame,
 			minimum,
-			math.max(minimum, math.min(1000000, lastFrame(timeline, source.Frame, cue.Duration) - source.Frame))
+			math.max(
+				minimum,
+				math.min(1000000, lastFrame(timeline, source.Frame, cue.Duration) - source.Frame)
+			)
 		)
 	else
 		local finish = source.Frame + cue.Duration
@@ -398,7 +414,6 @@ function Tracks.bind(timeline, item)
 		connections = {},
 		keys = {},
 	}
-	rows[key(rig, id)] = row
 	if item.centerDiv then
 		table.insert(
 			row.connections,
@@ -478,6 +493,8 @@ function Tracks.bind(timeline, item)
 			end, "Toggle subtitle")
 		end)
 	)
+	 
+	rows[key(rig, id)] = row
 	row.unsubscribe = Theme.onChanged(function()
 		Tracks.refresh(timeline)
 	end)
@@ -486,11 +503,19 @@ end
 
 function Tracks.refresh(timeline)
 	for _, row in rows do
-		if not row.container.Parent or not row.clip.Parent or not row.start:FindFirstChild("Key") or not row["end"]:FindFirstChild("Key") then
+		if
+			not row.container.Parent
+			or not row.clip.Parent
+			or not row.start.Parent
+			or not row["end"].Parent
+		then
 			continue
 		end
 		local event = Events.get(row.rig).Events[row.id]
-		if event and (not finite(event.Frame) or event.Subtitle and not finite(event.Subtitle.Duration)) then
+		if
+			event
+			and (not finite(event.Frame) or event.Subtitle and not finite(event.Subtitle.Duration))
+		then
 			event = nil
 		end
 
@@ -523,11 +548,17 @@ function Tracks.refresh(timeline)
 		row.title.TextColor3 = text
 		row.title.TextTransparency = event.Enabled == false and 0.65 or selected and 0 or 0.2
 		row.title.Visible = width >= 38
+		if rows[key(row.rig, row.id)] ~= row or not row.container.Parent then
+			continue
+		end
 		for _, handle in { row.start, row["end"] } do
-			handle.Key.BackgroundColor3 = color
-			handle.Key.Inset.BackgroundColor3 = color:Lerp(Color3.new(), 0.38)
-			handle.Key.BackgroundTransparency = event.Enabled == false and 0.6 or 0
-			handle.Key.Inset.BackgroundTransparency = event.Enabled == false and 0.6 or 0
+			if handle.Parent then
+				local face, inset = endpointArtwork(handle)
+				face.BackgroundColor3 = color
+				inset.BackgroundColor3 = color:Lerp(Color3.new(), 0.38)
+				face.BackgroundTransparency = event.Enabled == false and 0.6 or 0
+				inset.BackgroundTransparency = event.Enabled == false and 0.6 or 0
+			end
 		end
 
 		row.enable.ImageColor3 = event.Enabled ~= false and Color3.fromRGB(113, 255, 61)
@@ -640,7 +671,9 @@ function Tracks.contains(point)
 end
 
 function Tracks.captureCopy()
-	const event = selection and selection.rig.Parent and Events.get(selection.rig).Events[selection.id]
+	const event = selection
+		and selection.rig.Parent
+		and Events.get(selection.rig).Events[selection.id]
 	if not event or not event.Subtitle then
 		return nil
 	end
@@ -703,7 +736,12 @@ function Tracks.install(Timeline)
 		local target = selection or clipboard
 		local track = Events.all()[target.rig]
 		if not track then
-			require("Notification").show("PASTE SUBTITLE", "The copied subtitle's rig is no longer in this project.", 2, "KeyframeAction")
+			require("Notification").show(
+				"PASTE SUBTITLE",
+				"The copied subtitle's rig is no longer in this project.",
+				2,
+				"KeyframeAction"
+			)
 			return false
 		end
 
@@ -711,13 +749,23 @@ function Tracks.install(Timeline)
 		if clipboard.offset then
 			local event = track.Events[target.id]
 			if not event or not event.Subtitle then
-				require("Notification").show("PASTE SUBTITLE", "The subtitle this key was copied from no longer exists.", 2, "KeyframeAction")
+				require("Notification").show(
+					"PASTE SUBTITLE",
+					"The subtitle this key was copied from no longer exists.",
+					2,
+					"KeyframeAction"
+				)
 				return false
 			end
 
 			local relative = frame - event.Frame
 			if relative < 0 or relative >= event.Subtitle.Duration then
-				require("Notification").show("PASTE SUBTITLE", "Move the playhead inside the subtitle to paste its key.", 2, "KeyframeAction")
+				require("Notification").show(
+					"PASTE SUBTITLE",
+					"Move the playhead inside the subtitle to paste its key.",
+					2,
+					"KeyframeAction"
+				)
 				return false
 			end
 

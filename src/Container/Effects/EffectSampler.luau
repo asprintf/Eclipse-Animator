@@ -53,21 +53,27 @@ local function image(parent, texture)
 	return i
 end
 
-local function create(part, rows)
+local function create(part, rows, target)
 	local result = {}
-	cache[part] = result
-	for _, face in { Enum.NormalId.Back, Enum.NormalId.Front } do
-		local gui = Instance.new("SurfaceGui")
+	cache[target or part] = result
+	for _, face in target and { Enum.NormalId.Back } or { Enum.NormalId.Back, Enum.NormalId.Front } do
+		local gui = Instance.new(target and "Frame" or "SurfaceGui")
 		gui.Name = "EffectVFX" .. face.Name
 		gui.Archivable = false
-		gui:SetAttribute("EclipseEffectSurface", true)
-		gui.Face = face
-		gui.LightInfluence = 0
-		gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-		gui.CanvasSize = Vector2.new(1024, 1024)
+		if target then
+			gui.Size = UDim2.fromScale(1, 1)
+			gui.BackgroundTransparency = 1
+			gui.BorderSizePixel = 0
+		else
+			gui:SetAttribute("EclipseEffectSurface", true)
+			gui.Face = face
+			gui.LightInfluence = 0
+			gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+			gui.CanvasSize = Vector2.new(1024, 1024)
+		end
 		gui.ClipsDescendants = false
 		gui.Active = false
-		gui.Parent = part
+		gui.Parent = target or part
 		local surface = { gui = gui, rows = {}, flip = face == Enum.NormalId.Front and -1 or 1 }
 		table.insert(result, surface)
 		for index, row in rows do
@@ -99,12 +105,12 @@ local function create(part, rows)
 	return result
 end
 
-function VFX.paint(part, rows, visible, time)
-	local surfaces = cache[part]
+function VFX.paint(part, rows, visible, time, target)
+	local surfaces = cache[target or part]
 	if not visible then
 		if surfaces then
 			for _, s in surfaces do
-				set(s.gui, "Enabled", false)
+				set(s.gui, target and "Visible" or "Enabled", false)
 			end
 		end
 
@@ -112,19 +118,21 @@ function VFX.paint(part, rows, visible, time)
 	end
 
 	if not surfaces then
-		for _, c in part:GetChildren() do
+		for _, c in (target or part):GetChildren() do
 			if c:IsA("SurfaceGui") and c.Name:sub(1, 9) == "EffectVFX" then
 				c:Destroy()
 			end
 		end
 
-		surfaces = create(part, rows)
+		surfaces = create(part, rows, target)
 	end
 
 	local partSize = part.Size
 	for _, s in surfaces do
-		set(s.gui, "Enabled", true)
-		set(s.gui, "AlwaysOnTop", true)
+		set(s.gui, target and "Visible" or "Enabled", true)
+		if not target then
+			set(s.gui, "AlwaysOnTop", true)
+		end
 		for _, entry in s.rows do
 			local object = entry.object
 			if object:IsA("Beam") then

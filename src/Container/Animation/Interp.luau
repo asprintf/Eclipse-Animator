@@ -510,9 +510,54 @@ local function legacyAutomaticRotation(segment, beforeCF, prevCF, nextCF, afterC
 	})
 end
 
-local function automaticRotation(segment, beforeCF, prevCF, nextCF, afterCF, version)
+local function automaticRotation(segment, beforeCF, prevCF, nextCF, afterCF, version, bucket)
 	if version == 1 then
 		return legacyAutomaticRotation(segment, beforeCF, prevCF, nextCF, afterCF)
+	end
+
+	local cache = PoseCache.poseCache()
+	if bucket and cache and cache.persistent then
+		cache.rotationControls = cache.rotationControls or setmetatable({}, { __mode = "k" })
+		local saved = cache.rotationControls[bucket]
+		local prior = saved and saved.segment
+		if
+			not saved
+			or saved.before ~= beforeCF
+			or saved.previous ~= prevCF
+			or saved.following ~= nextCF
+			or saved.after ~= afterCF
+			or prior.beforeTime ~= segment.beforeTime
+			or prior.prevTime ~= segment.prevTime
+			or prior.nextTime ~= segment.nextTime
+			or prior.afterTime ~= segment.afterTime
+			or prior.prevLeft ~= segment.prevLeft
+			or prior.prevRight ~= segment.prevRight
+			or prior.nextLeft ~= segment.nextLeft
+			or prior.nextRight ~= segment.nextRight
+			or prior.prevHandle ~= segment.prevHandle
+			or prior.nextHandle ~= segment.nextHandle
+		then
+			local p, q, a, b = Quat.automaticControls(
+				segment,
+				beforeCF and Quat.fromCFrame(beforeCF),
+				Quat.fromCFrame(prevCF),
+				Quat.fromCFrame(nextCF),
+				afterCF and Quat.fromCFrame(afterCF)
+			)
+			saved = {
+				segment = segment,
+				before = beforeCF,
+				previous = prevCF,
+				following = nextCF,
+				after = afterCF,
+				p = p,
+				q = q,
+				a = a,
+				b = b,
+			}
+			cache.rotationControls[bucket] = saved
+		end
+		return Quat.evaluateAutomatic(saved.p, saved.q, saved.a, saved.b, segment.u)
 	end
 
 	return Quat.automaticBezier(
@@ -547,8 +592,57 @@ local function channelQuaternion(data)
 	return { w = w.Value, x = x.Value, y = y.Value, z = z.Value }
 end
 
+local function automaticFieldSamples(bucket, field, views, checkpoint)
+	local name = automaticViewName(field, "samples")
+	if views and views[name] ~= nil then
+		return views[name]
+	end
 
-local function smoothedAutomaticValue(bucket, time, field, channelId, component, loopEndTime)
+	local keys = {}
+	for _, key in bucket do
+		if
+			type(key) == "table"
+			and type(key.Time) == "number"
+			and typeof(key[field]) == "CFrame"
+		then
+			table.insert(keys, key)
+		end
+	end
+	table.sort(keys, function(a, b)
+		return a.Time < b.Time
+	end)
+	local samples = { keys = keys, handles = {} }
+	for i, key in keys do
+		if checkpoint and i % 256 == 0 then
+			checkpoint()
+		end
+		if
+			key.QuaternionInterpolationVersion == 1
+			or not Interp.usesAutomaticBezier(key, key)
+			or i > 1 and key.Time <= keys[i - 1].Time
+		then
+			if views then
+				views[name] = false
+			end
+			return false
+		end
+		samples.handles[i] = resolveHandleName(key)
+	end
+	if views then
+		views[name] = samples
+	end
+	return samples
+end
+
+local function smoothedAutomaticValue(
+	bucket,
+	time,
+	field,
+	channelId,
+	component,
+	loopEndTime,
+	checkpoint
+)
 	local cache = PoseCache.poseCache()
 	local views
 	local name = automaticViewName(field or "channel", channelId or component)
@@ -562,34 +656,109 @@ local function smoothedAutomaticValue(bucket, time, field, channelId, component,
 	end
 	local channel = views and views[name]
 	if channel == nil then
-		local keys = {}
-		for _, key in bucket do
+		local prepared = field and automaticFieldSamples(bucket, field, views, checkpoint)
+		if prepared == false then
+			if views then
+				views[name] = false
+			end
+			return nil
+		end
+		local keys = prepared and prepared.keys or {}
+		for _, key in not prepared and bucket or {} do
 			if type(key) == "table" and type(key.Time) == "number" then
-				if field and typeof(key[field]) == "CFrame"
+				if
+					field and typeof(key[field]) == "CFrame"
 					or not field and key.Channels and key.Channels[channelId]
 				then
 					table.insert(keys, key)
 				end
 			end
 		end
-		table.sort(keys, function(a, b) return a.Time < b.Time end)
+		if not prepared then
+			table.sort(keys, function(a, b)
+				return a.Time < b.Time
+			end)
+		end
 		channel = {}
+		if
+			prepared
+			and component
+			and (component == "w" or component == "x" or component == "y" or component == "z")
+			and not prepared.quaternions
+		then
+			local quaternions, previous = {}, nil
+			for i, key in keys do
+				if checkpoint and i % 256 == 0 then
+					checkpoint()
+				end
+				local q = Quat.fromCFrame(key[field])
+				if previous then
+					q = Quat.alignSign(previous, q)
+				end
+				quaternions[i], previous = q, q
+			end
+			prepared.quaternions = quaternions
+		end
+		if prepared and #keys >= 2 then
+			local quaternion = component == "w"
+				or component == "x"
+				or component == "y"
+				or component == "z"
+			local firstValue = quaternion and prepared.quaternions[1][component]
+				or keys[1][field].Position[component]
+			local constant = firstValue == firstValue and math.abs(firstValue) < math.huge
+			for i = 2, #keys do
+				if checkpoint and i % 256 == 0 then
+					checkpoint()
+				end
+				local value = quaternion and prepared.quaternions[i][component]
+					or keys[i][field].Position[component]
+				if value ~= firstValue then
+					constant = false
+					break
+				end
+			end
+			if constant then
+				if views then
+					views[name] = { constant = firstValue }
+				end
+				return firstValue
+			end
+		end
 		local previousQuaternion
+		local constant, firstValue = true, nil
 		for i, key in keys do
+			if checkpoint and i % 256 == 0 then
+				checkpoint()
+			end
 			local easing = not field and ChannelEasing.resolve(key, channelId) or key
-			local handle = resolveHandleName(easing)
-			if key.QuaternionInterpolationVersion == 1
-				or not Interp.usesAutomaticBezier(easing, easing)
-				or i > 1 and key.Time <= keys[i - 1].Time
+			local handle = prepared and prepared.handles[i] or resolveHandleName(easing)
+			if
+				not prepared
+				and (
+					key.QuaternionInterpolationVersion == 1
+					or not Interp.usesAutomaticBezier(easing, easing)
+					or i > 1 and key.Time <= keys[i - 1].Time
+				)
 			then
 				channel = false
 				break
 			end
 			local value
-			if component and (component == "w" or component == "x" or component == "y" or component == "z") then
-				local q = field and Quat.fromCFrame(key[field]) or channelQuaternion(key)
-				if not q then channel = false break end
-				if previousQuaternion then q = Quat.alignSign(previousQuaternion, q) end
+			if
+				component
+				and (component == "w" or component == "x" or component == "y" or component == "z")
+			then
+				local q = prepared and prepared.quaternions[i]
+					or field and Quat.fromCFrame(key[field])
+					or channelQuaternion(key)
+				if not q then
+					channel = false
+					break
+				end
+				if not prepared and previousQuaternion then
+					q = Quat.alignSign(previousQuaternion, q)
+				end
 				previousQuaternion = q
 				value = q[component]
 			else
@@ -599,15 +768,44 @@ local function smoothedAutomaticValue(bucket, time, field, channelId, component,
 				channel = false
 				break
 			end
-			table.insert(channel, { time = key.Time, key = {}, point = {
-				Value = value, Interpolation = "Bezier", HandleType = handle,
-			} })
+			if firstValue == nil then
+				firstValue = value
+			elseif value ~= firstValue then
+				constant = false
+			end
+			table.insert(
+				channel,
+				{
+					time = key.Time,
+					key = {},
+					point = {
+						Value = value,
+						Interpolation = "Bezier",
+						HandleType = handle,
+					},
+				}
+			)
 		end
-		if channel and #channel < 2 then channel = false end
-		if views then views[name] = channel end
+		 
+		 
+		if channel and constant then
+			channel.constant = firstValue
+		end
+		if channel and #channel < 2 then
+			channel = false
+		end
+		if views then
+			views[name] = channel
+		end
 	end
 	if channel then
+		if channel.constant ~= nil then
+			return channel.constant
+		end
 		GraphCurves = GraphCurves or require("GraphCurves")
+		if checkpoint then
+			GraphCurves.prepare(channel, loopEndTime, checkpoint)
+		end
 		return GraphCurves.value(channel, time, loopEndTime)
 	end
 	return nil
@@ -616,8 +814,11 @@ end
 local function smoothedAutomaticQuaternion(bucket, time, field, loopEndTime)
 	local values = {}
 	for id, component in QUATERNION_CHANNELS do
-		local value = smoothedAutomaticValue(bucket, time, field, field and nil or id, component, loopEndTime)
-		if value == nil then return nil end
+		local value =
+			smoothedAutomaticValue(bucket, time, field, field and nil or id, component, loopEndTime)
+		if value == nil then
+			return nil
+		end
 		values[component] = value
 	end
 	return Quat.normalize(values)
@@ -670,8 +871,15 @@ function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 					end
 
 					if coupled and prevD.QuaternionInterpolationVersion == 4 then
-						local smoothed = smoothedAutomaticQuaternion(bucket, prevD.Time + alpha * (nextD.Time - prevD.Time), nil, loopEndTime)
-						if smoothed then return smoothed[component] end
+						local smoothed = smoothedAutomaticQuaternion(
+							bucket,
+							prevD.Time + alpha * (nextD.Time - prevD.Time),
+							nil,
+							loopEndTime
+						)
+						if smoothed then
+							return smoothed[component]
+						end
 					end
 					if coupled and prevD.QuaternionInterpolationVersion ~= 1 then
 						return Quat.automaticBezier(
@@ -698,8 +906,17 @@ function Interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 			end
 
 			if not component then
-				local smoothed = smoothedAutomaticValue(bucket, prevD.Time + alpha * (nextD.Time - prevD.Time), nil, channelId, nil, loopEndTime)
-				if smoothed ~= nil then return smoothed end
+				local smoothed = smoothedAutomaticValue(
+					bucket,
+					prevD.Time + alpha * (nextD.Time - prevD.Time),
+					nil,
+					channelId,
+					nil,
+					loopEndTime
+				)
+				if smoothed ~= nil then
+					return smoothed
+				end
 			end
 			return automaticValue(segment, beforeValue, previous, following, afterValue)
 		end
@@ -832,7 +1049,9 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 		local y = smoothedAutomaticValue(bucket, time, field, nil, "Y", loopEndTime)
 		local z = smoothedAutomaticValue(bucket, time, field, nil, "Z", loopEndTime)
 		local position = x ~= nil and y ~= nil and z ~= nil and Vector3.new(x, y, z) or nil
-		local rotation = prevD.QuaternionInterpolationVersion == 4 and smoothedAutomaticQuaternion(bucket, time, field, loopEndTime) or nil
+		local rotation = prevD.QuaternionInterpolationVersion == 4
+				and smoothedAutomaticQuaternion(bucket, time, field, loopEndTime)
+			or nil
 		local segment = true
 		if not position or not rotation then
 			local prevPrevD, prevPrevTime, nextNextD, nextNextTime =
@@ -864,7 +1083,8 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 						prevCF,
 						nextCF,
 						afterCF,
-						prevD.QuaternionInterpolationVersion
+						prevD.QuaternionInterpolationVersion,
+						bucket
 					)
 			end
 		end
@@ -930,6 +1150,82 @@ function Interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 		rotQuat.z,
 		rotQuat.w
 	)
+end
+
+ 
+ 
+function Interp.prepare(bucket, loopEndTime, checkpoint)
+	if not bucket or not next(bucket) then
+		return true
+	end
+	local cancelled = {}
+	local function budget()
+		if not checkpoint() then
+			error(cancelled, 0)
+		end
+	end
+	local ok, result = pcall(function()
+		local fields = {}
+		Interp.index(bucket)
+		if not checkpoint() then
+			return false
+		end
+		for _, key in bucket do
+			if type(key) == "table" and Interp.usesAutomaticBezier(key, key) then
+				for _, field in { "C0", "IKTarget", "IKPole" } do
+					if typeof(key[field]) == "CFrame" then
+						fields[field] = true
+					end
+				end
+			end
+		end
+		for field in fields do
+			local ordered = Interp.index(bucket, field)
+			if ordered and #ordered > 1 then
+				local time = (ordered[1].time + ordered[2].time) * 0.5
+				for _, component in { "X", "Y", "Z", "w", "x", "y", "z" } do
+					local id = (
+						component == "w"
+						or component == "x"
+						or component == "y"
+						or component == "z"
+					)
+							and "qrot_" .. component
+						or nil
+					smoothedAutomaticValue(bucket, time, field, id, component, loopEndTime, budget)
+					if not checkpoint() then
+						return false
+					end
+				end
+			end
+		end
+		GraphCurves = GraphCurves or require("GraphCurves")
+		local compiled = GraphCurves.compile(bucket)
+		if compiled.legacy ~= bucket then
+			Interp.index(compiled.legacy)
+		end
+		if not checkpoint() then
+			return false
+		end
+		for _, channel in compiled.channels do
+			if #channel > 1 then
+				 
+				GraphCurves.prepare(channel, loopEndTime, budget)
+				GraphCurves.value(channel, (channel[1].time + channel[2].time) * 0.5, loopEndTime)
+				if not checkpoint() then
+					return false
+				end
+			end
+		end
+		return true
+	end)
+	if not ok then
+		if result == cancelled then
+			return false
+		end
+		error(result, 0)
+	end
+	return result
 end
 
 return Interp

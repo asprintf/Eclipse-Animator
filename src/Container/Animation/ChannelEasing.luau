@@ -33,9 +33,12 @@ end
 
 function E.setOption(key, field, value)
 	key[field] = value
-	if (key.EasingStyle or Defaults.EasingStyle) == "Bezier"
-		and (field == "EasingDirection" and value == "Automatic"
-			or field == "HandleType" and (value == "Automatic" or value == "AutoClamped"))
+	if
+		(key.EasingStyle or Defaults.EasingStyle) == "Bezier"
+		and (
+			field == "EasingDirection" and value == "Automatic"
+			or field == "HandleType" and (value == "Automatic" or value == "AutoClamped")
+		)
 	then
 		key.BezierPoints = { 0.42, 0, 0.58, 1 }
 		if field == "EasingDirection" then
@@ -141,7 +144,10 @@ function E.editAll(key, mutate, bucket, handleOnly)
 		end
 
 		mutate(draft)
-		table.insert(drafts, { target = target, field = field, value = draft, handle = source.HandleType })
+		table.insert(
+			drafts,
+			{ target = target, field = field, value = draft, handle = source.HandleType }
+		)
 	end
 
 	for _, channel in pairs(key.Channels or {}) do
@@ -242,6 +248,9 @@ end
 
 function E.graphChanged(key, id)
 	local point = key.GraphCurves and key.GraphCurves[id]
+	if point then
+		point.LegacyRotation = nil
+	end
 	if not point or not point.ChannelEasing then
 		return
 	end

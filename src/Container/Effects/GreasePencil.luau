@@ -96,10 +96,18 @@ local function lockStrokeCamera(camera)
 			return
 		end
 		local raw = refs.State.Timeline:GetState()
-		if not camera.Parent or workspace.CurrentCamera ~= camera
-			or not refs.Active() or not refs.ScreenGui.Enabled or not refs.AnimatorFrame.Visible
-			or raw.Playing or raw.Exporting or refs.State.PhysicsSimulating
-			or not Pencil.isStrokeActive() or not Recovery.maintain(camera) then
+		if
+			not camera.Parent
+			or workspace.CurrentCamera ~= camera
+			or not refs.Active()
+			or not refs.ScreenGui.Enabled
+			or not refs.AnimatorFrame.Visible
+			or raw.Playing
+			or raw.Exporting
+			or refs.State.PhysicsSimulating
+			or not Pencil.isStrokeActive()
+			or not Recovery.maintain(camera)
+		then
 			current.release()
 			Pencil.cancelStroke()
 			return
@@ -120,7 +128,10 @@ local function lockStrokeCamera(camera)
 	end
 	local ok, err = pcall(function()
 		for _, property in { "CFrame", "Focus", "CameraType", "FieldOfView" } do
-			table.insert(current.connections, camera:GetPropertyChangedSignal(property):Connect(maintain))
+			table.insert(
+				current.connections,
+				camera:GetPropertyChangedSignal(property):Connect(maintain)
+			)
 		end
 		Run:BindToRenderStep(strokeRender, Enum.RenderPriority.Camera.Value + 1, maintain)
 		maintain()
@@ -1059,19 +1070,25 @@ function Pencil.open(guideMotor, onGuide, options)
 			Pencil.refresh()
 		end
 	)
-	Tool.button(frame, "Erase", "ERASE", UDim2.fromOffset(232, 66), UDim2.fromOffset(76, 26), function()
-		if not selected then
-			showStatus("Draw a stroke first.")
-			return
-		end
+	Tool.button(
+		frame,
+		"Erase",
+		"ERASE",
+		UDim2.fromOffset(232, 66),
+		UDim2.fromOffset(76, 26),
+		function()
+			if not selected then
+				showStatus("Draw a stroke first.")
+				return
+			end
 
-		local before = Document.pack(data())
-		local after = Document.unpack(before)
-		after[selected] = nil
-		recordStrokes(before, Document.pack(after), "Erase annotation stroke")
-		selected = nil
-	end
-)
+			local before = Document.pack(data())
+			local after = Document.unpack(before)
+			after[selected] = nil
+			recordStrokes(before, Document.pack(after), "Erase annotation stroke")
+			selected = nil
+		end
+	)
 	Tool.label(
 		frame,
 		"SmoothLabel",
@@ -1159,14 +1176,26 @@ function Pencil.open(guideMotor, onGuide, options)
 		Pencil.refresh()
 	end
 
-	Tool.button(frame, "PreviousStroke", "<", UDim2.fromOffset(12, 100), UDim2.fromOffset(24, 24), function()
-		selectStroke(-1)
-	end
-)
-	Tool.button(frame, "NextStroke", ">", UDim2.new(1, -36, 0, 100), UDim2.fromOffset(24, 24), function()
-		selectStroke(1)
-	end
-)
+	Tool.button(
+		frame,
+		"PreviousStroke",
+		"<",
+		UDim2.fromOffset(12, 100),
+		UDim2.fromOffset(24, 24),
+		function()
+			selectStroke(-1)
+		end
+	)
+	Tool.button(
+		frame,
+		"NextStroke",
+		">",
+		UDim2.new(1, -36, 0, 100),
+		UDim2.fromOffset(24, 24),
+		function()
+			selectStroke(1)
+		end
+	)
 	local current = refs.State.Timeline:TimeToFrame(refs.State.Timeline:GetState().CurrentTime)
 	local fields = {}
 	for i, entry in { { "Start", current }, { "End", current + 60 } } do

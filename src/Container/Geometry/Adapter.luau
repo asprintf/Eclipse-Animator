@@ -61,10 +61,21 @@ local function retainSelection(state, raw)
 			motor = row.fetchMotor and row:fetchMotor(),
 			channel = row.channelId,
 			subtitle = row.subtitleId,
+			face = row.faceChannel,
+			organization = row.organizationKey,
+			name = row.trackName,
 		}
 		identities[row] = identity
 		identity.parent = identify(row.parentBoneItem)
 		return identity
+	end
+
+	local viewRows = {}
+	local scroll = rig and rig.refs and rig.refs.RigListScroll
+	local scrollPosition = scroll and scroll.CanvasPosition
+	for _, row in rig and (rig._organizationItems or rig._orderedItems) or {} do
+		identify(row)
+		viewRows[row] = { open = row.openedState, channels = row.transformChannelsOpen }
 	end
 
 	local selectedRows = rig and table.clone(rig._selectedItems or {}) or {}
@@ -142,7 +153,7 @@ local function retainSelection(state, raw)
 			end
 
 			local motor = identity.motor
-			for _, row in rig._orderedItems or {} do
+			for _, row in rig._organizationItems or rig._orderedItems or {} do
 				if row == old then
 					return row
 				end
@@ -151,6 +162,9 @@ local function retainSelection(state, raw)
 					row.itemKind == identity.kind
 					and row.linkedRigInstance == identity.source
 					and row.subtitleId == identity.subtitle
+					and row.faceChannel == identity.face
+					and row.organizationKey == identity.organization
+					and row.trackName == identity.name
 					and (not motor or row.fetchMotor and row:fetchMotor() == motor)
 				then
 					return row
@@ -161,6 +175,30 @@ local function retainSelection(state, raw)
 		end
 
 		if rig then
+			local changed = false
+			for old, value in viewRows do
+				local row = resolveRow(old)
+				if row then
+					if row.openedState ~= value.open then
+						row:setOpenState(value.open, true)
+						changed = true
+					end
+					if
+						value.channels
+						and not row.transformChannelsOpen
+						and row.toggleTransformChannels
+					then
+						row:toggleTransformChannels(true, true)
+						changed = true
+					end
+				end
+			end
+			if changed and rig.RefreshSelectionFilter then
+				rig:RefreshSelectionFilter()
+			end
+			if scroll and scroll.Parent and scrollPosition then
+				scroll.CanvasPosition = scrollPosition
+			end
 			rig._selectedItems = {}
 			rig._selectedChannels = {}
 			for old, value in selectedRows do
@@ -269,8 +307,11 @@ function Adapter.new(state)
 		for id, rig in self.rigs do
 			local track = Events.snapshot(Events.get(rig))
 			values["enabled|" .. id] = Document.pack(track.Enabled)
-			values["faces|" .. id] =
-				Document.pack({ Enabled = track.FacesEnabled, Keys = track.FaceKeys })
+			values["faces|" .. id] = Document.pack({
+				Enabled = track.FacesEnabled,
+				Keys = track.FaceKeys,
+				Channels = require("LegacyFaces").copy(track.FaceChannels),
+			})
 			for key, event in track.Events do
 				values["e|" .. id .. "|" .. key] = Document.pack(event)
 			end
@@ -580,6 +621,7 @@ function Adapter.new(state)
 						end
 
 						track.FacesEnabled = faces.Enabled
+						track.FaceChannels = require("LegacyFaces").copy(faces.Channels)
 						track.FaceKeys = Events.copyFaces(faces.Keys)
 					else
 						track.Enabled = value and Document.unpack(value) or false

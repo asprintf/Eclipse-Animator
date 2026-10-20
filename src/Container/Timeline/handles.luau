@@ -8,7 +8,15 @@ local HANDLE_SCALE = 0.28
 local updates = setmetatable({}, { __mode = "k" })
 local preferenceRevision = 0
 Preferences.subscribe(function(key)
-	if key == "BoneStyle" or key == "FullBoneTransparency" or key == "HandleBoneTransparency" or key == "ArmatureBoneTransparency" or key == "BoneFrontIndicators" then preferenceRevision += 1 end
+	if
+		key == "BoneStyle"
+		or key == "FullBoneTransparency"
+		or key == "HandleBoneTransparency"
+		or key == "ArmatureBoneTransparency"
+		or key == "BoneFrontIndicators"
+	then
+		preferenceRevision += 1
+	end
 end)
 
 local depthRoots = setmetatable({}, { __mode = "k" })
@@ -373,7 +381,8 @@ end
 
 function Handles.updateFront(marker, world, size, visible)
 	local arrow = marker:FindFirstChild("FrontIndicator")
-	local show = Preferences.get("BoneFrontIndicators") == true and visible == true
+	local show = Preferences.get("BoneFrontIndicators") == true
+		and visible == true
 		and not (marker.Parent and marker.Parent:GetAttribute("EclipsePlaybackHidden"))
 	if show and not arrow then
 		arrow = Instance.new("ConeHandleAdornment")
@@ -382,16 +391,32 @@ function Handles.updateFront(marker, world, size, visible)
 		arrow.Transparency = 0.2
 		arrow.Parent = marker
 	end
-	if not arrow then return end
-	if arrow.Visible ~= show then arrow.Visible = show end
-	if not show then return end
+	if not arrow then
+		return
+	end
+	if arrow.Visible ~= show then
+		arrow.Visible = show
+	end
+	if not show then
+		return
+	end
 	local length = math.clamp(math.min(size.X, size.Y, size.Z) * 0.25, 0.08, 0.3)
 	local frame = marker.CFrame:ToObjectSpace(world * CFrame.new(0, 0, -size.Z * 0.5))
-	if arrow.CFrame ~= frame then arrow.CFrame = frame end
-	if arrow.Height ~= length then arrow.Height = length end
-	if arrow.Radius ~= length * 0.45 then arrow.Radius = length * 0.45 end
-	local color = marker:GetAttribute("EclipseHandleSelected") == true and Color3.fromRGB(245, 170, 200) or Color3.fromRGB(124, 186, 209)
-	if arrow.Color3 ~= color then arrow.Color3 = color end
+	if arrow.CFrame ~= frame then
+		arrow.CFrame = frame
+	end
+	if arrow.Height ~= length then
+		arrow.Height = length
+	end
+	if arrow.Radius ~= length * 0.45 then
+		arrow.Radius = length * 0.45
+	end
+	local color = marker:GetAttribute("EclipseHandleSelected") == true
+			and Color3.fromRGB(245, 170, 200)
+		or Color3.fromRGB(124, 186, 209)
+	if arrow.Color3 ~= color then
+		arrow.Color3 = color
+	end
 end
 
 function Handles.updateArmature(marker, anchor)
@@ -417,7 +442,12 @@ function Handles.updateArmature(marker, anchor)
 	marker.CanQuery = show == true
 	marker.Transparency = 1
 	local frontWorld, frontSize = Handles.partWidgetBounds(anchor)
-	Handles.updateFront(marker, frontWorld, frontSize, org.isBoneVisible(anchor) and not anchor:GetAttribute("Hidden"))
+	Handles.updateFront(
+		marker,
+		frontWorld,
+		frontSize,
+		org.isBoneVisible(anchor) and not anchor:GetAttribute("Hidden")
+	)
 	if handle then
 		handle.Visible = show == true
 		if show then
@@ -434,7 +464,9 @@ function Handles.pick(ray, parts, camera, point)
 	if not native and camera and point then
 		local markers = {}
 		for _, part in parts do
-			if nativeMarker(part) then table.insert(markers, part) end
+			if nativeMarker(part) then
+				table.insert(markers, part)
+			end
 		end
 		native = Handles.assist(camera, point, markers)
 	end
@@ -628,9 +660,20 @@ function Handles.update(marker, part)
 	local meshId = sourceMesh and sourceMesh:IsA("SpecialMesh") and sourceMesh.MeshId
 	local meshType = sourceMesh and sourceMesh:IsA("SpecialMesh") and sourceMesh.MeshType
 	local previous = updates[marker]
-	if previous and previous.size == size and previous.query == query and previous.hidden == hidden
-		and previous.revision == preferenceRevision and previous.meshScale == meshScale and previous.meshOffset == meshOffset
-		and previous.meshId == meshId and previous.meshType == meshType and previous.handle.Parent == marker then return end
+	if
+		previous
+		and previous.size == size
+		and previous.query == query
+		and previous.hidden == hidden
+		and previous.revision == preferenceRevision
+		and previous.meshScale == meshScale
+		and previous.meshOffset == meshOffset
+		and previous.meshId == meshId
+		and previous.meshType == meshType
+		and previous.handle.Parent == marker
+	then
+		return
+	end
 
 	if surface then
 		local sourceMesh, mesh = surface.sourceMesh, surface.mesh
@@ -674,9 +717,13 @@ function Handles.update(marker, part)
 	local visible = style == 2
 		and marker.CanQuery
 		and not (marker.Parent and marker.Parent:GetAttribute("EclipsePlaybackHidden"))
-	if handle.Visible ~= visible then handle.Visible = visible end
+	if handle.Visible ~= visible then
+		handle.Visible = visible
+	end
 	local handleSize = part.Size * HANDLE_SCALE
-	if handle.Size ~= handleSize then handle.Size = handleSize end
+	if handle.Size ~= handleSize then
+		handle.Size = handleSize
+	end
 	if marker:GetAttribute("EclipseHandleStyle") ~= style then
 		marker:SetAttribute("EclipseHandleStyle", style)
 		marker.Transparency = style == 1
@@ -691,16 +738,30 @@ function Handles.update(marker, part)
 
 	Handles.select(marker, marker:GetAttribute("EclipseHandleSelected") == true)
 	Handles.updateFront(marker, part.CFrame, part.Size, marker.CanQuery)
-	updates[marker] = { size = size, query = query, hidden = hidden, revision = preferenceRevision, meshScale = meshScale, meshOffset = meshOffset, meshId = meshId, meshType = meshType, handle = handle }
+	updates[marker] = {
+		size = size,
+		query = query,
+		hidden = hidden,
+		revision = preferenceRevision,
+		meshScale = meshScale,
+		meshOffset = meshOffset,
+		meshId = meshId,
+		meshType = meshType,
+		handle = handle,
+	}
 end
 
 function Handles.select(marker, selected)
-	if marker:GetAttribute("EclipseHandleSelected") ~= selected then marker:SetAttribute("EclipseHandleSelected", selected) end
+	if marker:GetAttribute("EclipseHandleSelected") ~= selected then
+		marker:SetAttribute("EclipseHandleSelected", selected)
+	end
 	local handle = marker:FindFirstChild("PartHandle")
 	local arrow = marker:FindFirstChild("FrontIndicator")
 	if arrow then
 		local color = selected and Color3.fromRGB(245, 170, 200) or Color3.fromRGB(124, 186, 209)
-		if arrow.Color3 ~= color then arrow.Color3 = color end
+		if arrow.Color3 ~= color then
+			arrow.Color3 = color
+		end
 	end
 	if handle then
 		local transparency = (
@@ -710,8 +771,12 @@ function Handles.select(marker, selected)
 			) or 55
 		) / 100
 		local color = selected and Color3.fromRGB(245, 170, 200) or Color3.fromRGB(124, 186, 209)
-		if handle.Transparency ~= transparency then handle.Transparency = transparency end
-		if handle.Color3 ~= color then handle.Color3 = color end
+		if handle.Transparency ~= transparency then
+			handle.Transparency = transparency
+		end
+		if handle.Color3 ~= color then
+			handle.Color3 = color
+		end
 	end
 end
 

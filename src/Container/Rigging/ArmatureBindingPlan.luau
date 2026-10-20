@@ -81,8 +81,12 @@ function Plan.build(data, rig)
 
 		if target:IsA("Bone") and target:GetAttribute("EclipseR6Control") == nil then
 			candidate(target.Name, target, 3)
-		elseif target:IsA("JointInstance") and target.Part0 and target.Part1
-			and motorByPart[target.Part1] == target then
+		elseif
+			target:IsA("JointInstance")
+			and target.Part0
+			and target.Part1
+			and motorByPart[target.Part1] == target
+		then
 			candidate(target.Part1.Name, target, 2)
 		elseif target:IsA("BasePart") and not motorByPart[target] then
 			candidate(target.Name, target, 2)
@@ -178,7 +182,12 @@ function Plan.build(data, rig)
 		attach(source, target)
 		table.insert(
 			pairs,
-			{ source = Binding.matrix(source.rest_matrix), target = restWorld(target), data = source, object = target }
+			{
+				source = Binding.matrix(source.rest_matrix),
+				target = restWorld(target),
+				data = source,
+				object = target,
+			}
 		)
 	end
 
@@ -193,10 +202,14 @@ function Plan.build(data, rig)
 		if group.priority ~= 3 then
 			for candidateName, candidates in sourceByName do
 				local suffix = string.sub(candidateName, #name + 1)
-				if string.sub(candidateName, 1, #name) == name
-					and string.match(suffix, "^%.%d+$") then
+				if
+					string.sub(candidateName, 1, #name) == name
+					and string.match(suffix, "^%.%d+$")
+				then
 					for _, candidate in candidates do
-						if candidate.armature == selected.armature then repeated = true end
+						if candidate.armature == selected.armature then
+							repeated = true
+						end
 					end
 				end
 			end
@@ -250,7 +263,13 @@ function Plan.build(data, rig)
 				end
 			end
 			for _, source in candidates do
-				if nearest == item.selected and #item.group.targets == 1 and distance <= tolerance then break end
+				if
+					nearest == item.selected
+					and #item.group.targets == 1
+					and distance <= tolerance
+				then
+					break
+				end
 				if not claimed[source.id] or #candidates == 1 then
 					local position = fit * (Binding.matrix(source.rest_matrix).Position * scale)
 					local delta = (position - fitWorld(source, target).Position).Magnitude

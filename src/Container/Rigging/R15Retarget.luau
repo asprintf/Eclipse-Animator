@@ -6,11 +6,23 @@ const TweenService = game:GetService("TweenService")
 local R15Retarget = {}
 
 const ROOT = "HumanoidRootPart"
-const REQUIRED = { "LowerTorso", "UpperTorso", "Head", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }
+const REQUIRED = {
+	"LowerTorso",
+	"UpperTorso",
+	"Head",
+	"LeftUpperArm",
+	"RightUpperArm",
+	"LeftUpperLeg",
+	"RightUpperLeg",
+}
 const OUTPUT = { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
 const LIMBS = {
 	{ target = "Left Arm", chain = { "LeftUpperArm", "LeftLowerArm", "LeftHand" }, leg = false },
-	{ target = "Right Arm", chain = { "RightUpperArm", "RightLowerArm", "RightHand" }, leg = false },
+	{
+		target = "Right Arm",
+		chain = { "RightUpperArm", "RightLowerArm", "RightHand" },
+		leg = false,
+	},
 	{ target = "Left Leg", chain = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" }, leg = true },
 	{ target = "Right Leg", chain = { "RightUpperLeg", "RightLowerLeg", "RightFoot" }, leg = true },
 }
@@ -136,7 +148,11 @@ local function buildTracks(keys)
 	const tracks = {}
 	for _, key in keys do
 		for _, pose in key:GetDescendants() do
-			if not pose:IsA("Pose") or pose.Weight <= 0 or pose:GetAttribute("EclipseR6Control") then
+			if
+				not pose:IsA("Pose")
+				or pose.Weight <= 0
+				or pose:GetAttribute("EclipseR6Control")
+			then
 				continue
 			end
 
@@ -146,7 +162,8 @@ local function buildTracks(keys)
 				tracks[pose.Name] = track
 			end
 
-			const value = pose.Weight < 1 and CFrame.identity:Lerp(pose.CFrame, pose.Weight) or pose.CFrame
+			const value = pose.Weight < 1 and CFrame.identity:Lerp(pose.CFrame, pose.Weight)
+				or pose.CFrame
 			local index = #track.times
 			if index == 0 or track.times[index] < key.Time then
 				index += 1
@@ -261,7 +278,9 @@ local function pivot(world, joint)
 end
 
 local function bottom(part)
-	return typeof(part) == "Instance" and part:IsA("BasePart") and Vector3.new(0, -part.Size.Y * 0.5, 0)
+	return typeof(part) == "Instance"
+			and part:IsA("BasePart")
+			and Vector3.new(0, -part.Size.Y * 0.5, 0)
 		or Vector3.zero
 end
 
@@ -283,7 +302,10 @@ local function prepareTarget(target)
 	for _, name in OUTPUT do
 		if name ~= "Torso" then
 			const motor = motors[name]
-			assert(motor.Part0 == rootJoint.Part1, "R6 joint is not attached to the Torso: " .. name)
+			assert(
+				motor.Part0 == rootJoint.Part1,
+				"R6 joint is not attached to the Torso: " .. name
+			)
 			rest[name] = torsoRest * motor.C0 * motor.C1:Inverse()
 		end
 	end
@@ -313,7 +335,8 @@ function R15Retarget.convert(sequence, joints, target, options)
 	const neckRest = socket(restWorld, joints.Head)
 	local torsoUp = neckRest - origin15
 	torsoUp = torsoUp.Magnitude > 1e-4 and torsoUp.Unit or restWorld.UpperTorso.UpVector
-	const torsoFrames = restFrames(torsoUp, restWorld.UpperTorso.RightVector, restWorld.UpperTorso.LookVector)
+	const torsoFrames =
+		restFrames(torsoUp, restWorld.UpperTorso.RightVector, restWorld.UpperTorso.LookVector)
 	const pelvisRest = restWorld.LowerTorso.Rotation:Inverse()
 	const headRest = restWorld.Head.Rotation:Inverse()
 
@@ -395,7 +418,9 @@ function R15Retarget.convert(sequence, joints, target, options)
 		table.clear(poses)
 		for name, track in tracks do
 			const value = sample(track, key.Time)
-			poses[name] = if sourceScale ~= 1 then CFrame.new(value.Position * sourceScale) * value.Rotation else value
+			poses[name] = if sourceScale ~= 1
+				then CFrame.new(value.Position * sourceScale) * value.Rotation
+				else value
 		end
 
 		const motion = rootMotion and rootMotion(key.Time) or CFrame.identity
@@ -405,7 +430,12 @@ function R15Retarget.convert(sequence, joints, target, options)
 		const upperTorso = world.UpperTorso
 		local up = socket(world, joints.Head) - hip
 		up = up.Magnitude > 1e-4 and up.Unit or upperTorso.UpVector
-		const torsoRotation = aligned(up, upperTorso.RightVector, upperTorso.LookVector, torsoFrames) * torsoRest.Rotation
+		const torsoRotation = aligned(
+			up,
+			upperTorso.RightVector,
+			upperTorso.LookVector,
+			torsoFrames
+		) * torsoRest.Rotation
 		local anchor = origin6 + (hip - origin15) * ratio
 		const pelvis = world.LowerTorso.Rotation * pelvisRest
 
@@ -414,7 +444,9 @@ function R15Retarget.convert(sequence, joints, target, options)
 			const upper = limb.upper
 			limb.offset = (pivot(world, upper) - socket(world, upper)) * ratio
 			if limb.leg then
-				limb.goal = origin6 + (world[limb.last.name] * limb.tip - origin15) * ratio + pelvis * limb.correction
+				limb.goal = origin6
+					+ (world[limb.last.name] * limb.tip - origin15) * ratio
+					+ pelvis * limb.correction
 				limb.base = torsoRotation * (limb.socket - hipLocal) + limb.offset
 				lowest = math.min(lowest, limb.goal.Y)
 			end
@@ -428,12 +460,17 @@ function R15Retarget.convert(sequence, joints, target, options)
 
 			const blend = math.exp((lowest - limb.goal.Y) / (SUPPORT_BLEND * legLength6))
 			total += blend
-			const weight = math.clamp(1 - (limb.goal.Y - ground6) / (PLANT_RANGE * legLength6), 0, 1)
+			const weight =
+				math.clamp(1 - (limb.goal.Y - ground6) / (PLANT_RANGE * legLength6), 0, 1)
 			if weight <= 0 then
 				continue
 			end
 
-			support += blend * weight * math.clamp(liftFor(limb, anchor, limb.goal.Y), -legLength6, legLength6)
+			support += blend * weight * math.clamp(
+				liftFor(limb, anchor, limb.goal.Y),
+				-legLength6,
+				legLength6
+			)
 		end
 
 		anchor += Vector3.yAxis * (total > 0 and support / total or 0)
@@ -442,8 +479,10 @@ function R15Retarget.convert(sequence, joints, target, options)
 
 		const headMotor = motors.Head
 		const headRotation = world.Head.Rotation * headRest * rest6.Head.Rotation
-		const headPivot = torsoWorld * headMotor.C0.Position + (pivot(world, joints.Head) - socket(world, joints.Head)) * ratio
-		const headWorld = CFrame.new(headPivot - headRotation * headMotor.C1.Position) * headRotation
+		const headPivot = torsoWorld * headMotor.C0.Position
+			+ (pivot(world, joints.Head) - socket(world, joints.Head)) * ratio
+		const headWorld = CFrame.new(headPivot - headRotation * headMotor.C1.Position)
+			* headRotation
 		results.Head[index] = (torsoWorld * headMotor.C0):Inverse() * headWorld * headMotor.C1
 
 		for _, limb in limbs do
@@ -461,10 +500,16 @@ function R15Retarget.convert(sequence, joints, target, options)
 				direction = upperWorld.Rotation * limb.upperRest * (limb.reach or -Vector3.yAxis)
 			end
 
-			const rotation = aligned(-direction.Unit, upperWorld.RightVector, upperWorld.LookVector, limb.frames)
-				* limb.rest
+			const rotation = aligned(
+				-direction.Unit,
+				upperWorld.RightVector,
+				upperWorld.LookVector,
+				limb.frames
+			) * limb.rest
 			const partWorld = CFrame.new(start - rotation * limb.pivot) * rotation
-			results[limb.name][index] = (torsoWorld * limb.motor.C0):Inverse() * partWorld * limb.motor.C1
+			results[limb.name][index] = (torsoWorld * limb.motor.C0):Inverse()
+				* partWorld
+				* limb.motor.C1
 		end
 
 		if inverseScale ~= 1 then
@@ -482,7 +527,8 @@ function R15Retarget.convert(sequence, joints, target, options)
 
 	const kept = R15Retarget.simplify(keys, results, options.simplify ~= false)
 	const result = Instance.new("KeyframeSequence")
-	result.Name, result.Loop, result.Priority = sequence.Name .. " R6", sequence.Loop, sequence.Priority
+	result.Name, result.Loop, result.Priority =
+		sequence.Name .. " R6", sequence.Loop, sequence.Priority
 	const fps = sequence:GetAttribute("FPS")
 	if typeof(fps) == "number" then
 		result:SetAttribute("FPS", fps)

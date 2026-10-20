@@ -57,12 +57,22 @@ function HeadStabilizer.restoreParented(motor, time)
 	return Parenting.keyIsParented(motor, first, TimelineState.ParentingDefaults[motor])
 end
 
-function HeadStabilizer.rotationAt(motor, time, evaluatedC0, source)
-	local bucket = source or TimelineState.Keyframes[motor]
-	if not Mode.isEnabled(motor, bucket, time) then
-		return nil
+local function rotationSection(motor, time, bucket)
+	local cache = Mode.poseCache()
+	local entries
+	if cache and cache.persistent then
+		cache.hsSections = cache.hsSections or setmetatable({}, { __mode = "k" })
+		entries = cache.hsSections[motor]
+		if not entries or entries.bucket ~= bucket or entries.c1 ~= motor.C1 then
+			entries = { bucket = bucket, c1 = motor.C1, sections = {} }
+			cache.hsSections[motor] = entries
+		end
+		for _, section in entries.sections do
+			if time >= section.first and time < section.last then
+				return section.keys
+			end
+		end
 	end
-
 	local left, right = -math.huge, math.huge
 	for _, key in bucket do
 		if key.GraphOnly or key.Disabled then
@@ -100,7 +110,7 @@ function HeadStabilizer.rotationAt(motor, time, evaluatedC0, source)
 	end
 
 	local anchor = start.HSRotation * motor.C1.Rotation * start.C0.Rotation:Inverse()
-	local converted, previous, following = {}, nil, nil
+	local converted = {}
 	for frame, key in bucket do
 		if key.GraphOnly or key.Disabled then
 			continue
@@ -124,12 +134,38 @@ function HeadStabilizer.rotationAt(motor, time, evaluatedC0, source)
 
 		sample.PathTangentIn, sample.PathTangentOut = nil, nil
 		converted[frame] = sample
-		if key.Time <= time and (not previous or key.Time > previous.Time) then
-			previous = sample
-		end
+	end
 
-		if key.Time >= time and (not following or key.Time < following.Time) then
-			following = sample
+	if entries then
+		table.insert(entries.sections, { first = start.Time, last = right, keys = converted })
+	end
+	return converted
+end
+
+function HeadStabilizer.rotationAt(motor, time, evaluatedC0, source)
+	local bucket = source or TimelineState.Keyframes[motor]
+	if not Mode.isEnabled(motor, bucket, time) then
+		return nil
+	end
+
+	local converted = rotationSection(motor, time, bucket)
+	if not converted then
+		return nil
+	end
+	local previous, following
+	local index = Interp.index(converted)
+	if index then
+		local p, n = Interp.search(index, time)
+		previous = index[p] and index[p].key
+		following = index[n] and index[n].key
+	else
+		for _, sample in converted do
+			if sample.Time <= time and (not previous or sample.Time > previous.Time) then
+				previous = sample
+			end
+			if sample.Time >= time and (not following or sample.Time < following.Time) then
+				following = sample
+			end
 		end
 	end
 
@@ -276,7 +312,8 @@ function HeadStabilizer.ordered(motors, map)
 		parents[index] = map[Parenting.realPart0(motor)] or false
 	end
 
-	orderCache[motors] = { map = map, motors = snapshot, parents = parents, count = count, ordered = ordered }
+	orderCache[motors] =
+		{ map = map, motors = snapshot, parents = parents, count = count, ordered = ordered }
 	return ordered
 end
 

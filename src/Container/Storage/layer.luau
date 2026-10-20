@@ -38,7 +38,18 @@ function Layer.clear(part)
 	end
 end
 
-function Layer.project(cf, size, view, z, authoredView, authoredFov, renderFov, planar, depth, widthScale)
+function Layer.project(
+	cf,
+	size,
+	view,
+	z,
+	authoredView,
+	authoredFov,
+	renderFov,
+	planar,
+	depth,
+	widthScale
+)
 	local localCF = (authoredView or view):ToObjectSpace(cf)
 	if localCF.Z >= -0.01 then
 		return nil
@@ -87,7 +98,14 @@ function Layer.update(part, enabled, z, planar, depth, referenceAspect)
 		view,
 		fov,
 		camera.FieldOfView,
-		planar, depth, referenceAspect and math.max(1, camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y) / referenceAspect) or 1
+		planar,
+		depth,
+		referenceAspect
+				and math.max(
+					1,
+					camera.ViewportSize.X / math.max(1, camera.ViewportSize.Y) / referenceAspect
+				)
+			or 1
 	)
 	if not cf then
 		Layer.clear(part)

@@ -42,13 +42,13 @@ local OPTIONS = {
 		label = "Rotation Trackball Size",
 		numeric = true,
 		unit = "%",
-		tip = "Inner rotation ball only: 1–100%. 100% is the default and maximum. Outer rotation handles and the position center keep their size.",
+		tip = "Inner rotation ball only: 1-100%. 100% is the default and maximum. Outer rotation handles and the position center keep their size.",
 	},
 	{
 		key = "TimelineScrollSensitivity",
 		label = "Timeline Scroll Sensitivity",
 		numeric = true,
-		tip = "Mouse-wheel speed for timeline zoom and track scrolling. Default: 1 (0.01–10). Below 1, speed decreases exponentially toward 0.01. Above 1, speed increases linearly. 1 is twice the original scroll speed.",
+		tip = "Mouse-wheel speed for timeline zoom and track scrolling. Default: 1 (0.01-10). Below 1, speed decreases exponentially toward 0.01. Above 1, speed increases linearly. 1 is twice the original scroll speed.",
 	},
 	{
 		key = "DefaultAxisSpace",
@@ -224,7 +224,7 @@ local OPTIONS = {
 		label = "Pose Ghost Transparency",
 		numeric = true,
 		unit = "%",
-		tip = "Ghost transparency from 0–100%. Default: 85%. Higher values make the ghosts more transparent.",
+		tip = "Ghost transparency from 0-100%. Default: 85%. Higher values make the ghosts more transparent.",
 	},
 	{
 		key = "AutomaticOnionSkin",
@@ -273,8 +273,16 @@ local OPTIONS = {
 		tip = "Show bone outlines through the rig. IK handles remain visible when this is off.",
 	},
 	{ key = "BoneSelectionAssist", label = "Bone Selection Assist" },
-	{ key = "BoneFrontIndicators", label = "Bone Front Indicators", tip = "Show a small arrow pointing along each bone or body part's forward direction." },
-	{ key = "SelectKeysWithRigParts", label = "Select Keys with Rig Parts", tip = "Selecting a rig part or bone also selects all its timeline keyframes. Off by default." },
+	{
+		key = "BoneFrontIndicators",
+		label = "Bone Front Indicators",
+		tip = "Show a small arrow pointing along each bone or body part's forward direction.",
+	},
+	{
+		key = "SelectKeysWithRigParts",
+		label = "Select Keys with Rig Parts",
+		tip = "Selecting a rig part or bone also selects all its timeline keyframes. Off by default.",
+	},
 	{
 		key = "BoneSelectionRadius",
 		label = "Bone Selection Radius",
@@ -307,7 +315,7 @@ local OPTIONS = {
 		key = "CameraPreviewFPS",
 		label = "Camera Preview FPS Limit",
 		numeric = true,
-		tip = "0 (default) follows Studio's render rate. Set 5–240 to limit preview updates and reduce work. This does not change the animation's FPS.",
+		tip = "0 (default) follows Studio's render rate. Set 5-240 to limit preview updates and reduce work. This does not change the animation's FPS.",
 	},
 	{
 		key = "CameraPreviewMaskOpacity",
@@ -354,19 +362,23 @@ local OPTIONS = {
 		tip = "Next / previous keyframe jumps only stop on keys of the selected rig: the rig of the selected track, bone, row or keyframe. With nothing selected, every key in the project is used. Pinned bones and Only Show Selected still take priority. Off by default.",
 	},
 	{ key = "DefaultTrackLength", label = "Default Track Length", numeric = true },
-	{ key = "ShowGizmos", label = "Show Transform Gizmos", tip = "Show move, rotate, scale and property handles. Keyboard transforms remain available." },
+	{
+		key = "ShowGizmos",
+		label = "Show Transform Gizmos",
+		tip = "Show move, rotate, scale and property handles. Keyboard transforms remain available.",
+	},
 	{ key = "GizmoSize", label = "Gizmo Size", numeric = true },
 	{
 		key = "MoveSnapIncrement",
 		label = "Move Snap Increment",
 		numeric = true,
-		tip = "Studs per step while holding Ctrl to move (0.001–1000). Examples: 1, 0.5, 0.25. Ctrl+Shift uses one tenth of this value.",
+		tip = "Studs per step while holding Ctrl to move (0.001-1000). Examples: 1, 0.5, 0.25. Ctrl+Shift uses one tenth of this value.",
 	},
 	{
 		key = "RotationSnapIncrement",
 		label = "Rotation Snap Increment",
 		numeric = true,
-		tip = "Degrees per step while holding Ctrl to rotate (0.001–360). Ctrl+Shift uses one tenth of this value.",
+		tip = "Degrees per step while holding Ctrl to rotate (0.001-360). Ctrl+Shift uses one tenth of this value.",
 	},
 	{ key = "OldPositionGizmo", label = "Old Position Gizmo" },
 	{
@@ -400,31 +412,31 @@ local OPTIONS = {
 		label = "Rotation Grab Circle Size",
 		numeric = true,
 		unit = "px",
-		tip = "Circle diameter in pixels (4–64). Default: 18.",
+		tip = "Circle diameter in pixels (4-64). Default: 18.",
 	},
 	{
 		key = "TrackballSensitivity",
 		label = "Gizmo Trackball Sensitivity",
 		numeric = true,
-		tip = "Rotation speed for the inner gizmo trackball. Default: 1. Lower is slower (0.01–5).",
+		tip = "Rotation speed for the inner gizmo trackball. Default: 1. Lower is slower (0.01-5).",
 	},
 	{
 		key = "BlenderGrabSensitivity",
 		label = "G Move Sensitivity",
 		numeric = true,
-		tip = "Movement speed when using G. Default: 1. Lower is slower (0.01–5).",
+		tip = "Movement speed when using G. Default: 1. Lower is slower (0.01-5).",
 	},
 	{
 		key = "BlenderRotateSensitivity",
 		label = "R Rotate Sensitivity",
 		numeric = true,
-		tip = "Rotation speed when using R. Default: 1. Lower is slower (0.01–5).",
+		tip = "Rotation speed when using R. Default: 1. Lower is slower (0.01-5).",
 	},
 	{
 		key = "BlenderTrackballSensitivity",
 		label = "Double-R Trackball Sensitivity",
 		numeric = true,
-		tip = "Free rotation speed when pressing R twice. Default: 1. Lower is slower (0.01–5).",
+		tip = "Free rotation speed when pressing R twice. Default: 1. Lower is slower (0.01-5).",
 	},
 	{ key = "GizmoDistance", label = "Gizmo Distance", numeric = true },
 	{
@@ -450,6 +462,11 @@ local OPTIONS = {
 		label = "CamTarget parent button",
 		tip = "use the P/W button to open Dynamic Parenter. it won't pop up when you select CamTarget.",
 	},
+	{
+		key = "ShowTrackSearch",
+		label = "Show track search",
+		tip = "Show a search bar above Origin to filter timeline tracks by name.",
+	},
 	{ key = "TopbarShape", label = "Topbar Shape", choices = { 1, 2, 3 } },
 	{ key = "OpenAutomatically", label = "Open Automatically" },
 	{ key = "ImagePreviewerNativeImageScale", label = "Image Previewer Native Image Scale" },
@@ -466,12 +483,12 @@ local OPTIONS = {
 	{
 		key = "VFXPausePreview",
 		label = "VFX pause preview",
-		tip = "Temporarily unavailable. Effects continue in real time instead of freezing when paused.",
+		tip = "Freeze effects at the playhead when playback pauses.",
 	},
 	{
 		key = "VFXScrubberPreview",
 		label = "VFX scrubber preview",
-		tip = "Temporarily unavailable. Effects emit during playback; scrubbing does not reconstruct them.",
+		tip = "Reconstruct effects at the playhead while scrubbing, including event code.",
 	},
 	{ key = "FacesByDefault", label = "Faces by default" },
 	{ key = "ShowFKIK", label = "Show FK/IK" },
@@ -655,7 +672,13 @@ local GROUPS = {
 	{ name = "Effects", keys = { "VFXFollowsFPS", "VFXPausePreview", "VFXScrubberPreview" } },
 	{
 		name = "Interface",
-		keys = { "TopbarShape", "OpenAutomatically", "GifPlayback", "TimelineScrollSensitivity" },
+		keys = {
+			"TopbarShape",
+			"ShowTrackSearch",
+			"OpenAutomatically",
+			"GifPlayback",
+			"TimelineScrollSensitivity",
+		},
 	},
 	{ name = "Performance", keys = { "DeferredArmatureUpdates" } },
 	{
@@ -1510,7 +1533,13 @@ function Editor.open()
 				local pos = (button.AbsolutePosition - window.AbsolutePosition) / scaleOf(session)
 				local popup = tag(
 					make("Frame", window, "RotationModes", {
-						Position = UDim2.fromOffset(pos.X, math.max(0, math.min(pos.Y + 28, window.AbsoluteSize.Y / scaleOf(session) - 202))),
+						Position = UDim2.fromOffset(
+							pos.X,
+							math.max(
+								0,
+								math.min(pos.Y + 28, window.AbsoluteSize.Y / scaleOf(session) - 202)
+							)
+						),
 						Size = UDim2.fromOffset(112, 196),
 						BackgroundColor3 = body.BackgroundColor3,
 						BorderSizePixel = 0,
@@ -1701,7 +1730,7 @@ function Editor.open()
 			)
 			round(toggle, 4)
 			outline(toggle, 0.35)
-			local mark = label(toggle, "Mark", "✓", UDim2.new(), UDim2.fromScale(1, 1))
+			local mark = label(toggle, "Mark", "\u{2713}", UDim2.new(), UDim2.fromScale(1, 1))
 			mark.TextSize = 19
 			mark.TextXAlignment = Enum.TextXAlignment.Center
 			mark.ZIndex = 104
@@ -1719,11 +1748,7 @@ function Editor.open()
 				local enabling = Preferences.get(option.key) ~= true
 				local saved = Preferences.set(option.key, enabling)
 				if saved and enabling and option.key == "HideAnimatorDuringTransform" then
-					require("Notification").show(
-						"HIDE ANIMATOR",
-						"Will not affect docked mode.",
-						5
-					)
+					require("Notification").show("HIDE ANIMATOR", "Will not affect docked mode.", 5)
 				end
 
 				if saved and enabling and option.key == "AutomaticOnionSkin" then
@@ -1883,7 +1908,15 @@ function Editor.open()
 		session.hoverDialog = require("HoverDialog").initialize(tip, refs.HoverDialog.mouse)
 	end
 
-	require("Tool").attachPopup(window, header, refs, "PreferencesEditor", "PREFERENCES", Vector2.new(WIDTH, 320), Editor.close)
+	require("Tool").attachPopup(
+		window,
+		header,
+		refs,
+		"PreferencesEditor",
+		"PREFERENCES",
+		Vector2.new(WIDTH, 320),
+		Editor.close
+	)
 	bindDrag(session, dragHandle)
 	for _, tip in session.tips do
 		bindTip(session, tip.button, tip.text)

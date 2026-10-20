@@ -191,18 +191,19 @@ end
 
 local function collector(rig)
 	const objects, seen = {}, {}
-	return objects, function(m)
-		const object = typeof(m) == "table" and rawget(m, "_bone") or m
-		if
-			typeof(object) == "Instance"
-			and not seen[object]
-			and object:IsDescendantOf(rig)
-			and (dynamicBone(object) or nativeMotor(object, rig))
-		then
-			seen[object] = true
-			table.insert(objects, object)
+	return objects,
+		function(m)
+			const object = typeof(m) == "table" and rawget(m, "_bone") or m
+			if
+				typeof(object) == "Instance"
+				and not seen[object]
+				and object:IsDescendantOf(rig)
+				and (dynamicBone(object) or nativeMotor(object, rig))
+			then
+				seen[object] = true
+				table.insert(objects, object)
+			end
 		end
-	end
 end
 
 function Bake.detect(rig)

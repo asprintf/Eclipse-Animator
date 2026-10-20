@@ -408,7 +408,7 @@ local function easing(key, options, id)
 		end
 	else
 		key.NativePose = nil
-        key.HandleType = "Vector"
+		key.HandleType = "Vector"
 		key.EasingStyle = options.style
 		key.EasingDirection = options.direction
 		for _, field in { "BezierPoints", "Overshoot", "Amplitude", "Period" } do
@@ -558,7 +558,7 @@ function Frames.fill(selection, options, timeline)
 			key.BlenderCurve = nil
 			key.BlenderSource = nil
 			key.ChannelPoseC0 = nil
-            key.IsEclipseSynthetic = nil
+			key.IsEclipseSynthetic = nil
 			local c0 = timeline:EvaluateMotorC0(motor, time, source)
 			if
 				options.wiggle
@@ -715,45 +715,59 @@ function Frames.fill(selection, options, timeline)
 				continue
 			end
 
-            for frame, key in output do
-                if frame > range.first and frame < range.last then
-                    if id == "pose" then
-                        output[frame] = nil
-                    else
-                        if key.Channels then key.Channels[id] = nil end
-                        if key.GraphCurves then key.GraphCurves[id] = nil end
-                        if key.GraphOnly and not next(key.Channels or {}) and not next(key.GraphCurves or {}) then
-                            output[frame] = nil
-                        end
-                    end
-                end
-            end
-            for frame = range.first + options.interval, range.last - 1e-7, options.interval do
-                local sampled = sample(frame)
-                if id == "pose" then
-                    output[frame] = sampled
-                else
-                    local existing = output[frame]
-                    if not existing then
-                        existing = TimeScale.copyKey(sampled)
-                        existing.Channels, existing.GraphCurves = {}, {}
-                        existing.GraphOnly = true
-                        output[frame] = existing
-                    end
-                    local value = compiled.channels[id] and Curves.value(compiled.channels[id], frame / selection.fps)
-                        or components(sampled.C0, sampled.WholePoseScale, source)[id]
-                    if options.wiggle then
-                        value = sampled.GraphCurves and sampled.GraphCurves[id] and sampled.GraphCurves[id].Value
-                            or components(sampled.C0, sampled.WholePoseScale, source)[id]
-                    end
-                    existing.Channels = existing.Channels or {}
-                    existing.Channels[id] = { Value = value }
-                    existing.GraphCurves = existing.GraphCurves or {}
-                    existing.GraphCurves[id] = { Value = value, RotationOrder = id:sub(1, 4) == "rot_" and compiled.rotationOrder or nil }
-                    easing(existing, options, id)
-                end
-            end
-            inserted += 1
+			for frame, key in output do
+				if frame > range.first and frame < range.last then
+					if id == "pose" then
+						output[frame] = nil
+					else
+						if key.Channels then
+							key.Channels[id] = nil
+						end
+						if key.GraphCurves then
+							key.GraphCurves[id] = nil
+						end
+						if
+							key.GraphOnly
+							and not next(key.Channels or {})
+							and not next(key.GraphCurves or {})
+						then
+							output[frame] = nil
+						end
+					end
+				end
+			end
+			for frame = range.first + options.interval, range.last - 1e-7, options.interval do
+				local sampled = sample(frame)
+				if id == "pose" then
+					output[frame] = sampled
+				else
+					local existing = output[frame]
+					if not existing then
+						existing = TimeScale.copyKey(sampled)
+						existing.Channels, existing.GraphCurves = {}, {}
+						existing.GraphOnly = true
+						output[frame] = existing
+					end
+					local value = compiled.channels[id]
+							and Curves.value(compiled.channels[id], frame / selection.fps)
+						or components(sampled.C0, sampled.WholePoseScale, source)[id]
+					if options.wiggle then
+						value = sampled.GraphCurves
+								and sampled.GraphCurves[id]
+								and sampled.GraphCurves[id].Value
+							or components(sampled.C0, sampled.WholePoseScale, source)[id]
+					end
+					existing.Channels = existing.Channels or {}
+					existing.Channels[id] = { Value = value }
+					existing.GraphCurves = existing.GraphCurves or {}
+					existing.GraphCurves[id] = {
+						Value = value,
+						RotationOrder = id:sub(1, 4) == "rot_" and compiled.rotationOrder or nil,
+					}
+					easing(existing, options, id)
+				end
+			end
+			inserted += 1
 
 			for frame, key in output do
 				if frame >= range.first and frame < range.last then
@@ -902,7 +916,9 @@ function Frames.open(mode)
 
 		function()
 			if session then
-				require("KeyframeMenu").closeCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui))
+				require("KeyframeMenu").closeCurvePicker(
+					(session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)
+				)
 			end
 
 			window = nil
@@ -1024,18 +1040,29 @@ function Frames.open(mode)
 		local menu = require("KeyframeMenu")
 
 		local function openPicker()
-			if session.closed or menu.isCurvePickerOpen((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)) then
+			if
+				session.closed
+				or menu.isCurvePickerOpen(
+					(session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)
+				)
+			then
 				return
 			end
 
-			local opened = menu.openCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui), curve, function(value)
-				if session.closed then
-					return
-				end
+			local opened = menu.openCurvePicker(
+				(session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui),
+				curve,
+				function(value)
+					if session.closed then
+						return
+					end
 
-				curve = value
-				styleCaption.Text = curve.EasingStyle
-			end, session.frame, styleButton)
+					curve = value
+					styleCaption.Text = curve.EasingStyle
+				end,
+				session.frame,
+				styleButton
+			)
 			if not opened then
 				Notice.show("FILL FRAMES", "Reopen the timeline to use the interpolation editor.")
 			end
@@ -1049,7 +1076,11 @@ function Frames.open(mode)
 			UDim2.fromOffset(166, 26),
 
 			function()
-				if not menu.closeCurvePicker((session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)) then
+				if
+					not menu.closeCurvePicker(
+						(session.frame:FindFirstAncestorWhichIsA("LayerCollector") or session.gui)
+					)
+				then
 					openPicker()
 				end
 			end

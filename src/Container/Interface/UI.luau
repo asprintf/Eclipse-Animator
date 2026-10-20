@@ -232,11 +232,17 @@ local function isAnimatorActive(loading, transport)
 		and UI.EclipseGUI.Enabled == true
 		and UI.EclipseGUI:GetAttribute("EclipseConfirmationOpen") ~= true
 		and UI.AnimatorFrame ~= nil
-		and (UI.AnimatorFrame.Visible == true or state.CameraPoseMode == true or transport and state.PresentationHidden == true)
+		and (
+			UI.AnimatorFrame.Visible == true
+			or state.CameraPoseMode == true
+			or transport and state.PresentationHidden == true
+		)
 end
 
 UI.resolve = resolve
 UI.isAnimatorActive = isAnimatorActive
-UI.isTransportActive = function() return isAnimatorActive(false, true) end
+UI.isTransportActive = function()
+	return isAnimatorActive(false, true)
+end
 
 return UI

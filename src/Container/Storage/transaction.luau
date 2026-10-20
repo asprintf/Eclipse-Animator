@@ -119,15 +119,23 @@ function Weld.apply(anchor, targets, inPlace, animatable, workspaceRoot)
 		end
 
 		local groups = {}
-		for _, part in entry.parts do groups[part] = part end
+		for _, part in entry.parts do
+			groups[part] = part
+		end
 		local function find(part)
-			while groups[part] ~= part do part = groups[part] end
+			while groups[part] ~= part do
+				part = groups[part]
+			end
 			return part
 		end
 		local function connect(a, b)
-			if groups[a] and groups[b] then groups[find(b)] = find(a) end
+			if groups[a] and groups[b] then
+				groups[find(b)] = find(a)
+			end
 		end
-		for _, joint in joints do connect(joint.Part0, joint.Part1) end
+		for _, joint in joints do
+			connect(joint.Part0, joint.Part1)
+		end
 		for _, part in entry.parts do
 			if find(part) ~= find(primary) then
 				local internal = Instance.new("WeldConstraint")
@@ -187,7 +195,11 @@ function Weld.prepareTimeline(anchor, targets, inPlace, raw, rigs, root, animata
 			table.insert(links, object)
 		end
 
-		if (object:IsA("JointInstance") or object:IsA("WeldConstraint")) and object.Part0 and object.Part1 then
+		if
+			(object:IsA("JointInstance") or object:IsA("WeldConstraint"))
+			and object.Part0
+			and object.Part1
+		then
 			local parent, child = object.Part0, object.Part1
 			if passive[object] then
 				parent, child = child, parent
@@ -310,6 +322,9 @@ function Weld.prepareTimeline(anchor, targets, inPlace, raw, rigs, root, animata
 			end
 		end
 
+		if animatable then
+			record.motion = require("BoundMotion").prepare(record, entry.object, anchor, owner, raw)
+		end
 		records[#records + 1] = record
 		for _, joint in links do
 			local other = joint.Part0 == part and joint.Part1 or joint.Part1 == part and joint.Part0
@@ -346,6 +361,9 @@ function Weld.prepareTimeline(anchor, targets, inPlace, raw, rigs, root, animata
 		for _, record in records do
 			local motor = record.motor
 			local part = motor.Part1
+			if record.motion then
+				record.motion(enabled)
+			end
 			if enabled then
 				motor.Part0 = anchor
 				motor.C1 = record.nextC1

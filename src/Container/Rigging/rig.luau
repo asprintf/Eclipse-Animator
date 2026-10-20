@@ -370,22 +370,35 @@ function Preview.syncControls(source, target, raw)
 	local Master = require("MasterControl")
 	local different = false
 	for _, attribute in { "EclipseMasterControl", "EclipseMasterRest", "EclipseMasterRadius" } do
-		if source:GetAttribute(attribute) ~= target:GetAttribute(attribute) then different = true end
+		if source:GetAttribute(attribute) ~= target:GetAttribute(attribute) then
+			different = true
+		end
 	end
-	if different then Master.read(source, target) end
+	if different then
+		Master.read(source, target)
+	end
 	local Scene = require("motors")
 	local destination = Scene.motors(target, raw)
 	local changed = false
 	for id, motor in Scene.motors(source, raw) do
 		local other = destination[id]
-		if other and require("customRest").isJoint(motor) and require("customRest").isJoint(other) then
+		if
+			other
+			and require("customRest").isJoint(motor)
+			and require("customRest").isJoint(other)
+		then
 			for _, attribute in require("customRest").attributeNames() do
 				local value = motor:GetAttribute(attribute)
-				if other:GetAttribute(attribute) ~= value then other:SetAttribute(attribute, value) changed = true end
+				if other:GetAttribute(attribute) ~= value then
+					other:SetAttribute(attribute, value)
+					changed = true
+				end
 			end
 		end
 	end
-	if changed then require("LimbIK").invalidate(target) end
+	if changed then
+		require("LimbIK").invalidate(target)
+	end
 end
 
 local function bindMotors(source, target)
@@ -412,7 +425,8 @@ local function bindMotors(source, target)
 				and (originals[source] and originals[control.Owner] or locals[control.Owner])
 			if owner and owner.Parent and owner.Part1 then
 				local rest = raw.DefaultPose[control] or bone.CFrame
-				local destination = Controls.ensure(owner, bone:GetAttribute("EclipseR6Control"), rest)
+				local destination =
+					Controls.ensure(owner, bone:GetAttribute("EclipseR6Control"), rest)
 				destination.CFrame = rest
 				destination.Transform = CFrame.identity
 				for _, attribute in { "EclipseIKControlSpace", "EclipseIKAnchorOffset" } do
@@ -757,6 +771,10 @@ function Preview.stream(adapter)
 				and state.Rig.GetPartFromBone
 				and state.Rig:GetPartFromBone(state.currentRig, bone)
 			include(part or bone)
+		end
+
+		if state.CameraPreview and state.CameraPreview.isViewRotating() then
+			include(state.CameraPreview.target())
 		end
 
 		if not next(result) and state.currentRig then

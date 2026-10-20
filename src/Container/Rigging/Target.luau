@@ -1,3 +1,4 @@
+--!native
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("Container").Require)
@@ -11,6 +12,46 @@ Target.COLOR = Color3.fromRGB(184, 142, 239)
 local objects = setmetatable({}, { __mode = "v" })
 local lastWorld = {}
 local live = setmetatable({}, { __mode = "k" })
+
+local completedPose, renderingPose
+
+function Target.beginPose()
+	completedPose = nil
+end
+
+function Target.completePose(rigs, time)
+	if not Raw.Playing or Raw.Exporting then
+		return
+	end
+	local owners = {}
+	for _, rig in rigs do
+		owners[rig] = true
+	end
+	completedPose = { time = time, revision = require("cache").revision(), owners = owners }
+end
+
+function Target.withRenderPose(time, callback)
+	local previous = renderingPose
+	local pose = completedPose
+	if
+		Raw.Playing
+		and not Raw.Exporting
+		and not State.LoadingProject
+		and pose
+		and pose.time == time
+		and pose.revision == require("cache").revision()
+	then
+		renderingPose = pose
+	else
+		renderingPose = nil
+	end
+	local results = table.pack(pcall(callback))
+	renderingPose = previous
+	if not results[1] then
+		error(results[2], 0)
+	end
+	return table.unpack(results, 2, results.n)
+end
 
 function Target.is(motor)
 	return typeof(motor) == "Instance"
@@ -60,7 +101,7 @@ function Target.attachmentKey(rig, time)
 		return
 	end
 
-	local bucket = require("Layers").cameraMetadataBucket(Raw, motor, time, "CamAttachTarget")
+	local bucket = require("Layers").metadataBucket(Raw, motor, time, "CamAttachTarget")
 	local key = Target.previous(bucket, time)
 
 	if key and key.Time <= time and key.CamAttachTarget ~= nil then
@@ -93,23 +134,29 @@ function Target.attachmentFrame(rig, time)
 	local offset = require("PivotSpace").get(motor) or Vector3.zero
 	local CameraRig = require("CameraRig")
 	local camera = CameraRig.owner(object)
-	if camera and camera:FindFirstChild("CamPart") ~= object then camera = nil end
+	if camera and camera:FindFirstChild("CamPart") ~= object then
+		camera = nil
+	end
 	local function attached(world)
 		if camera then
 			attaching[rig] = true
 			local ok, result = xpcall(function()
-				local depth = camera:GetAttribute("EclipseCameraTransferRig") and 0 or CameraRig.DEPTH
+				local depth = camera:GetAttribute("EclipseCameraTransferRig") and 0
+					or CameraRig.DEPTH
 				return Target.frame(camera, world * CFrame.new(0, 0, -depth), time)
 			end, debug.traceback)
 			attaching[rig] = nil
-			if not ok then error(result, 0) end
+			if not ok then
+				error(result, 0)
+			end
 			world = result
 		end
 		return world * CFrame.new(offset)
 	end
 	if time == nil then
 		local world = camera and CameraRig.poseFrame(camera)
-			or object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame
+			or object:IsA("Bone") and object.TransformedWorldCFrame
+			or object.CFrame
 		return attached(world)
 	end
 
@@ -227,11 +274,18 @@ function Target.reference(object, owner)
 		return false
 	end
 
+	object = require("rig").localOf(object)
+	owner = owner and require("rig").localOf(owner)
+	local original = require("rig").original(object)
 	assert(object:IsA("BasePart") or object:IsA("Bone"), "Choose a part or bone")
 	local id = object:GetAttribute("EclipseCameraTargetId")
+		or original:GetAttribute("EclipseCameraTargetId")
 	if not id then
 		id = Http:GenerateGUID(false)
-		object:SetAttribute("EclipseCameraTargetId", id)
+	end
+	object:SetAttribute("EclipseCameraTargetId", id)
+	if original ~= object then
+		original:SetAttribute("EclipseCameraTargetId", id)
 	end
 
 	objects[id] = object
@@ -253,7 +307,7 @@ function Target.reference(object, owner)
 		id = id,
 		rigId = rigId,
 		path = steps,
-		scene = path(object, workspace),
+		scene = path(original, workspace),
 		rest = object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame,
 		label = object.Name,
 	}
@@ -287,7 +341,7 @@ function Target.resolve(link)
 
 	local object = link.id and objects[link.id]
 	if object and object:IsDescendantOf(workspace) and tagged(object, link) then
-		return object
+		return require("rig").localOf(object)
 	end
 
 	const scene = link.scene and walk(workspace, link.scene) or nil
@@ -327,7 +381,7 @@ function Target.resolve(link)
 		objects[link.id] = object
 	end
 
-	return object
+	return object and require("rig").localOf(object)
 end
 
 function Target.retargetKey(key, rig, sequence)
@@ -542,7 +596,9 @@ function Target.dependsOn(object, motor, time)
 		local ancestor = part
 		while ancestor and ancestor ~= workspace do
 			for _, property in Properties.list(ancestor, true, true) do
-				if property.PropertyId == "CFrame" and not property:GetAttribute("EclipseDisabled") then
+				if
+					property.PropertyId == "CFrame" and not property:GetAttribute("EclipseDisabled")
+				then
 					local link = Target.childAt(property, time)
 					if link and not link.world and visit(Target.resolve(link)) then
 						return true
@@ -745,6 +801,12 @@ function Target.parentSampler(worldAt, propertySamples)
 			end
 
 			owners[parent] = rig
+		end
+
+		 
+		 
+		if renderingPose and renderingPose.time == sampleTime and renderingPose.owners[rig] then
+			return require("Parenting").worldOf(parent, Raw.MotorByPart)
 		end
 
 		if rig and State.Timeline and State.Timeline.EvaluateMotorC0 then
@@ -1186,7 +1248,7 @@ function Target.enabledAt(rig, time)
 
 	local motor = rig.RootPart:FindFirstChild("CamTarget")
 	local latest
-	local source = require("Layers").cameraMetadataBucket(Raw, motor, time, "CamTargetEnabled")
+	local source = require("Layers").metadataBucket(Raw, motor, time, "CamTargetEnabled")
 	local entry = keyIndex(source)
 	if entry and not entry.invalid then
 		local p = Interp.search(entry.enabled, time)
@@ -1344,7 +1406,7 @@ local weightMemo = {}
 function Target.weight(rig, time)
 	local motor = rig.RootPart:FindFirstChild("CamPart")
 	local tick = os.clock()
-	local source = require("Layers").cameraMetadataBucket(Raw, motor, time, "CamTrackTo")
+	local source = require("Layers").metadataBucket(Raw, motor, time, "CamTrackTo")
 	local compiled = source and GraphCurves.compile(source) or nil
 	local revision = PoseMode.revision()
 	if
@@ -1402,7 +1464,7 @@ local function liveParent(rig, time)
 		return
 	end
 
-	local source = require("Layers").cameraMetadataBucket(Raw, motor, time, "CamTargetParent")
+	local source = require("Layers").metadataBucket(Raw, motor, time, "CamTargetParent")
 	local key = Target.previous(source, time)
 	local link = key and key.CamTargetParent
 	if not link then

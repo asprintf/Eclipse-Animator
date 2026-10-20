@@ -55,12 +55,20 @@ function About.open()
 	end
 
 	local window
-	window = Tool.new(refs, "EclipseAbout", "ABOUT ECLIPSE", Vector2.new(470, 422), false, function()
-		cancel(window)
-		if current == window then
-			current = nil
-		end
-	end, { AllowMainMenu = true })
+	window = Tool.new(
+		refs,
+		"EclipseAbout",
+		"ABOUT ECLIPSE",
+		Vector2.new(470, 422),
+		false,
+		function()
+			cancel(window)
+			if current == window then
+				current = nil
+			end
+		end,
+		{ AllowMainMenu = true }
+	)
 	current = window
 	local frame = window.frame
 	Tool.make("ImageLabel", frame, "EclipseLogo", {

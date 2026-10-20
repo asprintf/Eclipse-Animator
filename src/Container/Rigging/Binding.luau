@@ -127,32 +127,39 @@ function Binding.fit(pairs)
 	local rotation = if #pairs >= 3 and variance > 1e-10
 		then bestRotation(covariance)
 		else pairs[1].target.Rotation * pairs[1].source.Rotation:Inverse()
-    local direction, spread
-    for _, pair in pairs do
-        local delta = pair.source.Position - sourceCenter
-        if not spread or delta.Magnitude > spread then direction, spread = delta, delta.Magnitude end
-    end
-    local collinear = true
-    if spread and spread > 1e-5 then
-        for _, pair in pairs do
-            if (pair.source.Position - sourceCenter):Cross(direction.Unit).Magnitude > spread * 1e-5 then
-                collinear = false
-                break
-            end
-        end
-    end
-    if collinear then
-        local oriented = pairs[1].target.Rotation * pairs[1].source.Rotation:Inverse()
-        local error, bestError = 0, 0
-        for _, pair in pairs do
-            local a, b = pair.source.Position - sourceCenter, pair.target.Position - targetCenter
-            if a.Magnitude > 1e-7 and b.Magnitude > 1e-7 then
-                error += (oriented * a.Unit - b.Unit).Magnitude
-                bestError += (rotation * a.Unit - b.Unit).Magnitude
-            end
-        end
-        if error <= bestError + 1e-5 then rotation = oriented end
-    end
+	local direction, spread
+	for _, pair in pairs do
+		local delta = pair.source.Position - sourceCenter
+		if not spread or delta.Magnitude > spread then
+			direction, spread = delta, delta.Magnitude
+		end
+	end
+	local collinear = true
+	if spread and spread > 1e-5 then
+		for _, pair in pairs do
+			if
+				(pair.source.Position - sourceCenter):Cross(direction.Unit).Magnitude
+				> spread * 1e-5
+			then
+				collinear = false
+				break
+			end
+		end
+	end
+	if collinear then
+		local oriented = pairs[1].target.Rotation * pairs[1].source.Rotation:Inverse()
+		local error, bestError = 0, 0
+		for _, pair in pairs do
+			local a, b = pair.source.Position - sourceCenter, pair.target.Position - targetCenter
+			if a.Magnitude > 1e-7 and b.Magnitude > 1e-7 then
+				error += (oriented * a.Unit - b.Unit).Magnitude
+				bestError += (rotation * a.Unit - b.Unit).Magnitude
+			end
+		end
+		if error <= bestError + 1e-5 then
+			rotation = oriented
+		end
+	end
 	local scale = 1
 	if variance > 1e-10 then
 		local numerator = 0

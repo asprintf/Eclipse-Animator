@@ -108,7 +108,8 @@ local function flippedName(name)
 	return name
 end
 
-local function findMirroredPart(rig, partName, sourcePart)
+local function findMirroredPart(rig, partName, sourcePart, flipName)
+	local flippedName = flipName or flippedName
 	if not rig or not partName then
 		return nil
 	end
@@ -128,14 +129,6 @@ local function findMirroredPart(rig, partName, sourcePart)
 	end
 
 	local root = rig
-	if sourcePart and sourcePart:IsA("Bone") then
-		root = sourcePart.Parent
-		while root and root:IsA("Bone") do
-			root = root.Parent
-		end
-
-		root = root or rig
-	end
 
 	if sourcePart and sourcePart:IsDescendantOf(root) then
 		local path, cursor, changed = {}, sourcePart, false
@@ -263,7 +256,13 @@ local function mirrorPose(c0, source, target, rig)
 	end
 
 	local origin = mirrorOrigin(rig)
-	if CameraRig.isTransform(source) or typeof(source) == "table" and source.IsEclipseR6Control and typeof(target) == "table" and target.IsEclipseR6Control then
+	if
+		CameraRig.isTransform(source)
+		or typeof(source) == "table"
+			and source.IsEclipseR6Control
+			and typeof(target) == "table"
+			and target.IsEclipseR6Control
+	then
 		local world = source.Part0.CFrame * c0 * source.C1:Inverse()
 		local mirrored = origin * mirrorC0(origin:ToObjectSpace(world))
 		return target.Part0.CFrame:ToObjectSpace(mirrored) * target.C1
@@ -425,6 +424,20 @@ local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
 				end
 			end
 
+			local inherited = point.LegacyRotation
+			if type(inherited) == "table" then
+				if
+					typeof(inherited[1]) == "CFrame"
+					and inherited[2] == value
+					and inherited[3] == point.Interpolation
+					and inherited[4] == point.HandleType
+				then
+					inherited[1] = mirrorPose(inherited[1], source, target, rig)
+					inherited[2] = mapped
+				else
+					point.LegacyRotation = nil
+				end
+			end
 			point.Value = mapped
 			if point.BlenderHandles then
 				point.BlenderHandles.incoming = GraphCurves.clone(point.In)
@@ -432,7 +445,8 @@ local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
 			end
 		end
 	end
-	local fallbackValues = not independent and timeline:DecomposeC0(mirrorPose(fallback, source, target, rig))
+	local fallbackValues = not independent
+		and timeline:DecomposeC0(mirrorPose(fallback, source, target, rig))
 	for id, channel in metadata.Channels or {} do
 		if independent then
 			mapPoint(id, channel)
@@ -440,7 +454,9 @@ local function mirrorGraph(timeline, metadata, fallback, source, target, rig)
 			channel.Value = fallbackValues[id]
 		end
 	end
-	for id, point in points do mapPoint(id, point) end
+	for id, point in points do
+		mapPoint(id, point)
+	end
 end
 
 local function mirrorWorldCFrameAcrossRig(worldCF, rig, origin)
@@ -671,7 +687,7 @@ local function mergeChannelPaste(existing, metadata, channelOnly)
 	return merged
 end
 
-local function metadataForPaste(metadata, frame, groups)
+local function metadataForPaste(metadata, frame, groups, points)
 	local copy = GraphCurves.clone(metadata)
 	if copy then
 		copy.KeyGroups = KeyGroups.remap(copy.KeyGroups, groups, function()
@@ -679,12 +695,21 @@ local function metadataForPaste(metadata, frame, groups)
 		end)
 	end
 
+	local function remap(id)
+		if not id then
+			return id
+		end
+		if not points[id] then
+			points[id] = game:GetService("HttpService"):GenerateGUID(false)
+		end
+		return points[id]
+	end
 	for id, point in pairs(copy and copy.GraphCurves or {}) do
-		point.Id = tostring(point.Id or id)
-			.. "/paste/"
-			.. tostring(frame)
-			.. "/"
-			.. tostring(os.clock())
+		point.Id = point.Id and remap(point.Id) or game:GetService("HttpService"):GenerateGUID(false)
+		local inherited = point.LegacyRotation
+		if type(inherited) == "table" then
+			inherited[5], inherited[6] = remap(inherited[5]), remap(inherited[6])
+		end
 	end
 
 	return copy
@@ -726,6 +751,35 @@ local function restoreChannelsAndRebuild(timeline, motor, frame, channelsSnap, r
 end
 
 return function(Timeline)
+	function Timeline:MirrorPoseValue(value, source, target, rig)
+		return mirrorPose(value, source, target, rig)
+	end
+
+	function Timeline:FindPoseMirror(motor, rig, flipName)
+		if
+			not motor
+			or not motor.Part1
+			or CameraRig.isRig(rig)
+			or Properties.is(motor)
+			or (typeof(motor) == "table" and motor.IsEclipseMasterControl)
+			or motor:GetAttribute("EclipseAddedObject") == true
+		then
+			return nil
+		end
+		local part = motor.Part1
+		if R6Controls.isControl(part) then
+			local ownerPart =
+				findMirroredPart(rig, motor.Owner.Part1.Name, motor.Owner.Part1, flipName)
+			if not ownerPart or ownerPart == motor.Owner.Part1 then
+				return nil
+			end
+			local owner = findMotorForPart(rig, ownerPart)
+			local control = owner and R6Controls.find(owner, part:GetAttribute("EclipseR6Control"))
+			return control and R6Controls.get(control)
+		end
+		local other = findMirroredPart(rig, part.Name, part, flipName)
+		return other and other ~= part and findMotorForPart(rig, other) or nil
+	end
 	local function refreshKeyEdit(timeline, motors)
 		for motor in motors do
 			GraphCurves.invalidate(TimelineState.Keyframes[motor])
@@ -1589,8 +1643,7 @@ return function(Timeline)
 		local selectedList = self:GetSelectedKeyframesList()
 
 		if #selectedList == 0 and self:HasAnySelectedChannelKeyframes() then
-			self:DeleteSelectedChannelKeyframes()
-			return
+			return self:DeleteSelectedChannelKeyframes()
 		end
 
 		if #selectedList == 0 and TimelineState.SelectedKeyframe then
@@ -1600,7 +1653,6 @@ return function(Timeline)
 		if #selectedList == 0 then
 			return
 		end
-
 
 		local before, after = {}, {}
 		local count, first = 0, math.huge
@@ -1634,6 +1686,7 @@ return function(Timeline)
 		end, function()
 			self:ApplyEditedBuckets(after)
 		end, count > 1 and "Delete " .. count .. " keyframes" or "Delete keyframe", first)
+		return count
 	end
 
 	function Timeline:DeleteSelectedChannelKeyframes()
@@ -1715,7 +1768,7 @@ return function(Timeline)
 			model:delete(selected)
 			TimelineState.SelectedChannelKeyframes = {}
 			TimelineState.SelectedKeyframe = nil
-			return
+			return #selected
 		end
 
 		local before, after = {}, {}
@@ -1771,6 +1824,7 @@ return function(Timeline)
 			count > 1 and "Delete " .. count .. " channel keyframes" or "Delete channel keyframe",
 			first
 		)
+		return count
 	end
 
 	function Timeline:BindDeleteHotkey()
@@ -1808,7 +1862,29 @@ return function(Timeline)
 					return
 				end
 
-				self:DeleteSelectedKeyframes()
+				local axis = MainState.Axis
+				if
+					axis
+						and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
+					or MainState.PropertyGizmo and MainState.PropertyGizmo.isEditing()
+					or MainState.PivotEditor
+						and MainState.PivotEditor.isActive
+						and MainState.PivotEditor.isActive()
+					or self:IsBlenderKeyframeTransformActive()
+				then
+					return
+				end
+
+				local removed = self:DeleteSelectedKeyframes()
+				if type(removed) == "number" and removed > 0 then
+					require("Notification").show(
+						removed > 1 and "KEYFRAMES DELETED" or "KEYFRAME DELETED",
+						(removed > 1 and tostring(removed) .. " keyframes were" or "A keyframe was")
+							.. " removed with the delete shortcut. Press Ctrl+Z to bring "
+							.. (removed > 1 and "them" or "it")
+							.. " back."
+					)
+				end
 			end
 		end)
 	end
@@ -1974,13 +2050,21 @@ return function(Timeline)
 	local function alignMirroredPaste(pasteList)
 		const first = {}
 		for _, snap in pasteList do
-			if not snap.metadata then continue end
+			if not snap.metadata then
+				continue
+			end
 			first[snap.motor] = first[snap.motor] or {}
 			for _, id in { "rot_x", "rot_y", "rot_z" } do
 				const point = snap.metadata.GraphCurves and snap.metadata.GraphCurves[id]
 					or snap.metadata.Channels and snap.metadata.Channels[id]
 				const prior = first[snap.motor][id]
-				if point and not point.Empty and not point.Disabled and (snap.mask == true or snap.mask[id]) and (not prior or snap.frame < prior.frame) then
+				if
+					point
+					and not point.Empty
+					and not point.Disabled
+					and (snap.mask == true or snap.mask[id])
+					and (not prior or snap.frame < prior.frame)
+				then
 					first[snap.motor][id] = { frame = snap.frame, value = point.Value }
 				end
 			end
@@ -1990,14 +2074,22 @@ return function(Timeline)
 			const compiled = bucket and GraphCurves.compile(bucket)
 			for id, entry in channels do
 				const channel = compiled and compiled.channels[id]
-				const reference = channel and GraphCurves.value(channel, entry.frame / TimelineState.FPS)
-				entry.offset = reference and math.floor((reference - entry.value) / 360 + 0.5) * 360 or 0
+				const reference = channel
+					and GraphCurves.value(channel, entry.frame / TimelineState.FPS)
+				entry.offset = reference and math.floor((reference - entry.value) / 360 + 0.5) * 360
+					or 0
 			end
 		end
 		const adjusted = {}
 		for _, snap in pasteList do
 			for id, entry in first[snap.motor] or {} do
-				if not snap.metadata or entry.offset == 0 or not (snap.mask == true or snap.mask[id]) then continue end
+				if
+					not snap.metadata
+					or entry.offset == 0
+					or not (snap.mask == true or snap.mask[id])
+				then
+					continue
+				end
 				for _, field in { "Channels", "GraphCurves" } do
 					const point = snap.metadata[field] and snap.metadata[field][id]
 					if point and not point.Empty and not point.Disabled and not adjusted[point] then
@@ -2158,7 +2250,12 @@ return function(Timeline)
 					snap.part,
 					snap.motor,
 					snap.c0,
-					{ PreserveGraph = true, LayerRaw = true, ImportRaw = snap.metadata ~= nil, Frame = snap.frame },
+					{
+						PreserveGraph = true,
+						LayerRaw = true,
+						ImportRaw = snap.metadata ~= nil,
+						Frame = snap.frame,
+					},
 					snap.sanitizeName
 				)
 				overrideWorldCFrameIfDetached(snap.motor, snap.frame, snap.worldCFrame)
@@ -2278,7 +2375,7 @@ return function(Timeline)
 		local pasteAnchorFrame = self:TimeToFrame(tl.CurrentTime)
 
 		local pasteList = {}
-		local pastedGroups = {}
+		local pastedGroups, pastedPoints = {}, {}
 
 		for _, entry in ipairs(clip) do
 			if entry.part and entry.motor then
@@ -2306,7 +2403,12 @@ return function(Timeline)
 						sanitizeName = entry.sanitizeName,
 						metadata = mergeChannelPaste(
 							existing,
-							metadataForPaste(entry.metadata, targetFrame, pastedGroups),
+							metadataForPaste(
+								entry.metadata,
+								targetFrame,
+								pastedGroups,
+								pastedPoints
+							),
 							entry.channelOnly
 						),
 					})
@@ -2315,7 +2417,10 @@ return function(Timeline)
 		end
 
 		if #pasteList == 0 then
-			return pasteRefused("PASTE KEYS", "None of the copied keys can be pasted on the current rig.")
+			return pasteRefused(
+				"PASTE KEYS",
+				"None of the copied keys can be pasted on the current rig."
+			)
 		end
 
 		for _, snap in pasteList do
@@ -2376,7 +2481,7 @@ return function(Timeline)
 		local pasteAnchorFrame = self:TimeToFrame(tl.CurrentTime)
 
 		local pasteList = {}
-		local pastedGroups = {}
+		local pastedGroups, pastedPoints = {}, {}
 		local outsideRange, missingMirror = 0, 0
 
 		for _, entry in ipairs(clip) do
@@ -2444,7 +2549,8 @@ return function(Timeline)
 						)
 					end
 
-					local metadata = metadataForPaste(entry.metadata, targetFrame, pastedGroups)
+					local metadata =
+						metadataForPaste(entry.metadata, targetFrame, pastedGroups, pastedPoints)
 					if metadata and flipPose then
 						metadata.WorldCFrame = newWorldCFrame
 						for _, field in { "PathTangentIn", "PathTangentOut" } do
@@ -2467,7 +2573,6 @@ return function(Timeline)
 								sourceRig
 							)
 						end
-
 
 						if not CameraRig.isFov(entry.motor) then
 							mirrorGraph(
@@ -2888,6 +2993,16 @@ return function(Timeline)
 									end
 								end
 
+								local inherited = point.LegacyRotation
+								if type(inherited) == "table" then
+									if entry.unchangedRotation then
+										inherited[3], inherited[4] =
+											point.Interpolation, point.HandleType
+										inherited[5], inherited[6] = inherited[6], inherited[5]
+									else
+										point.LegacyRotation = nil
+									end
+								end
 								break
 							end
 						end
@@ -3023,7 +3138,8 @@ return function(Timeline)
 			end
 
 			if not UserInputService.ownsClipboard() then
-				const reachable = not UserInputService:GetFocusedTextBox() and require("UI").isAnimatorActive()
+				const reachable = not UserInputService:GetFocusedTextBox()
+					and require("UI").isAnimatorActive()
 				if reachable and not copy then
 					require("Notification").show(
 						"PASTE KEYS",
@@ -3035,7 +3151,10 @@ return function(Timeline)
 					)
 				elseif
 					reachable
-					and (next(TimelineState.SelectedKeyframes) or next(TimelineState.SelectedChannelKeyframes))
+					and (
+						next(TimelineState.SelectedKeyframes)
+						or next(TimelineState.SelectedChannelKeyframes)
+					)
 				then
 					require("Notification").show(
 						"COPY KEYS",
@@ -3079,13 +3198,21 @@ return function(Timeline)
 			end, debug.traceback)
 			if not ok then
 				warn("Eclipse " .. title:lower() .. " failed: " .. tostring(result))
-				require("Notification").show(title, "This action failed and nothing was changed. Details are in the Output window.")
+				require("Notification").show(
+					title,
+					"This action failed and nothing was changed. Details are in the Output window."
+				)
 			elseif result then
 				if not copy then
 					MainState.currentProjectSaved = false
 				end
 
-				require("Notification").show("NOTIFICATION", copy and "Copied keyframes" or "Pasted keyframes", 1.5, "KeyframeAction")
+				require("Notification").show(
+					"NOTIFICATION",
+					copy and "Copied keyframes" or "Pasted keyframes",
+					1.5,
+					"KeyframeAction"
+				)
 			end
 		end)
 	end
