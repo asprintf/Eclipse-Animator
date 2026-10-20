@@ -13,11 +13,17 @@
     `~/Library/Application Support/Roblox/InstalledPlugins/86116556258301/*/Plugin.rbxm`
 
 - **Sync Procedure:**
-  1. Locate the latest installed `Plugin.rbxm` and inspect its version attributes against current `HEAD`.
+  1. Inspect upstream status with `python3 tools/track_releases.py` or locate the latest installed `Plugin.rbxm` and inspect version attributes against current `HEAD`.
   2. Copy it to repo root as `Eclipse Animator.rbxm`.
   3. Run `rojo syncback --input "Eclipse Animator.rbxm" --non-interactive default.project.json`.
   4. Run `lune run tools/unpack.luau` to unpack `Core`, `Geometry`, and `Rigging` into `.luau` files.
   5. Verify build with `rojo build default.project.json -o "Eclipse Animator.rbxm"`.
+  6. Use upstream publish timestamp from `releases.json` for Git author/committer dates.
+
+- **Release Tracking & Automation:**
+  - `releases.json`: Tracked ledger recording the latest verified upstream version and timestamp.
+  - `tools/track_releases.py`: Standalone CLI tool to query Roblox Creator Store API with retry backoff and version normalization.
+  - `.github/workflows/track_releases.yml`: 24/7 background scheduled workflow (every 30m) that creates an issue alert on new upstream builds and maintains `releases.json`. Note: GitHub disables scheduled workflows after 60 days of repo inactivity.
 
 ## 2. File System & Case Preservation
 - Ensure Git treats file paths case-sensitively: `git config core.ignorecase false`.
