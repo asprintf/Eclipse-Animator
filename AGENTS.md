@@ -23,7 +23,7 @@
 - **Release Tracking & Automation:**
   - `releases.json`: Tracked ledger recording the latest verified upstream version and timestamp.
   - `tools/track_releases.py`: Standalone CLI tool to query Roblox Creator Store API with retry backoff and version normalization.
-  - `.github/workflows/track_releases.yml`: 24/7 background scheduled workflow (every 30m) that creates an issue alert on new upstream builds and maintains `releases.json`. Note: GitHub disables scheduled workflows after 60 days of repo inactivity.
+  - `asprintf/Eclipse-Animator-Tracker`: Public companion repository running 24/7 background scheduled workflow (every 30m) with unlimited Actions minutes, creating issue alerts on new builds and maintaining upstream release history. Note: GitHub disables scheduled workflows after 60 days of repo inactivity.
 
 ## 2. File System & Case Preservation
 - Ensure Git treats file paths case-sensitively: `git config core.ignorecase false`.
