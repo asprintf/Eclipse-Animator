@@ -8,3 +8,6 @@
 
 # Rojo live-sync sourcemap
 sourcemap.json
+
+# Local editor and AI tooling configs
+.claude/

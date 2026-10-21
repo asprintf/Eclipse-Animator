@@ -86,7 +86,9 @@ local function unpackContainer(rbxmPath: string, targetDir: string)
     print("  -> Unpacked and removed " .. rbxmPath)
 end
 
-unpackContainer("src/Container/Core.rbxm", "src/Container")
-unpackContainer("src/Container/Geometry.rbxm", "src/Container")
-unpackContainer("src/Container/Rigging.rbxm", "src/Container")
+for _, c in ipairs({ "src/container", "src/Container" }) do
+    for _, name in ipairs({ "Core.rbxm", "core.rbxm", "Geometry.rbxm", "geometry.rbxm", "Rigging.rbxm", "rigging.rbxm" }) do
+        unpackContainer(c .. "/" .. name, c)
+    end
+end
 print("Unpack complete!")

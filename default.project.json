@@ -7,12 +7,12 @@
       }
     },
     "$attributes": {
-      "EclipseBuild": "v10970-store-compliance-2026-10-18",
+      "EclipseBuild": "v10979-focus-cursor-2026-10-20",
       "EclipseBuildSchema": 103.0,
-      "EclipseBuildVersion": "v1.097",
+      "EclipseBuildVersion": "v1.0979",
       "EclipseEventRigId": "e7cf325c-2eeb-42e3-a61a-6925e5a02297",
       "EclipseLayoutRevision": 6.0,
-      "EclipseReleaseVersion": "v1.097"
+      "EclipseReleaseVersion": "v1.0979"
     },
     "$path": "src"
   }

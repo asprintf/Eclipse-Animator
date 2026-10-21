@@ -1,0 +1,716 @@
+-- riftkuro
+
+local require = require(script:FindFirstAncestor("container").requireModule)
+
+local events = require("events")
+local faces = require("faces")
+local playback = require("eventPlayback")
+
+local cameraRig = require("cameraRig")
+local tracks = require("properties")
+local partRig = require("partRig")
+local tool = require("tool")
+local history = require("history")
+local theme = require("theme")
+local notification = require("notification")
+local edit = require("blenderEdit")
+local settings = {}
+local refs, window, owner
+local unsubscribe
+
+function settings.close()
+	require("propertyBatch").close()
+	if unsubscribe then
+		unsubscribe()
+		unsubscribe = nil
+	end
+
+	owner = nil
+	if window then
+		local old = window
+		window = nil
+		old:close()
+	end
+end
+
+function settings.openBatch(rig)
+	settings.close()
+	require("propertyBatch").open(refs, rig)
+end
+
+function settings.recordSelected()
+	if not refs or not refs.Active() or edit.blocked() then
+		return 0
+	end
+
+	local motors = {}
+	for item in refs.State.Rig._selectedItems do
+		local motor = item:fetchMotor()
+		if tracks.is(motor) then
+			table.insert(motors, motor)
+		end
+	end
+
+	if #motors == 0 then
+		return 0
+	end
+
+	local timeline = refs.State.Timeline
+	local raw = timeline:GetState()
+	local before, after = {}, {}
+	for _, motor in motors do
+		before[motor] = timeline:_snapshotMotorBucket(motor)
+		local value = tracks.readValue(motor.Rig, motor.PropertyId)
+		timeline:RecordKeyframeForMotorAtCurrentTime(
+			motor.Part1,
+			motor,
+			tracks.encode(value),
+			{ PropertyValue = value },
+			refs.State.UIHelpers.SanitizeName
+		)
+		after[motor] = timeline:_snapshotMotorBucket(motor)
+	end
+
+	local function apply(data)
+		for motor, bucket in data do
+			timeline:_restoreMotorBucket(motor, bucket)
+		end
+
+		for _, rig in refs.State.getAllRigs() do
+			timeline:ApplyPoseAtTime(rig, raw.CurrentTime, { OnlyRig = true })
+		end
+
+		refs.State.currentProjectSaved = false
+	end
+
+	refs.State.currentProjectSaved = false
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(after)
+	end, "Record properties")
+	return #motors
+end
+
+local function addKey(motor, firstFree)
+	if
+		not refs
+		or not refs.Active()
+		or edit.blocked()
+		or not tracks.is(motor)
+		or not motor.Parent
+		or not tracks.enabled(motor.Rig, motor.PropertyId)
+	then
+		return
+	end
+
+	refs.Finalize()
+	local timeline = refs.State.Timeline
+	local raw = timeline:GetState()
+	local frame = math.max(0, timeline:TimeToFrame(raw.CurrentTime))
+	local bucket = raw.Keyframes[motor] or {}
+	while firstFree and bucket[frame] do
+		frame += 1
+	end
+
+	local value = tracks.readValue(motor.Rig, motor.PropertyId)
+	local before = timeline:_snapshotMotorBucket(motor)
+	timeline:EnsureTimelineEnd(frame)
+	timeline:RecordKeyframeForMotorAtCurrentTime(
+		motor.Part1,
+		motor,
+		tracks.encode(value),
+		{ Frame = frame, PropertyValue = value },
+		refs.State.UIHelpers.SanitizeName
+	)
+	local after = timeline:_snapshotMotorBucket(motor)
+
+	local function apply(data)
+		if not motor.Parent then
+			return
+		end
+
+		timeline:_restoreMotorBucket(motor, data)
+		timeline:ApplyPoseAtTime(motor.Rig, raw.CurrentTime, { OnlyRig = true })
+		refs.State.currentProjectSaved = false
+	end
+
+	refs.State.currentProjectSaved = false
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(after)
+	end, "Add " .. motor.PropertyId .. " key")
+	return frame
+end
+
+function settings.addFirstFreeKey(motor)
+	return addKey(motor, true)
+end
+
+function settings.addAtCurrentTime(motor)
+	return addKey(motor, false)
+end
+
+function settings.setEnabled(rig, id, enabled)
+	assert(not edit.blocked(), "Finish the current edit before changing properties")
+	refs.Finalize()
+	local timeline = refs.State.Timeline
+	local raw = timeline:GetState()
+	local before = tracks.snapshot(rig, raw, true)
+	tracks.enable(rig, id, enabled, raw)
+	local after = tracks.snapshot(rig, raw, true)
+
+	local function apply(data)
+		tracks.restore(rig, data, timeline, refs.State.UIHelpers.SanitizeName)
+		refs.RefreshStructure()
+		timeline:ApplyPoseAtTime(rig, raw.CurrentTime, { OnlyRig = true })
+		refs.State.currentProjectSaved = false
+	end
+
+	apply(after)
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(after)
+	end, "Toggle " .. id .. " property")
+end
+
+function settings.setTrackEnabled(rig, id, enabled)
+	assert(id == "Events" or id == "Faces", "Unknown item track")
+	refs.Finalize()
+	local track = events.get(rig)
+	local before = events.snapshot(track)
+	local field = id == "Events" and "Enabled" or "FacesEnabled"
+	local after = events.snapshot(track)
+	after[field] = enabled ~= false
+
+	local function apply(value)
+		events.restore(track, value)
+		if id == "Events" then
+			playback.disable()
+		end
+
+		refs.RefreshStructure()
+		refs.State.Timeline:ApplyPoseAtTime(rig, refs.State.Timeline:GetState().CurrentTime)
+	end
+
+	apply(after)
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(after)
+	end, "Toggle " .. id)
+end
+
+function settings.setPartTracks(rig, enabled)
+	assert(not edit.blocked(), "Finish the current edit first")
+	refs.Finalize()
+	local before = rig:GetAttribute("EclipseIndividualParts")
+
+	local function apply(value)
+		rig:SetAttribute("EclipseIndividualParts", value)
+		refs.RefreshStructure()
+		refs.State.currentProjectSaved = false
+	end
+
+	apply(enabled)
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(enabled)
+	end, "Toggle individual parts")
+end
+
+local function missing(rig)
+	return typeof(rig) == "Instance" and not rig:IsDescendantOf(game)
+end
+
+local function placeholder(rig)
+	for _, record in refs.State.MissingRigEntries or {} do
+		if record.holder == rig then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function restoreMissing(rig)
+	assert(not edit.blocked(), "Finish the current edit first")
+	assert(
+		missing(rig) and table.find(refs.State.getProjectRigs(), rig),
+		"This item is no longer missing"
+	)
+	refs.Finalize()
+	local before = rig.Parent
+	local function place(parent)
+		rig.Parent = parent
+		if parent and cameraRig.isRig(rig) then
+			cameraRig.organize(rig, require("project").getProjectExportName())
+		end
+
+		refs.RefreshStructure()
+		local timeline = refs.State.Timeline
+		if rig:IsDescendantOf(workspace) then
+			timeline:ApplyPoseAtTime(rig, timeline:GetState().CurrentTime)
+		end
+
+		refs.State.currentProjectSaved = false
+	end
+
+	place(workspace)
+	local after = rig.Parent
+	history.record(function()
+		place(before)
+	end, function()
+		place(after)
+	end, "Restore " .. rig.Name)
+end
+
+local function openMissing(rig)
+	settings.close()
+	owner = rig
+	local restorable = not placeholder(rig)
+	window = tool.new(
+		refs,
+		"EclipseItemSettings",
+		"MISSING ITEM",
+		Vector2.new(290, restorable and 176 or 146),
+		false,
+		function()
+			window = nil
+			owner = nil
+		end
+	)
+	local frame = window.frame
+	local title =
+		tool.label(frame, "Item", rig.Name, UDim2.fromOffset(12, 33), UDim2.new(1, -24, 0, 21))
+	title.TextWrapped = false
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local note = tool.label(
+		frame,
+		"Note",
+		restorable and "This item was deleted from the place. Its keys are kept."
+			or "This saved item isn't in the place. Its keys are kept and saved.",
+		UDim2.fromOffset(12, 58),
+		UDim2.new(1, -24, 0, 34)
+	)
+	note.TextWrapped = true
+	note.TextTransparency = 0.25
+	if restorable then
+		tool.button(
+			frame,
+			"RestoreRig",
+			"RESTORE TO WORKSPACE",
+			UDim2.new(0, 12, 1, -66),
+			UDim2.new(1, -24, 0, 24),
+			function()
+				settings.close()
+				local ok, err = pcall(restoreMissing, rig)
+				if not ok then
+					notification.show("RESTORE", (tostring(err):gsub("^.-:%d+: ", "")))
+				end
+			end
+		)
+	end
+
+	local _, label = tool.button(
+		frame,
+		"DeleteRig",
+		"REMOVE FROM ANIMATION",
+		UDim2.new(0, 12, 1, -36),
+		UDim2.new(1, -24, 0, 24),
+		function()
+			settings.close()
+			refs.Remove(rig)
+		end
+	)
+	label:SetAttribute("ThemeTxt", nil)
+	label.TextColor3 = Color3.fromRGB(245, 135, 148)
+	theme.applyTree(frame)
+end
+
+function settings.open(rig)
+	if
+		refs
+		and refs.Active()
+		and refs.Remove
+		and missing(rig)
+		and table.find(refs.State.getProjectRigs(), rig)
+	then
+		local ok, err = pcall(openMissing, rig)
+		if not ok then
+			warn("Eclipse could not open the missing item menu:", err)
+			settings.close()
+			refs.Remove(rig)
+		end
+
+		return
+	end
+
+	if not refs or not refs.Active() or not table.find(refs.State.getAllRigs(), rig) then
+		return
+	end
+
+	settings.close()
+	owner = rig
+	local camera = cameraRig.isRig(rig)
+	local definitions = camera
+			and {
+				{ id = "EclipseTrackTarget", label = "Track CamTarget" },
+				{ id = "EclipseHideCamTarget", label = "Hide CamTarget" },
+			}
+		or tracks.catalog(rig)
+	for i = #definitions, 1, -1 do
+		if definitions[i].hidden then
+			table.remove(definitions, i)
+		end
+	end
+
+	table.insert(definitions, 1, { id = "Events", label = "Events" })
+	if faces.supports(rig) then
+		table.insert(definitions, 2, { id = "Faces", label = "Faces" })
+	end
+
+	local trackCount = faces.supports(rig) and 2 or 1
+	if partRig.supports(rig) then
+		trackCount += 1
+		table.insert(
+			definitions,
+			trackCount,
+			{ id = "IndividualParts", label = "Individual parts" }
+		)
+	end
+
+	local hasProperties = #definitions > trackCount
+	local height = 116
+		+ math.clamp(#definitions, 1, 9) * 27
+		+ 22
+		+ (hasProperties and 32 or 0)
+		+ (camera and 60 or 0)
+	window = tool.new(
+		refs,
+		"EclipseItemSettings",
+		"ITEM SETTINGS",
+		Vector2.new(290, height),
+		false,
+
+		function()
+			if unsubscribe then
+				unsubscribe()
+				unsubscribe = nil
+			end
+
+			window = nil
+			owner = nil
+		end
+	)
+	local frame = window.frame
+	local title =
+		tool.label(frame, "Item", rig.Name, UDim2.fromOffset(12, 33), UDim2.new(1, -24, 0, 21))
+	title.TextWrapped = false
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local divider = tool.make("Frame", frame, "Divider", {
+		Position = UDim2.fromOffset(12, 61),
+		Size = UDim2.new(1, -24, 0, 1),
+		BorderSizePixel = 0,
+		BackgroundColor3 = Color3.fromRGB(69, 41, 93),
+	})
+	divider:SetAttribute("ThemeBg", "Strk")
+	local list = tool.make("ScrollingFrame", frame, "Properties", {
+		Position = UDim2.fromOffset(12, 68),
+		Size = UDim2.new(1, -24, 1, camera and -176 or hasProperties and -146 or -116),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 3,
+		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
+	})
+	tool.make(
+		"UIListLayout",
+		list,
+		"Rows",
+		{ Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }
+	)
+	if #definitions == 0 then
+		tool.label(
+			list,
+			"Empty",
+			"No additional properties",
+			UDim2.fromOffset(0, 0),
+			UDim2.new(1, 0, 0, 24)
+		)
+	end
+
+	local function section(name, order)
+		local header = tool.make(
+			"Frame",
+			list,
+			name .. "Section",
+			{ Size = UDim2.new(1, -6, 0, 20), BackgroundTransparency = 1, LayoutOrder = order }
+		)
+		local label = tool.label(
+			header,
+			"Title",
+			string.upper(name),
+			UDim2.fromOffset(1, 0),
+			UDim2.new(1, 0, 1, 0)
+		)
+		label.TextSize = 10
+		label.TextTransparency = 0.35
+	end
+
+	section("Tracks", 0)
+	if hasProperties then
+		local divider = tool.make("Frame", list, "PropertyDivider", {
+			Size = UDim2.new(1, -6, 0, 1),
+			BorderSizePixel = 0,
+			LayoutOrder = trackCount * 10 + 1,
+		})
+		divider:SetAttribute("ThemeBg", "Strk")
+		section(camera and "Camera target" or "Properties", trackCount * 10 + 2)
+	end
+
+	local rows = {}
+
+	local function refresh()
+		for id, row in rows do
+			local enabled = id == "Events" and events.get(rig).Enabled ~= false
+				or id == "Faces" and events.get(rig).FacesEnabled == true
+				or id ~= "Events"
+					and id ~= "Faces"
+					and (camera and rig:GetAttribute(id) == true or not camera and tracks.enabled(
+						rig,
+						id
+					))
+			local checked = id == "IndividualParts"
+					and partRig.enabled(rig, refs.State.Timeline:GetState())
+				or id ~= "IndividualParts" and enabled
+			row.check.Visible = checked
+			row.label.TextTransparency = checked and 0 or 0.2
+		end
+	end
+
+	for index, def in definitions do
+		local button = tool.make("TextButton", list, def.id, {
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			BackgroundColor3 = Color3.fromRGB(51, 0, 77),
+			Size = UDim2.new(1, -6, 0, 24),
+			LayoutOrder = index * 10,
+		})
+		local box = tool.make("Frame", button, "Checkbox", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 1, 0.5, 0),
+			Size = UDim2.fromOffset(16, 16),
+			BorderSizePixel = 0,
+			BackgroundColor3 = Color3.fromRGB(51, 0, 77),
+		})
+		box:SetAttribute("ThemeBg", "TopBtn")
+		local stroke = tool.make("UIStroke", box, "Outline", {
+			Color = Color3.fromRGB(69, 41, 93),
+			Thickness = 1,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		})
+		stroke:SetAttribute("ThemeStrk", "Strk")
+		local check =
+			tool.label(box, "Check", "✓", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
+		check.TextXAlignment = Enum.TextXAlignment.Center
+		check.TextSize = 14
+		if def.id == "Events" or def.id == "Faces" then
+			local icon = tool.make("ImageLabel", button, "Icon", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(26, 4),
+				Size = UDim2.fromOffset(16, 16),
+				Image = def.id == "Faces" and faces.ICON or "",
+				ImageColor3 = theme.get("Txt", Color3.new(1, 1, 1)),
+			})
+			if def.id == "Events" then
+				require("eventIcons").attach(icon, "track")
+			else
+				faces.attach(icon)
+			end
+		end
+
+		local label =
+			tool.label(button, "Label", def.label, UDim2.fromOffset(26, 0), UDim2.new(1, -26, 1, 0))
+		label.TextWrapped = false
+		if def.id == "Events" or def.id == "Faces" then
+			label.Position = UDim2.fromOffset(48, 0)
+			label.Size = UDim2.new(1, -48, 1, 0)
+		end
+
+		rows[def.id] = { check = check, label = label }
+		button.MouseEnter:Connect(function()
+			button.BackgroundTransparency = 0.5
+		end)
+		button.MouseLeave:Connect(function()
+			button.BackgroundTransparency = 1
+		end)
+		button:SetAttribute("ThemeBg", "TopBtn")
+		button.Activated:Connect(function()
+			if tracks.required(rig, def.id) then
+				return
+			end
+
+			if not rig.Parent or not table.find(refs.State.getAllRigs(), rig) then
+				settings.close()
+				return
+			end
+
+			local ok, err
+			if def.id == "Events" or def.id == "Faces" then
+				local track = events.get(rig)
+				local value = if def.id == "Events" then track.Enabled else track.FacesEnabled
+				ok, err = pcall(settings.setTrackEnabled, rig, def.id, value == false)
+			elseif def.id == "IndividualParts" then
+				ok, err = pcall(function()
+					settings.close()
+					require("partRigging").open(rig)
+				end)
+			elseif camera then
+				ok, err = pcall(
+					require("targets").setOption,
+					rig,
+					def.id,
+					rig:GetAttribute(def.id) ~= true
+				)
+			else
+				ok, err = pcall(settings.setEnabled, rig, def.id, not tracks.enabled(rig, def.id))
+			end
+
+			if ok then
+				refresh()
+			else
+				notification.show("PROPERTY", (tostring(err):gsub("^.-:%d+: ", "")))
+			end
+		end)
+	end
+
+	refresh()
+	unsubscribe = history.subscribe(function()
+		if owner ~= rig then
+			return
+		end
+
+		if not rig.Parent or not table.find(refs.State.getAllRigs(), rig) then
+			settings.close()
+			return
+		end
+
+		refresh()
+	end)
+	if hasProperties and not camera then
+		tool.button(frame, "AddProperties", "ADD MULTIPLE PROPERTIES…",
+			UDim2.new(0, 12, 1, -66), UDim2.new(1, -24, 0, 24), function()
+				settings.openBatch(rig)
+			end)
+	end
+	if camera then
+		tool.button(
+			frame,
+			"AttachToPart",
+			"ATTACH TO PART…",
+			UDim2.new(0, 12, 1, -96),
+			UDim2.new(1, -24, 0, 24),
+
+			function()
+				settings.close()
+				require("targets").openCameraAttachment(rig)
+			end
+		)
+	end
+
+	if camera then
+		tool.button(
+			frame,
+			"ParentTarget",
+			"PARENT AT CURRENT FRAME…",
+			UDim2.new(0, 12, 1, -66),
+			UDim2.new(1, -24, 0, 24),
+
+			function()
+				settings.close()
+				require("targets").openParent(rig)
+			end
+		)
+	end
+
+	local button, label = tool.button(
+		frame,
+		"DeleteRig",
+		"REMOVE FROM ANIMATION",
+		UDim2.new(0, 12, 1, -36),
+		UDim2.new(1, -24, 0, 24),
+
+		function()
+			settings.close()
+			refs.Remove(rig)
+		end
+	)
+	label:SetAttribute("ThemeTxt", nil)
+	label.TextColor3 = Color3.fromRGB(245, 135, 148)
+	theme.applyTree(frame)
+end
+
+function settings.setFaceValue(rig, id, value)
+	assert(refs and refs.Active() and not edit.blocked(), "Finish the current edit first")
+	assert(tracks.faceControls(rig), "This rig has no dynamic head")
+	local definition = tracks.definition(rig, id)
+	assert(
+		definition
+			and definition.facial
+			and typeof(value) == "number"
+			and value == value
+			and value >= 0
+			and value <= 1,
+		"Enter a value from 0 to 1"
+	)
+	local timeline = refs.State.Timeline
+	local raw = timeline:GetState()
+	assert(not raw.Playing, "Pause playback to edit the face")
+	local motor = tracks.enable(rig, id, true, raw)
+	local before = timeline:_snapshotMotorBucket(motor)
+	local frame = timeline:TimeToFrame(raw.CurrentTime)
+	timeline:RecordKeyframeForMotorAtCurrentTime(
+		motor.Part1,
+		motor,
+		tracks.encode(value),
+		{ Frame = frame, PropertyValue = value },
+		refs.State.UIHelpers.SanitizeName
+	)
+	local after = timeline:_snapshotMotorBucket(motor)
+	local function apply(bucket)
+		timeline:_restoreMotorBucket(motor, bucket)
+		timeline:ApplyPoseAtTime(rig, raw.CurrentTime, { OnlyRig = true })
+		refs.State.currentProjectSaved = false
+	end
+	apply(after)
+	history.record(function()
+		apply(before)
+	end, function()
+		apply(after)
+	end, "Edit " .. definition.label, frame)
+	return motor
+end
+
+function settings.openFaceControls(rig)
+	return require("poseSliders").toggleFace(rig)
+end
+
+function settings.init(options)
+	refs = options
+	require("targets").init(options)
+	options.State.PropertySettings = settings
+	options.ScreenGui.Destroying:Once(settings.close)
+	options.Plugin.Unloading:Once(settings.close)
+	options.AnimatorFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not options.AnimatorFrame.Visible then
+			settings.close()
+		end
+	end)
+end
+
+return settings
