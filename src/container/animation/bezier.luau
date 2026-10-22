@@ -1,99 +1,62 @@
 --!native
 -- riftkuro
 
-local require = require(script:FindFirstAncestor("container").requireModule)
-
 local bezier = {}
 
-local autoHandleLength = 1 / 2.5614
+function bezier.cubic(a, b, c, d, fraction)
+	local ab, bc, cd = a + (b - a) * fraction, b + (c - b) * fraction, c + (d - c) * fraction
+	local first, second = ab + (bc - ab) * fraction, bc + (cd - bc) * fraction
+	return first + (second - first) * fraction
+end
 
- 
- 
-local lastAlpha, lastX1, lastX2, lastParameter
-
-function bezier.parameter(alpha, x1, x2)
-	if alpha <= 0 then
-		return 0
-	end
-
-	if alpha >= 1 then
-		return 1
-	end
-
-	x1, x2 = math.clamp(x1, 0, 1), math.clamp(x2, 0, 1)
-	if alpha == lastAlpha and x1 == lastX1 and x2 == lastX2 then
-		return lastParameter
-	end
-
-	local lo, hi, u = 0, 1, alpha
+function bezier.parameter(position, first, second)
+	if position <= 0 then return 0 end
+	if position >= 1 then return 1 end
+	first, second = math.clamp(first, 0, 1), math.clamp(second, 0, 1)
+	if math.abs(first - 1 / 3) + math.abs(second - 2 / 3) < 1e-9 then return position end
+	local lower, upper = 0, 1
+	local lowerValue, upperValue = -position, 1 - position
+	local previousLower
 	for _ = 1, 32 do
-		local v = 1 - u
-		local x = 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u
-		local delta = x - alpha
-		if math.abs(delta) <= 1e-9 then
-			break
-		end
-
-		if delta < 0 then
-			lo = u
+		local fraction = (lower * upperValue - upper * lowerValue) / (upperValue - lowerValue)
+		if fraction <= lower or fraction >= upper then fraction = (lower + upper) / 2 end
+		local error = bezier.cubic(0, first, second, 1, fraction) - position
+		if math.abs(error) < 1e-9 then return fraction end
+		if error < 0 then
+			lower, lowerValue = fraction, error
+			if previousLower == true then upperValue *= 0.5 end
+			previousLower = true
 		else
-			hi = u
+			upper, upperValue = fraction, error
+			if previousLower == false then lowerValue *= 0.5 end
+			previousLower = false
 		end
-
-		local derivative = 3 * v * v * x1 + 6 * v * u * (x2 - x1) + 3 * u * u * (1 - x2)
-		local candidate = derivative > 1e-9 and u - delta / derivative or -1
-		u = candidate > lo and candidate < hi and candidate or (lo + hi) * 0.5
 	end
-
-	lastAlpha, lastX1, lastX2, lastParameter = alpha, x1, x2, u
-	return u
+	return (lower + upper) / 2
 end
 
-function bezier.cubic(a, b, c, d, u)
-	local v = 1 - u
-	return a * (v * v * v) + b * (3 * v * v * u) + c * (3 * v * u * u) + d * (u * u * u)
+function bezier.lengths(previousTime, time, nextTime, _mode)
+	local before = previousTime and time - previousTime or nextTime and nextTime - time or 1
+	local after = nextTime and nextTime - time or before
+	return math.max(0, before) / 3, math.max(0, after) / 3
 end
 
-function bezier.lengths(previousTime, time, nextTime, handle)
-	local left = previousTime and time - previousTime or nextTime - time
-	local right = nextTime and nextTime - time or time - previousTime
-	if handle == "Vector" then
-		return left / 3, right / 3
+function bezier.handles(previous, value, following, previousTime, time, nextTime, leftLength, rightLength, mode)
+	local before = previousTime and time - previousTime or 0
+	local after = nextTime and nextTime - time or 0
+	local incoming = before > 0 and (value - previous) / before or nil
+	local outgoing = after > 0 and (following - value) / after or nil
+	if mode == "Vector" then
+		return value - (incoming or outgoing or 0) * leftLength, value + (outgoing or incoming or 0) * rightLength
 	end
-
-	return math.min(left, right * 5) * autoHandleLength,
-		math.min(right, left * 5) * autoHandleLength
-end
-
-function bezier.handles(
-	previous,
-	value,
-	following,
-	previousTime,
-	time,
-	nextTime,
-	leftLength,
-	rightLength,
-	handle
-)
-	if handle == "Vector" then
-		local leftSlope = previous ~= nil and (value - previous) / (time - previousTime)
-			or (following - value) / (nextTime - time)
-		local rightSlope = following ~= nil and (following - value) / (nextTime - time) or leftSlope
-		return value - leftSlope * leftLength, value + rightSlope * rightLength
-	end
-
 	local slope = 0
-	if previous ~= nil and following ~= nil then
-		local leftDelta, rightDelta = value - previous, following - value
-		slope = 0.5 * (leftDelta / (time - previousTime) + rightDelta / (nextTime - time))
-		if handle == "AutoClamped" then
-			if leftDelta * rightDelta <= 0 then
+	if incoming and outgoing then
+		slope = (following - previous) / (nextTime - previousTime)
+		if mode == "AutoClamped" then
+			if incoming * outgoing <= 0 then
 				slope = 0
 			else
-				local limit =
-					math.min(math.abs(leftDelta) / leftLength, math.abs(rightDelta) / rightLength)
-				slope = math.sign(slope) * math.min(math.abs(slope), limit)
+				slope = math.sign(slope) * math.min(math.abs(slope), 3 * math.abs(incoming), 3 * math.abs(outgoing))
 			end
 		end
 	end

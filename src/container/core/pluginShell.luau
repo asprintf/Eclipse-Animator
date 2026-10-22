@@ -85,8 +85,8 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental"
 		or "Animator"
-	local build = pluginShell.ReleaseVersion .. "-10-20-2026"
-	eclipseScript:SetAttribute("EclipseBuild", "v10979-focus-cursor-2026-10-20")
+	local build = pluginShell.ReleaseVersion .. "-10-22-2026"
+	eclipseScript:SetAttribute("EclipseBuild", "v10979-2026-10-22")
 	eclipseScript:SetAttribute("EclipseReleaseVersion", pluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", pluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, eclipseUi, miscUi

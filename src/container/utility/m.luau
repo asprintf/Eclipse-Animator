@@ -1,462 +1,319 @@
 -- riftkuro
 
-local require = require(script:FindFirstAncestor("container").requireModule)
-
 type Matrix = { number }
 local m = {}
+local orders = { XYZ = true, XZY = true, YXZ = true, YZX = true, ZXY = true, ZYX = true }
+m.axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
 
-function m.isFinite(a): boolean
-	if typeof(a) ~= "table" then
-		return false
-	end
-
-	for i = 1, 12 do
-		local v = a[i]
-		if typeof(v) ~= "number" or v ~= v or math.abs(v) == math.huge then
-			return false
-		end
-	end
-
-	return true
-end
-
-function m.isFiniteCFrame(cf): boolean
-	return typeof(cf) == "CFrame" and m.isFinite(m.fromCFrame(cf))
-end
-
-function m.isRigidCFrame(cf): boolean
-	if typeof(cf) ~= "CFrame" then
-		return false
-	end
-
-	local p = cf.Position
-	if
-		not (math.abs(p.X) < math.huge and math.abs(p.Y) < math.huge and math.abs(p.Z) < math.huge)
-	then
-		return false
-	end
-
-	local x, y, z = cf.XVector, cf.YVector, cf.ZVector
-	return math.abs(x:Dot(x) - 1) < 1e-3
-		and math.abs(y:Dot(y) - 1) < 1e-3
-		and math.abs(z:Dot(z) - 1) < 1e-3
-		and math.abs(x:Dot(y)) < 1e-3
-		and math.abs(x:Dot(z)) < 1e-3
-		and math.abs(y:Dot(z)) < 1e-3
-		and x:Dot(y:Cross(z)) > 0.999
-end
-
-function m.isFiniteVector(v): boolean
-	return typeof(v) == "Vector3"
-		and v.X == v.X
-		and v.Y == v.Y
-		and v.Z == v.Z
-		and math.abs(v.X) < math.huge
-		and math.abs(v.Y) < math.huge
-		and math.abs(v.Z) < math.huge
+local function finite(value)
+	return type(value) == "number" and value > -math.huge and value < math.huge
 end
 
 function m.identity(): Matrix
-	return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }
-end
-
-function m.read(value)
-	if typeof(value) == "CFrame" then
-		return m.fromCFrame(value)
-	end
-
-	local out = m.identity()
-	if typeof(value) ~= "table" then
-		return out
-	end
-
-	for r = 1, 4 do
-		for c = 1, 4 do
-			local v = typeof(value[r]) == "table" and value[r][c] or value[(r - 1) * 4 + c]
-			if typeof(v) == "number" and v == v and math.abs(v) < 1e30 then
-				out[(r - 1) * 4 + c] = v
-			end
-		end
-	end
-
-	return out
-end
-
-function m.fromCFrame(cf: CFrame): Matrix
-	local x, y, z, a, b, c, d, e, f, g, h, i = cf:GetComponents()
-	return { a, b, c, x, d, e, f, y, g, h, i, z, 0, 0, 0, 1 }
-end
-
-function m.position(a: Matrix): Vector3
-	return Vector3.new(a[4], a[8], a[12])
-end
-
-function m.column(a: Matrix, c: number): Vector3
-	return Vector3.new(a[c], a[c + 4], a[c + 8])
-end
-
-function m.translation(v: Vector3): Matrix
-	local a = m.identity()
-	a[4], a[8], a[12] = v.X, v.Y, v.Z
-	return a
-end
-
-function m.withPosition(a: Matrix, v: Vector3): Matrix
-	local b = table.clone(a)
-	b[4], b[8], b[12] = v.X, v.Y, v.Z
-	return b
-end
-
-function m.mul(a: Matrix, b: Matrix): Matrix
-	local a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12 =
-		a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12]
-	local b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12 =
-		b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12]
-	return {
-		a1 * b1 + a2 * b5 + a3 * b9,
-		a1 * b2 + a2 * b6 + a3 * b10,
-		a1 * b3 + a2 * b7 + a3 * b11,
-		a1 * b4 + a2 * b8 + a3 * b12 + a4,
-		a5 * b1 + a6 * b5 + a7 * b9,
-		a5 * b2 + a6 * b6 + a7 * b10,
-		a5 * b3 + a6 * b7 + a7 * b11,
-		a5 * b4 + a6 * b8 + a7 * b12 + a8,
-		a9 * b1 + a10 * b5 + a11 * b9,
-		a9 * b2 + a10 * b6 + a11 * b10,
-		a9 * b3 + a10 * b7 + a11 * b11,
-		a9 * b4 + a10 * b8 + a11 * b12 + a12,
-		0,
-		0,
-		0,
-		1,
-	}
-end
-
-local function inverseFinite(a: Matrix): Matrix
-	local x, y, z = m.column(a, 1), m.column(a, 2), m.column(a, 3)
-	local det = x:Dot(y:Cross(z))
-	if det ~= det or math.abs(det) == math.huge or math.abs(det) < 1e-12 then
-		error("Armature contains a singular transform", 2)
-	end
-
-	local r1, r2, r3 = y:Cross(z) / det, z:Cross(x) / det, x:Cross(y) / det
-	local p = m.position(a)
-	return {
-		r1.X,
-		r1.Y,
-		r1.Z,
-		-r1:Dot(p),
-		r2.X,
-		r2.Y,
-		r2.Z,
-		-r2:Dot(p),
-		r3.X,
-		r3.Y,
-		r3.Z,
-		-r3:Dot(p),
-		0,
-		0,
-		0,
-		1,
-	}
-end
-
-function m.inverse(a: Matrix): Matrix
-	if not m.isFinite(a) then
-		error("Armature contains a non-finite transform", 2)
-	end
-
-	return inverseFinite(a)
-end
-
-function m.vector(a: Matrix, v: Vector3): Vector3
-	return m.column(a, 1) * v.X + m.column(a, 2) * v.Y + m.column(a, 3) * v.Z
-end
-
-function m.point(a: Matrix, v: Vector3): Vector3
-	return m.position(a) + m.vector(a, v)
-end
-
-function m.scale(a: Matrix): Vector3
-	local x, y, z = m.column(a, 1), m.column(a, 2), m.column(a, 3)
-	local sign = x:Dot(y:Cross(z)) < 0 and -1 or 1
-	return Vector3.new(x.Magnitude, y.Magnitude, z.Magnitude) * sign
-end
-
-local function orthonormalRotation(a: Matrix, level: number)
-	if not m.isFinite(a) then
-		error("Armature contains a non-finite transform", level)
-	end
-
-	local x, y, z = m.column(a, 1), m.column(a, 2), m.column(a, 3)
-	if x.Magnitude < 1e-10 or y.Magnitude < 1e-10 or z.Magnitude < 1e-10 then
-		local collapsed = CFrame.new(m.position(a))
-		if not m.isFiniteCFrame(collapsed) then
-			error("Armature position could not be resolved", level)
-		end
-
-		return collapsed
-	end
-
-	if x:Dot(y:Cross(z)) < 0 then
-		x, y, z = -x, -y, -z
-	end
-
-	local r1, r2, r3, r5, r6, r7, r9, r10, r11 = x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z
-	for _ = 1, 8 do
-		local rx, ry, rz =
-			Vector3.new(r1, r5, r9), Vector3.new(r2, r6, r10), Vector3.new(r3, r7, r11)
-		local det = rx:Dot(ry:Cross(rz))
-		if det ~= det or math.abs(det) == math.huge or math.abs(det) < 1e-12 then
-			error("Armature contains a singular transform", level)
-		end
-
-		local ix, iy, iz = ry:Cross(rz) / det, rz:Cross(rx) / det, rx:Cross(ry) / det
-		local a, b, c = (r1 + ix.X) * 0.5, (r2 + iy.X) * 0.5, (r3 + iz.X) * 0.5
-		local d, e, f = (r5 + ix.Y) * 0.5, (r6 + iy.Y) * 0.5, (r7 + iz.Y) * 0.5
-		local g, h, i = (r9 + ix.Z) * 0.5, (r10 + iy.Z) * 0.5, (r11 + iz.Z) * 0.5
-		local change = math.max(
-			math.abs(a - r1),
-			math.abs(b - r2),
-			math.abs(c - r3),
-			math.abs(d - r5),
-			math.abs(e - r6),
-			math.abs(f - r7),
-			math.abs(g - r9),
-			math.abs(h - r10),
-			math.abs(i - r11)
-		)
-		r1, r2, r3, r5, r6, r7, r9, r10, r11 = a, b, c, d, e, f, g, h, i
-		if change < 1e-7 then
-			break
-		end
-	end
-
-	local result = CFrame.fromMatrix(
-		m.position(a),
-		Vector3.new(r1, r5, r9),
-		Vector3.new(r2, r6, r10),
-		Vector3.new(r3, r7, r11)
-	):Orthonormalize()
-	if not m.isRigidCFrame(result) then
-		error("Armature rotation could not be resolved", level)
-	end
-
-	return result, r1, r2, r3, r5, r6, r7, r9, r10, r11
-end
-
-function m.toCFrame(a: Matrix): CFrame
-	local result = orthonormalRotation(a, 3)
+	local result = table.create(16, 0)
+	for index = 1, 16, 5 do result[index] = 1 end
 	return result
 end
 
-function m.toCFrameAndRotation(a: Matrix): (CFrame, Matrix)
-	local result, r1, r2, r3, r5, r6, r7, r9, r10, r11 = orthonormalRotation(a, 3)
-	if r1 == nil then
-		return result, m.identity()
+function m.isFinite(value)
+	if type(value) ~= "table" then return false end
+	for index = 1, 12 do
+		if not finite(value[index]) then return false end
 	end
-
-	return result, { r1, r2, r3, 0, r5, r6, r7, 0, r9, r10, r11, 0, 0, 0, 0, 1 }
+	return true
 end
 
-function m.compose(cf: CFrame, scale: Vector3): Matrix
-	local a = m.fromCFrame(cf)
-	for r = 0, 2 do
-		a[r * 4 + 1] *= scale.X
-		a[r * 4 + 2] *= scale.Y
-		a[r * 4 + 3] *= scale.Z
+function m.isFiniteVector(value)
+	return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z)
+end
+
+function m.isFiniteCFrame(value)
+	if typeof(value) ~= "CFrame" then return false end
+	for _, component in { value:GetComponents() } do
+		if not finite(component) then return false end
 	end
-
-	return a
+	return true
 end
 
-function m.normalized(a: Matrix): Matrix
-	return m.fromCFrame(m.toCFrame(a))
-end
-
-function m.normalizedColumns(a: Matrix): Matrix
-	local out = table.clone(a)
-	for column = 1, 3 do
-		local length = m.column(out, column).Magnitude
-		if length > 1e-15 then
-			out[column] /= length
-			out[column + 4] /= length
-			out[column + 8] /= length
+function m.isRigidCFrame(value)
+	if not m.isFiniteCFrame(value) then return false end
+	local axes = { value.XVector, value.YVector, value.ZVector }
+	for i = 1, 3 do
+		for j = i, 3 do
+			if math.abs(axes[i]:Dot(axes[j]) - (i == j and 1 or 0)) >= 0.001 then return false end
 		end
 	end
-
-	return out
+	return axes[1]:Cross(axes[2]):Dot(axes[3]) > 0.999
 end
 
-function m.readStrict(value): Matrix
-	if typeof(value) == "CFrame" then
-		assert(m.isFiniteCFrame(value), "Invalid armature CFrame")
-		return m.fromCFrame(value)
-	end
-
-	assert(typeof(value) == "table", "Expected an armature matrix")
+function m.fromCFrame(value): Matrix
+	local components = { value:GetComponents() }
 	local result = m.identity()
-	for row = 1, 4 do
-		for column = 1, 4 do
-			local v = typeof(value[row]) == "table" and value[row][column]
-				or value[(row - 1) * 4 + column]
-			if row <= 3 or v ~= nil then
-				assert(
-					typeof(v) == "number" and v == v and math.abs(v) < math.huge,
-					"Invalid armature matrix component"
-				)
-				result[(row - 1) * 4 + column] = v
-			end
-		end
+	for row = 1, 3 do
+		result[row * 4] = components[row]
+		for column = 1, 3 do result[(row - 1) * 4 + column] = components[row * 3 + column] end
 	end
-
 	return result
 end
 
-function m.orthogonalizedY(a: Matrix, normalize: boolean?): Matrix
-	normalize = normalize ~= false
-	local y, x, z = m.column(a, 2), m.column(a, 1), m.column(a, 3)
-	local len = y:Dot(y)
-	if len > 0 then
-		x -= y * (x:Dot(y) / len)
-		z -= y * (z:Dot(y) / len)
-		if normalize then
-			y /= math.sqrt(len)
+local function unpackMatrix(value, strict)
+	if typeof(value) == "CFrame" then
+		assert(not strict or m.isFiniteCFrame(value), "The transform has invalid coordinates.")
+		return m.fromCFrame(value)
+	end
+	assert(not strict or type(value) == "table", "A transform matrix is required.")
+	local result = m.identity()
+	if type(value) == "table" then
+		for index = 1, 16 do
+			local row, column = math.ceil(index / 4), (index - 1) % 4 + 1
+			local component = type(value[row]) == "table" and value[row][column] or value[index]
+			if strict and (index <= 12 or component ~= nil) then
+				assert(finite(component), "The transform has an invalid matrix entry.")
+			end
+			if finite(component) and (strict or math.abs(component) < 1e30) then result[index] = component end
 		end
 	end
-
-	local lengthX, lengthZ = x.Magnitude, z.Magnitude
-	local nx = lengthX > 0 and x.Unit or Vector3.zero
-	local nz = lengthZ > 0 and z.Unit or Vector3.zero
-	local cosine = math.clamp(nx:Dot(nz), -1, 1)
-	if math.abs(cosine) > 1e-4 and math.abs(cosine) < 1 - 1.1920928955078125e-7 then
-		local angle = math.acos(cosine)
-		local corrected = angle + (math.pi * 0.5 - angle) * 0.5
-		nx -= nz * cosine
-		nx = nx * (math.sin(corrected) / nx.Magnitude) + nz * math.cos(corrected)
-		nz = nx:Cross(nz):Cross(nx).Unit
-		if not normalize then
-			local areaScale = math.sqrt(math.sin(angle))
-			x, z = nx * (lengthX * areaScale), nz * (lengthZ * areaScale)
-		end
-	end
-
-	if normalize then
-		x, z = nx, nz
-	end
-
-	return { x.X, y.X, z.X, a[4], x.Y, y.Y, z.Y, a[8], x.Z, y.Z, z.Z, a[12], 0, 0, 0, 1 }
+	return result
 end
 
-function m.lerp(a: Matrix, b: Matrix, t: number): Matrix
-	if t <= 0 then
-		return a
-	elseif t >= 1 then
-		return b
-	end
+function m.read(value) return unpackMatrix(value, false) end
+function m.readStrict(value) return unpackMatrix(value, true) end
+function m.position(value) return Vector3.new(value[4], value[8], value[12]) end
+function m.column(value, column) return Vector3.new(value[column], value[column + 4], value[column + 8]) end
 
-	local position = m.position(a):Lerp(m.position(b), t)
-	local same = true
+function m.withPosition(value, position)
+	local result = table.clone(value)
+	result[4], result[8], result[12] = position.X, position.Y, position.Z
+	return result
+end
+
+function m.translation(position) return m.withPosition(m.identity(), position) end
+
+function m.mul(left, right): Matrix
+	local result = m.identity()
 	for row = 0, 2 do
+		for column = 1, 4 do
+			local value = column == 4 and left[row * 4 + 4] or 0
+			for inner = 0, 2 do value += left[row * 4 + inner + 1] * right[inner * 4 + column] end
+			result[row * 4 + column] = value
+		end
+	end
+	return result
+end
+
+function m.inverse(value): Matrix
+	assert(m.isFinite(value), "Cannot invert a transform with invalid coordinates.")
+	local rows = {}
+	for row = 1, 3 do
+		rows[row] = {}
 		for column = 1, 3 do
-			if a[row * 4 + column] ~= b[row * 4 + column] then
-				same = false
-				break
+			rows[row][column] = value[(row - 1) * 4 + column]
+			rows[row][column + 3] = row == column and 1 or 0
+		end
+	end
+	for column = 1, 3 do
+		local pivot = column
+		for row = column + 1, 3 do
+			if math.abs(rows[row][column]) > math.abs(rows[pivot][column]) then pivot = row end
+		end
+		rows[pivot], rows[column] = rows[column], rows[pivot]
+		local divisor = rows[column][column]
+		assert(math.abs(divisor) > 1e-12, "Cannot invert a collapsed transform.")
+		for entry = 1, 6 do rows[column][entry] /= divisor end
+		for row = 1, 3 do
+			if row ~= column then
+				local factor = rows[row][column]
+				for entry = 1, 6 do rows[row][entry] -= factor * rows[column][entry] end
 			end
 		end
 	end
-
-	if same then
-		return m.withPosition(a, position)
+	local result = m.identity()
+	for row = 1, 3 do
+		local position = 0
+		for column = 1, 3 do
+			local component = rows[row][column + 3]
+			result[(row - 1) * 4 + column] = component
+			position -= component * value[column * 4]
+		end
+		result[row * 4] = position
 	end
+	return result
+end
 
-	local rotationA, rotationB = m.toCFrame(a).Rotation, m.toCFrame(b).Rotation
-	local stretchA = m.mul(m.fromCFrame(rotationA:Inverse()), m.withPosition(a, Vector3.zero))
-	local stretchB = m.mul(m.fromCFrame(rotationB:Inverse()), m.withPosition(b, Vector3.zero))
-	local stretch = table.clone(stretchA)
+function m.vector(value, vector)
+	local coordinates, result = { vector.X, vector.Y, vector.Z }, {}
+	for row = 0, 2 do
+		local sum = 0
+		for column = 1, 3 do sum += value[row * 4 + column] * coordinates[column] end
+		result[row + 1] = sum
+	end
+	return Vector3.new(table.unpack(result))
+end
+
+function m.point(value, point) return m.vector(value, point) + m.position(value) end
+
+function m.scale(value)
+	local a, b, c = m.column(value, 1), m.column(value, 2), m.column(value, 3)
+	local direction = a:Cross(b):Dot(c) < 0 and -1 or 1
+	return Vector3.new(a.Magnitude, b.Magnitude, c.Magnitude) * direction
+end
+
+local function closestRotation(value)
+	assert(m.isFinite(value), "The transform has invalid coordinates.")
+	local scale = m.scale(value)
+	if math.min(math.abs(scale.X), math.abs(scale.Y), math.abs(scale.Z)) < 1e-10 then return CFrame.identity end
+	local x, y, z = m.column(value, 1) / scale.X, m.column(value, 2) / scale.Y, m.column(value, 3) / scale.Z
+	if math.max(math.abs(x:Dot(y)), math.abs(x:Dot(z)), math.abs(y:Dot(z))) < 1e-7 then
+		return CFrame.fromMatrix(Vector3.zero, x, y, z):Orthonormalize()
+	end
+	local a = table.clone(value)
+	local magnitude = 0
+	for row = 0, 2 do
+		for column = 1, 3 do magnitude = math.max(magnitude, math.abs(a[row * 4 + column])) end
+	end
+	local sign = scale.X < 0 and -1 or 1
+	for row = 0, 2 do
+		for column = 1, 3 do a[row * 4 + column] *= sign / magnitude end
+	end
+	local xx, yy, zz = a[1], a[6], a[11]
+	local k = {
+		{ xx - yy - zz, a[2] + a[5], a[3] + a[9], a[10] - a[7] },
+		{ a[2] + a[5], yy - xx - zz, a[7] + a[10], a[3] - a[9] },
+		{ a[3] + a[9], a[7] + a[10], zz - xx - yy, a[5] - a[2] },
+		{ a[10] - a[7], a[3] - a[9], a[5] - a[2], xx + yy + zz },
+	}
+	local vectors = {}
+	for row = 1, 4 do vectors[row] = table.create(4, 0); vectors[row][row] = 1 end
+	for _ = 1, 48 do
+		local p, q, largest = 1, 2, 0
+		for row = 1, 3 do
+			for column = row + 1, 4 do
+				if math.abs(k[row][column]) > largest then p, q, largest = row, column, math.abs(k[row][column]) end
+			end
+		end
+		if largest < 1e-13 then break end
+		local angle = math.atan2(2 * k[p][q], k[q][q] - k[p][p]) * 0.5
+		local c, s = math.cos(angle), math.sin(angle)
+		for row = 1, 4 do
+			local x, y = k[row][p], k[row][q]
+			k[row][p], k[row][q] = c * x - s * y, s * x + c * y
+			local vx, vy = vectors[row][p], vectors[row][q]
+			vectors[row][p], vectors[row][q] = c * vx - s * vy, s * vx + c * vy
+		end
+		for column = 1, 4 do
+			local x, y = k[p][column], k[q][column]
+			k[p][column], k[q][column] = c * x - s * y, s * x + c * y
+		end
+	end
+	local index = 1
+	for column = 2, 4 do if k[column][column] > k[index][index] then index = column end end
+	return CFrame.new(0, 0, 0, vectors[1][index], vectors[2][index], vectors[3][index], vectors[4][index])
+end
+
+function m.toCFrame(value) return CFrame.new(m.position(value)) * closestRotation(value) end
+function m.toCFrameAndRotation(value)
+	local rotation = closestRotation(value)
+	return CFrame.new(m.position(value)) * rotation, m.fromCFrame(rotation)
+end
+
+function m.compose(frame, scale)
+	local result, components = m.fromCFrame(frame), { scale.X, scale.Y, scale.Z }
+	for index = 1, 12 do
+		local column = (index - 1) % 4 + 1
+		if column < 4 then result[index] *= components[column] end
+	end
+	return result
+end
+
+function m.normalized(value) return m.fromCFrame(m.toCFrame(value)) end
+function m.normalizedColumns(value)
+	local result = table.clone(value)
+	for column = 1, 3 do
+		local length = m.column(value, column).Magnitude
+		if length > 1e-15 then
+			for row = 0, 2 do result[row * 4 + column] /= length end
+		end
+	end
+	return result
+end
+
+function m.orthogonalizedY(value, normalize)
+	local x, y, z = m.column(value, 1), m.column(value, 2), m.column(value, 3)
+	local yLength = y.Magnitude
+	if yLength > 0 then
+		local direction = y / yLength
+		x -= direction * x:Dot(direction)
+		z -= direction * z:Dot(direction)
+	end
+	local xLength, zLength = x.Magnitude, z.Magnitude
+	local nx, nz = xLength > 0 and x / xLength or Vector3.zero, zLength > 0 and z / zLength or Vector3.zero
+	local sum, difference = nx + nz, nx - nz
+	local area = nx:Cross(nz).Magnitude
+	if sum.Magnitude > 1e-6 and difference.Magnitude > 1e-6 then
+		local diagonal, opposite = sum.Unit, difference.Unit
+		nx, nz = (diagonal + opposite) / math.sqrt(2), (diagonal - opposite) / math.sqrt(2)
+	end
+	if normalize == false then
+		x, z = nx * xLength * math.sqrt(area), nz * zLength * math.sqrt(area)
+	else
+		x, z = nx, nz
+		if yLength > 0 then y /= yLength end
+	end
+	local result = table.clone(value)
+	for column, vector in { x, y, z } do
+		result[column], result[column + 4], result[column + 8] = vector.X, vector.Y, vector.Z
+	end
+	return result
+end
+
+function m.lerp(left, right, alpha)
+	if alpha <= 0 then return left end
+	if alpha >= 1 then return right end
+	local a, b = closestRotation(left), closestRotation(right)
+	local stretchA = m.mul(m.fromCFrame(a:Inverse()), left)
+	local stretchB = m.mul(m.fromCFrame(b:Inverse()), right)
+	local stretch = m.identity()
 	for row = 0, 2 do
 		for column = 1, 3 do
 			local index = row * 4 + column
-			stretch[index] = stretchA[index] + (stretchB[index] - stretchA[index]) * t
+			stretch[index] = stretchA[index] * (1 - alpha) + stretchB[index] * alpha
 		end
 	end
-
-	return m.withPosition(m.mul(m.fromCFrame(rotationA:Lerp(rotationB, t)), stretch), position)
+	return m.withPosition(m.mul(m.fromCFrame(a:Lerp(b, alpha)), stretch), m.position(left):Lerp(m.position(right), alpha))
 end
 
-function m.translationScaled(a: Matrix, scale: number): Matrix
-	local out = table.clone(a)
-	out[4] *= scale
-	out[8] *= scale
-	out[12] *= scale
-	return out
+function m.translationScaled(value, scale) return m.withPosition(value, m.position(value) * scale) end
+function m.error(left, right)
+	local difference = 0
+	for index = 1, 12 do difference = math.max(difference, math.abs(left[index] - right[index])) end
+	return difference
 end
 
-function m.error(a: Matrix, b: Matrix): number
-	local max = 0
-	for i = 1, 12 do
-		max = math.max(max, math.abs(a[i] - b[i]))
+function m.euler(frame, order)
+	local mode = orders[order] and order or "XYZ"
+	return Vector3.new(frame:ToEulerAngles(Enum.RotationOrder[mode:reverse()]))
+end
+
+function m.fromEuler(angles, order)
+	local mode = orders[order] and order or "XYZ"
+	return CFrame.fromEulerAngles(angles.X, angles.Y, angles.Z, Enum.RotationOrder[mode:reverse()])
+end
+
+function m.blenderAffineEuler(value, order)
+	local mode = orders[order] and order or "XYZ"
+	local angles = m.euler(closestRotation(value), mode)
+	local components = { angles.X, angles.Y, angles.Z }
+	local axes = { X = 1, Y = 2, Z = 3 }
+	local middle = axes[mode:sub(2, 2)]
+	local alternative = {}
+	for axis = 1, 3 do
+		local angle = axis == middle and math.pi - components[axis] or components[axis] + math.pi
+		alternative[axis] = (angle + math.pi) % (2 * math.pi) - math.pi
 	end
-
-	return max
-end
-
-local validOrders = { XYZ = true, XZY = true, YXZ = true, YZX = true, ZXY = true, ZYX = true }
-local affineOrders = {
-	XYZ = { 1, 2, 3, 1 },
-	XZY = { 1, 3, 2, -1 },
-	YXZ = { 2, 1, 3, -1 },
-	YZX = { 2, 3, 1, 1 },
-	ZXY = { 3, 1, 2, 1 },
-	ZYX = { 3, 2, 1, -1 },
-}
-
-function m.blenderAffineEuler(a: Matrix, order: string?): (Vector3, Vector3)
-	local axes = affineOrders[order] or affineOrders.XYZ
-	local i, j, k, parity = axes[1], axes[2], axes[3], axes[4]
-	local sx, sy, sz = m.column(a, 1).Magnitude, m.column(a, 2).Magnitude, m.column(a, 3).Magnitude
-
-	local function at(row: number, column: number): number
-		local length = column == 1 and sx or column == 2 and sy or sz
-		return length > 0 and a[(row - 1) * 4 + column] / length or 0
+	if math.abs(alternative[1]) + math.abs(alternative[2]) + math.abs(alternative[3]) < math.abs(angles.X) + math.abs(angles.Y) + math.abs(angles.Z) then
+		angles = Vector3.new(table.unpack(alternative))
 	end
-
-	local ii, ji, ki = at(i, i), at(j, i), at(k, i)
-	local cy = math.sqrt(ii * ii + ji * ji)
-	local ei, ej, ek
-	if cy > 0.0000375 then
-		local kj, kk = at(k, j), at(k, k)
-		ei, ej, ek = math.atan2(kj, kk), math.atan2(-ki, cy), math.atan2(ji, ii)
-		local vi, vj, vk = math.atan2(-kj, -kk), math.atan2(-ki, -cy), math.atan2(-ji, -ii)
-		if
-			math.abs(vi) + math.abs(vj) + math.abs(vk)
-			< math.abs(ei) + math.abs(ej) + math.abs(ek)
-		then
-			ei, ej, ek = vi, vj, vk
-		end
-	else
-		ei, ej, ek = math.atan2(-at(j, k), at(j, j)), math.atan2(-ki, cy), 0
-	end
-
-	return Vector3.new(
-		i == 1 and ei or j == 1 and ej or ek,
-		i == 2 and ei or j == 2 and ej or ek,
-		i == 3 and ei or j == 3 and ej or ek
-	) * parity,
-		Vector3.new(sx, sy, sz)
+	return angles, Vector3.new(m.column(value, 1).Magnitude, m.column(value, 2).Magnitude, m.column(value, 3).Magnitude)
 end
 
-function m.euler(cf: CFrame, order: string?): Vector3
-	order = validOrders[order] and order or "XYZ"
-	local enum = Enum.RotationOrder[order:reverse()]
-	local x, y, z = cf:ToEulerAngles(enum)
-	return Vector3.new(x, y, z)
-end
-
-function m.fromEuler(v: Vector3, order: string?): CFrame
-	order = validOrders[order] and order or "XYZ"
-	return CFrame.fromEulerAngles(v.X, v.Y, v.Z, Enum.RotationOrder[order:reverse()])
-end
-
-m.axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
 return m

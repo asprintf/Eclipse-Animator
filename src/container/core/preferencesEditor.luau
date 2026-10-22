@@ -546,7 +546,8 @@ local optionsValue = {
 
 local groups = {
 	{
-		name = "Blender",
+		name = "Blender Familiar",
+		blenderFeature = true,
 		keys = {
 			"TransformChannels",
 			"BlenderCameraBeta",
@@ -560,6 +561,7 @@ local groups = {
 			"MasterKeyframes",
 			"ContinuousTimeline",
 			"BlenderAxes",
+			"FlatBoneList",
 
 			"NavigationGizmo",
 			"BlenderGrabSensitivity",
@@ -567,7 +569,6 @@ local groups = {
 			"BlenderTrackballSensitivity",
 			"TrackballSensitivity",
 			"IndividualRotationPivots",
-			"FlatBoneList",
 		},
 	},
 	{
@@ -709,6 +710,7 @@ for groupIndex, group in groups do
 	for index, key in group.keys do
 		local option = assert(byKey[key], key)
 		option.group = group.name
+		option.blenderFeature = group.blenderFeature == true or option.blenderFeature
 		option.order = groupIndex * 100 + index
 		table.insert(ordered, option)
 		byKey[key] = nil
@@ -1342,6 +1344,10 @@ function editor.open()
 		local text = label(button, "Label", name, UDim2.fromOffset(8, 0), UDim2.new(1, -12, 1, 0))
 		text.TextSize = 11
 		text.ZIndex = 104
+		if name == "Blender Familiar" then
+			text:SetAttribute("ThemeTxt", nil)
+			text.TextColor3 = Color3.fromRGB(234, 118, 0)
+		end
 		groupButtons[name] = button
 		connect(session, button.Activated, function()
 			if not session.closing then
@@ -1361,6 +1367,10 @@ function editor.open()
 		header.LayoutOrder = index * 100
 		header.TextSize = 12
 		header.TextTransparency = 0.25
+		if group.blenderFeature then
+			header:SetAttribute("ThemeTxt", nil)
+			header.TextColor3 = Color3.fromRGB(234, 118, 0)
+		end
 		sectionHeaders[group.name] = header
 	end
 
@@ -1445,18 +1455,6 @@ function editor.open()
 			)
 		end
 
-		if option.blenderFeature then
-			make("ImageLabel", row, "BlenderIcon", {
-				Image = "rbxassetid://93204150139908",
-				BackgroundTransparency = 1,
-				Position = UDim2.new(0, dependent and 25 or 7, 0.5, -9),
-				Size = UDim2.fromOffset(18, 18),
-				ScaleType = Enum.ScaleType.Fit,
-				ZIndex = 103,
-			})
-			optionLabel.Position += UDim2.fromOffset(23, 0)
-			optionLabel.Size -= UDim2.fromOffset(23, 0)
-		end
 
 		if option.key == "ImagePreviewerNativeImageScale" then
 			optionLabel.TextWrapped = true

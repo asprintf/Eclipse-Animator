@@ -48,35 +48,11 @@ function curvesValue.euler(cf, order, reference)
 		return math.deg(x), math.deg(y), math.deg(z)
 	end
 
-	local _, _, _, m11, m12, m13, m21, m22, m23, m31, m32, m33 = cf:GetComponents()
-	local m = { { m11, m12, m13 }, { m21, m22, m23 }, { m31, m32, m33 } }
-	local tuple = ({
-		XYZ = { 1, 0 },
-		XZY = { 1, 1 },
-		YXZ = { 2, 1 },
-		YZX = { 2, 0 },
-		ZXY = {
-			3,
-			0,
-		},
-		ZYX = {
-			3,
-			1,
-		},
-	})[order or "ZYX"]
-	local i, parity = tuple[1], tuple[2]
-	local nextAxis = { 2, 3, 1, 2 }
-	local j = nextAxis[i + parity]
-	local k = nextAxis[i - parity + 1]
-	local cosine = math.sqrt(m[i][i] ^ 2 + m[j][i] ^ 2)
-	local first = cosine > 1e-7 and math.atan2(m[k][j], m[k][k]) or math.atan2(-m[j][k], m[j][j])
-	local second = math.atan2(-m[k][i], cosine)
-	local third = cosine > 1e-7 and math.atan2(m[j][i], m[i][i]) or 0
-	local sign = parity == 1 and -1 or 1
-	local a = {}
-	a[i] = math.deg(first) * sign
-	a[j] = math.deg(second) * sign
-	a[k] = math.deg(third) * sign
+	local x, y, z = cf:ToEulerAngles(nativeOrder(order))
+	local a = { math.deg(x), math.deg(y), math.deg(z) }
+	local axisIndex = { X = 1, Y = 2, Z = 3 }
+	local i, k = axisIndex[order:sub(1, 1)], axisIndex[order:sub(3, 3)]
+	local cosine = math.abs(math.cos(math.rad(a[axisIndex[order:sub(2, 2)]])))
 	if not reference then
 		return a[1], a[2], a[3]
 	end
@@ -711,591 +687,116 @@ local function extendOf(channel)
 	return channel.extend
 end
 
-local function extremum(previous, value, following)
-	local a, b = previous - value, following - value
-	return (a <= 0 and b <= 0) or (a >= 0 and b >= 0)
-end
-
-local function keyHandles(channel, index, smooth)
-	local key = channel[index]
+local function keyHandles(channel, index, _smooth)
+	local row, count = channel[index], #channel
+	local point, time = row.point, row.time
+	local value, mode = point.Value, point.HandleType or "AutoClamped"
 	local previous, following = channel[index - 1], channel[index + 1]
-	local point, value, time = key.point, key.point.Value, key.time
-	local mode = point.HandleType or "AutoClamped"
-	local cycle = (index == 1 or index == #channel) and cycleOf(channel)
-	local first, last = channel[1], channel[#channel]
-	local period, shift = 0, 0
-	local locked = false
-	if cycle then
-		period = last.time - first.time
-		shift = cycle == "Offset" and last.point.Value - first.point.Value or 0
+	local cycle = (index == 1 or index == count) and cycleOf(channel)
+	if cycle and count > 1 then
+		local duration = channel[count].time - channel[1].time
+		local shift = cycle == "Offset" and channel[count].point.Value - channel[1].point.Value or 0
 		if index == 1 then
-			local source = channel[#channel - 1]
-			previous =
-				{ time = source.time - period, point = { Value = source.point.Value - shift } }
-		end
-
-		if index == #channel then
+			local source = channel[count - 1]
+			previous = { time = source.time - duration, point = { Value = source.point.Value - shift } }
+		else
 			local source = channel[2]
-			following =
-				{ time = source.time + period, point = { Value = source.point.Value + shift } }
+			following = { time = source.time + duration, point = { Value = source.point.Value + shift } }
 		end
 	end
-
-	local realNeighbors = previous ~= nil and following ~= nil
-	local linear = not cycle and #channel >= 2 and extendOf(channel) == "Linear"
-	if linear then
-		if not previous and following then
-			previous = {
-				time = 2 * time - following.time,
-				point = { Value = 2 * value - following.point.Value },
-			}
-		elseif not following and previous then
-			following = {
-				time = 2 * time - previous.time,
-				point = { Value = 2 * value - previous.point.Value },
-			}
-		end
+	local extend = not cycle and extendOf(channel) == "Linear"
+	if extend and count > 1 then
+		if not previous then previous = { time = 2 * time - following.time, point = { Value = 2 * value - following.point.Value } } end
+		if not following then following = { time = 2 * time - previous.time, point = { Value = 2 * value - previous.point.Value } } end
 	end
-
-	local left, right
-	if not previous and not following then
-		left, right = { time = time - 1 / 3, value = value }, { time = time + 1 / 3, value = value }
-	else
-		local lt, rt =
-			bezierModule.lengths(previous and previous.time, time, following and following.time, mode)
-		if smooth and (mode == "Automatic" or mode == "AutoClamped") then
-			lt = ((previous and time - previous.time) or (following.time - time)) / 3
-			rt = ((following and following.time - time) or (time - previous.time)) / 3
-		end
-
-		local lv, rv = bezierModule.handles(
-			previous and previous.point.Value,
-			value,
-			following and following.point.Value,
-			previous and previous.time,
-			time,
-			following and following.time,
-			lt,
-			rt,
-			mode
-		)
-		left, right = { time = time - lt, value = lv }, { time = time + rt, value = rv }
-		if
-			mode == "AutoClamped"
-			and realNeighbors
-			and extremum(previous.point.Value, value, following.point.Value)
-		then
-			locked = true
-		end
-
-		if
-			(mode == "Automatic" or mode == "AutoClamped")
-			and not cycle
-			and not linear
-			and (index == 1 or index == #channel)
-		then
-			left.value, right.value = value, value
-			locked = true
-		end
+	local leftTime, rightTime = bezierModule.lengths(previous and previous.time, time, following and following.time, mode)
+	local leftValue, rightValue = bezierModule.handles(previous and previous.point.Value, value, following and following.point.Value,
+		previous and previous.time, time, following and following.time, leftTime, rightTime, mode)
+	local left, right = { time = time - leftTime, value = leftValue }, { time = time + rightTime, value = rightValue }
+	local auto = mode == "Automatic" or mode == "AutoClamped"
+	local locked = auto and not cycle and not extend and (index == 1 or index == count)
+	if mode == "AutoClamped" and previous and following then
+		locked = locked or (value - previous.point.Value) * (following.point.Value - value) <= 0
 	end
-
-	if cycle and #channel >= 2 then
-		local secondLast, second = channel[#channel - 1], channel[2]
-		local firstLocked = (first.point.HandleType or "AutoClamped") == "AutoClamped"
-			and extremum(secondLast.point.Value - shift, first.point.Value, second.point.Value)
-		local lastLocked = (last.point.HandleType or "AutoClamped") == "AutoClamped"
-			and extremum(secondLast.point.Value, last.point.Value, second.point.Value + shift)
-		if firstLocked or lastLocked then
-			left.value, right.value = value, value
-			locked = true
-		end
+	if auto and cycle and count > 1 then
+		local first, last = channel[1].point, channel[count].point
+		local shift = cycle == "Offset" and last.Value - first.Value or 0
+		local a, b = channel[count - 1].point.Value, channel[2].point.Value
+		locked = locked or (first.HandleType or "AutoClamped") == "AutoClamped" and (first.Value - a + shift) * (b - first.Value) <= 0
+			or (last.HandleType or "AutoClamped") == "AutoClamped" and (last.Value - a) * (b + shift - last.Value) <= 0
 	end
-
+	if locked then left.value, right.value = value, value end
 	local imported = point.BlenderHandles
-
-	local function same(a, b)
-		return a == b or a and b and a[1] == b[1] and a[2] == b[2]
+	local function unchanged(a, b)
+		return a == b or a ~= nil and b ~= nil and a[1] == b[1] and a[2] == b[2]
 	end
-
-	local keepImported = imported
-		and imported.mode == mode
-		and same(point.In, imported.incoming)
-		and same(point.Out, imported.outgoing)
-	local kind = mode == "Automatic" and "AUTO"
-		or mode == "AutoClamped" and "AUTO_ANIM"
-		or mode == "Vector" and "VECT"
-		or "FIXED"
-	if mode == "Free" or mode == "Aligned" or keepImported then
-		if point.In then
-			left = { time = time + point.In[1], value = value + point.In[2] }
+	local explicit = mode == "Free" or mode == "Aligned" or imported and imported.mode == mode
+		and unchanged(point.In, imported.incoming) and unchanged(point.Out, imported.outgoing)
+	if explicit then
+		for side, handle in { In = left, Out = right } do
+			local offset = point[side]
+			if offset then handle.time, handle.value = time + offset[1], value + offset[2] end
 		end
-
-		if point.Out then
-			right = { time = time + point.Out[1], value = value + point.Out[2] }
-		end
-
-		kind = "FIXED"
 	end
-
+	local kind = explicit and "fixed" or mode == "Automatic" and "auto" or mode == "AutoClamped" and "clamped" or mode == "Vector" and "vector" or "fixed"
 	return left, right, locked, kind
-end
-
-local huge = math.huge
-
-local function isAuto(kind)
-	return kind == "AUTO" or kind == "AUTO_ANIM"
-end
-
-local function freeAuto(b)
-	return isAuto(b.kind) and not b.locked
-end
-
-local function solveEnd(b, isEnd)
-	return b.kind == "VECT" or (isEnd and isAuto(b.kind) and not b.locked)
-end
-
-local function triSolve(a, b, c, d, x, count, checkpoint)
-	if count < 1 then
-		return false
-	end
-
-	local c1, d1 = {}, {}
-	local cp, dp = c[0] / b[0], d[0] / b[0]
-	c1[0], d1[0] = cp, dp
-	for i = 1, count - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		local den = b[i] - a[i] * cp
-		cp = c[i] / den
-		dp = (d[i] - a[i] * dp) / den
-		c1[i], d1[i] = cp, dp
-	end
-
-	local xp = dp
-	x[count - 1] = xp
-	for i = count - 2, 0, -1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		xp = d1[i] - c1[i] * xp
-		x[i] = xp
-	end
-
-	return xp == xp and math.abs(xp) ~= huge
-end
-
-local function triSolveCyclic(a, b, c, d, x, count, checkpoint)
-	if count < 1 then
-		return false
-	end
-
-	if count == 1 then
-		x[0] = d[0] / (a[0] + b[0] + c[0])
-		return x[0] == x[0] and math.abs(x[0]) ~= huge
-	end
-
-	if count == 2 then
-		return triSolve(
-			{ [0] = 0, [1] = a[1] + c[1] },
-			b,
-			{ [0] = a[0] + c[0], [1] = 0 },
-			d,
-			x,
-			2,
-			checkpoint
-		)
-	end
-
-	local a0, cN = a[0], c[count - 1]
-	if a0 == 0 and cN == 0 then
-		return triSolve(a, b, c, d, x, count, checkpoint)
-	end
-
-	local b2, tmp = {}, {}
-	for i = 0, count - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		b2[i] = b[i]
-		tmp[i] = 0
-	end
-
-	b2[0] -= a0
-	b2[count - 1] -= cN
-	tmp[0], tmp[count - 1] = a0, cN
-	local adjust = {}
-	local ok = triSolve(a, b2, c, tmp, adjust, count, checkpoint)
-		and triSolve(a, b2, c, d, x, count, checkpoint)
-	if ok then
-		local coeff = (x[0] + x[count - 1]) / (1 + adjust[0] + adjust[count - 1])
-		for i = 0, count - 1 do
-			if checkpoint and i % 256 == 0 then
-				checkpoint()
-			end
-			x[i] -= coeff * adjust[i]
-		end
-	end
-
-	return ok
-end
-
-local function solveLimits(a, b, c, d, h, hmin, hmax, n, checkpoint)
-	local a0, b0, c0, d0, lockedAt, unlocks = {}, {}, {}, {}, {}, {}
-	for i = 0, n - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		a0[i], b0[i], c0[i], d0[i], lockedAt[i], unlocks[i] = a[i], b[i], c[i], d[i], false, 0
-	end
-
-	local overshoot, unlocked
-	local guard = 0
-	repeat
-		guard += 1
-		if guard > 200 or not triSolveCyclic(a, b, c, d, h, n, checkpoint) then
-			return false
-		end
-
-		local all, lockedAny = false, false
-		overshoot, unlocked = false, false
-		repeat
-			for i = 0, n - 1 do
-				if checkpoint and i % 256 == 0 then
-					checkpoint()
-				end
-				if not (h[i] >= hmin[i] and h[i] <= hmax[i]) then
-					overshoot = true
-					local target = h[i] > hmax[i] and hmax[i] or hmin[i]
-					if target ~= 0 or all then
-						lockedAt[i] = true
-						a[i], b[i], c[i], d[i] = 0, 1, 0, target
-						lockedAny = true
-					end
-				end
-			end
-
-			all = true
-		until not (overshoot and not lockedAny)
-		if not lockedAny then
-			for i = 0, n - 1 do
-				if checkpoint and i % 256 == 0 then
-					checkpoint()
-				end
-				if lockedAt[i] and unlocks[i] < 2 then
-					local state = a0[i] * h[(i + n - 1) % n]
-						+ b0[i] * h[i]
-						+ c0[i] * h[(i + 1) % n]
-						- d0[i]
-					local relax = -state * b0[i]
-					if (relax > 0 and h[i] < hmax[i]) or (relax < 0 and h[i] > hmin[i]) then
-						a[i], b[i], c[i], d[i] = a0[i], b0[i], c0[i], d0[i]
-						lockedAt[i] = false
-						unlocks[i] += 1
-						unlocked = true
-					end
-				end
-			end
-		end
-	until not (overshoot or unlocked)
-	return true
-end
-
-local function clampRange(hmax, hmin, i, dy, noReverse, noOvershoot)
-	if dy > 0 then
-		if noOvershoot then
-			hmax[i] = math.min(hmax[i], dy)
-		end
-
-		if noReverse then
-			hmin[i] = 0
-		end
-	elseif dy < 0 then
-		if noReverse then
-			hmax[i] = 0
-		end
-
-		if noOvershoot then
-			hmin[i] = math.max(hmin[i], dy)
-		end
-	elseif noReverse or noOvershoot then
-		hmax[i], hmin[i] = 0, 0
-	end
-end
-
-local function outputHandle(b, right, dy, endpoint)
-	if not (isAuto(b.kind) or b.kind == "VECT") then
-		return
-	end
-
-	if right then
-		b.ry = b.y + dy
-		if endpoint then
-			b.lx, b.ly = 2 * b.x - b.rx, 2 * b.y - b.ry
-		end
-	else
-		b.ly = b.y + dy
-		if endpoint then
-			b.rx, b.ry = 2 * b.x - b.lx, 2 * b.y - b.ly
-		end
-	end
-end
-
-local function handleAdjust(hx, hy, dx)
-	local fac = dx / (hx + dx / 3)
-	if fac < 1 then
-		hx, hy = hx * fac, hy * fac
-	end
-
-	return hy, 1 - 3 * hx / dx
-end
-
-local function calcSmooth(bValue, total, start, count, cycle, checkpoint)
-	if count < 2 then
-		return
-	end
-
-	local fullCycle = start == 0 and count == total and cycle
-	local first = bValue[start]
-	local last = bValue[(start + count > total) and start + count - total or start + count - 1]
-	local solveFirst = solveEnd(first, start == 0)
-	local solveLast = solveEnd(last, start + count == total)
-	if count == 2 and not fullCycle and solveFirst == solveLast then
-		return
-	end
-
-	local dx, dy, l, a, b, c, d, h, hmax, hmin = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-	dx[0], dy[0] = 0 / 0, 0 / 0
-	local j = start + 1
-	for i = 1, count - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		dx[i] = bValue[j].x - bValue[j - 1].x
-		dy[i] = bValue[j].y - bValue[j - 1].y
-		if cycle and j == total - 1 then
-			j = 0
-		end
-
-		j += 1
-	end
-
-	if fullCycle then
-		dx[0], dy[0] = dx[count - 1], dy[count - 1]
-		l[0] = dx[1] / dx[0]
-		l[count - 1] = l[0]
-	else
-		l[0], l[count - 1] = 1, 1
-	end
-
-	for i = 1, count - 2 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		l[i] = dx[i + 1] / dx[i]
-	end
-
-	for i = 0, count - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		hmax[i], hmin[i] = huge, -huge
-	end
-
-	local clampedPrev, clampedCur = false, first.kind == "AUTO_ANIM"
-	j = start + 1
-	for i = 1, count - 1 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		clampedPrev = clampedCur
-		clampedCur = bValue[j].kind == "AUTO_ANIM"
-		if cycle and j == total - 1 then
-			j = 0
-			clampedCur = clampedCur or bValue[j].kind == "AUTO_ANIM"
-		end
-
-		clampRange(hmax, hmin, i - 1, dy[i], clampedPrev, clampedPrev)
-		clampRange(hmax, hmin, i, dy[i] * l[i], clampedCur, clampedCur)
-		j += 1
-	end
-
-	local firstAdjust, lastAdjust = 0, 0
-	local solveCount = count
-
-	local function continuous(i)
-		a[i] = l[i] * l[i]
-		b[i] = 2 * (l[i] + 1)
-		c[i] = 1 / l[i + 1]
-		d[i] = dy[i] * l[i] * l[i] + dy[i + 1]
-	end
-
-	if fullCycle then
-		local i = count - 1
-		solveCount = count - 1
-		hmin[0] = math.max(hmin[0], hmin[i])
-		hmax[0] = math.min(hmax[0], hmax[i])
-		solveFirst, solveLast = true, true
-		continuous(0)
-	else
-		if not solveFirst then
-			local hy, adjust = handleAdjust(first.rx - first.x, first.ry - first.y, dx[1])
-			firstAdjust = adjust
-			a[0], b[0], c[0], d[0] = 0, 1, 0, hy
-		else
-			a[0], b[0], c[0], d[0] = 0, 2, 1 / l[1], dy[1]
-		end
-
-		if not solveLast then
-			local hy, adjust = handleAdjust(last.x - last.lx, last.y - last.ly, dx[count - 1])
-			lastAdjust = adjust
-			a[count - 1], b[count - 1], c[count - 1], d[count - 1] = 0, 1, 0, hy
-		else
-			local n = count - 1
-			a[n], b[n], c[n], d[n] = l[n] * l[n], 2 * l[n], 0, dy[n] * l[n] * l[n]
-		end
-	end
-
-	for i = 1, count - 2 do
-		if checkpoint and i % 256 == 0 then
-			checkpoint()
-		end
-		continuous(i)
-	end
-
-	if not fullCycle then
-		if count > 2 or solveLast then
-			b[1] += l[1] * firstAdjust
-		end
-
-		if count > 2 or solveFirst then
-			b[count - 2] += lastAdjust
-		end
-	end
-
-	if solveLimits(a, b, c, d, h, hmin, hmax, solveCount, checkpoint) then
-		if fullCycle then
-			h[count - 1] = h[0]
-		end
-
-		j = start + 1
-		for i = 1, count - 2 do
-			if checkpoint and i % 256 == 0 then
-				checkpoint()
-			end
-			local isEnd = j == total - 1
-			outputHandle(bValue[j], false, -h[i] / l[i], isEnd)
-			if isEnd then
-				j = 0
-			end
-
-			outputHandle(bValue[j], true, h[i], isEnd)
-			j += 1
-		end
-
-		if solveFirst then
-			outputHandle(first, true, h[0], start == 0)
-		end
-
-		if solveLast then
-			outputHandle(last, false, -h[count - 1] / l[count - 1], start + count == total)
-		end
-	end
-end
-
-local function smoothFcurve(bValue, total, cyclic, checkpoint)
-	cyclic = cyclic and freeAuto(bValue[0]) and freeAuto(bValue[total - 1])
-	local searchBase = 0
-	if cyclic then
-		for i = 1, total - 2 do
-			if checkpoint and i % 256 == 0 then
-				checkpoint()
-			end
-			if not freeAuto(bValue[i]) then
-				searchBase = i
-				break
-			end
-		end
-
-		if searchBase == 0 then
-			calcSmooth(bValue, total, 0, total, cyclic, checkpoint)
-			return
-		end
-	end
-
-	local start, count = searchBase, 1
-	local j = start + 1
-	for _ = 1, total - 1 do
-		if checkpoint and _ % 256 == 0 then
-			checkpoint()
-		end
-		if j == total - 1 and cyclic then
-			j = 0
-		end
-
-		if not freeAuto(bValue[j]) then
-			calcSmooth(bValue, total, start, count + 1, cyclic, checkpoint)
-			start, count = j, 1
-		else
-			count += 1
-		end
-
-		j += 1
-	end
-
-	if count > 1 then
-		calcSmooth(bValue, total, start, count, cyclic, checkpoint)
-	end
 end
 
 local function smoothingEnabled(channel)
 	if channel.smoothing == nil then
-		local ok, value = pcall(function()
+		local ok, preference = pcall(function()
 			return require("preferences").get("GraphAutoSmoothing")
 		end)
-		channel.smoothing = not ok or value ~= false
+		channel.smoothing = not ok or preference ~= false
 	end
-
 	return channel.smoothing
 end
 
 local function smoothChannel(channel, checkpoint)
-	local total = #channel
-	local bValue = {}
-	for j = 0, total - 1 do
-		if checkpoint and j % 256 == 0 then
+	local handles = table.create(#channel)
+	local cycle = cycleOf(channel)
+	local first, last = channel[1], channel[#channel]
+	local duration = last.time - first.time
+	local offset = cycle == "Offset" and last.point.Value - first.point.Value or 0
+	for index, row in ipairs(channel) do
+		if checkpoint and index % 256 == 0 then
 			checkpoint()
 		end
-		local entry = channel[j + 1]
-		local left, right, locked, kind = keyHandles(channel, j + 1, true)
-		if j > 0 and channel[j].time >= entry.time then
-			locked = true
-			bValue[j - 1].locked = true
+		local left, right, locked, kind = keyHandles(channel, index, true)
+		if not locked and (kind == "auto" or kind == "clamped") then
+			local before, after = channel[index - 1], channel[index + 1]
+			if cycle and duration > 0 and #channel > 2 then
+				if not before then
+					local neighbor = channel[#channel - 1]
+					before = { time = neighbor.time - duration, point = { Value = neighbor.point.Value - offset } }
+				end
+				if not after then
+					local neighbor = channel[2]
+					after = { time = neighbor.time + duration, point = { Value = neighbor.point.Value + offset } }
+				end
+			end
+			if before and after then
+				local previousSpan, nextSpan = row.time - before.time, after.time - row.time
+				if previousSpan > 0 and nextSpan > 0 then
+					local incoming = (row.point.Value - before.point.Value) / previousSpan
+					local outgoing = (after.point.Value - row.point.Value) / nextSpan
+					local slope = (incoming * nextSpan + outgoing * previousSpan) / (previousSpan + nextSpan)
+					if kind == "clamped" then
+						if incoming * outgoing <= 0 then
+							slope = 0
+						else
+							local a, b = 2 * nextSpan + previousSpan, nextSpan + 2 * previousSpan
+							slope = (a + b) / (a / incoming + b / outgoing)
+						end
+					end
+					left.value = row.point.Value - slope * (row.time - left.time)
+					right.value = row.point.Value + slope * (right.time - row.time)
+				end
+			end
 		end
-
-		bValue[j] = {
-			x = entry.time,
-			y = entry.point.Value,
-			kind = kind,
-			locked = locked,
-			lx = left.time,
-			ly = left.value,
-			rx = right.time,
-			ry = right.value,
-		}
+		handles[index] = { left.time, left.value, right.time, right.value }
 	end
-
-	smoothFcurve(bValue, total, cycleOf(channel) and true or false, checkpoint)
-	local out = {}
-	for j = 0, total - 1 do
-		if checkpoint and j % 256 == 0 then
-			checkpoint()
-		end
-		local b = bValue[j]
-		out[j + 1] = { b.lx, b.ly, b.rx, b.ry }
-	end
-
-	return out
+	return handles
 end
 
 pointHandles = function(channel, index)

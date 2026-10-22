@@ -1,33 +1,22 @@
 -- riftkuro
 
-local require = require(script:FindFirstAncestor("container").requireModule)
-
-return function(animation: table, currentDelta: number)
-	local lastFrame = animation[#animation]
-	local lastFrameTime = lastFrame.Time
-	local lengh, lastIndex = lastFrame["Time"], #animation
-	local start, endValue = animation[1], lastFrame
-	for i, v in animation do
-		local time = v.Time
-		if currentDelta == time or i == lastIndex then
-			start, endValue = v, v
-			break
-		end
-
-		if currentDelta > time then
-			if i + 1 == lastFrame then
-				start, endValue = v, v
-				break
-			end
-
-			if animation[i + 1].Time > currentDelta then
-				start, endValue = v, animation[i + 1]
-				break
-			else
-				continue
-			end
+return function(frames, time)
+	local count = #frames
+	if count == 0 then
+		return nil, nil
+	end
+	if time <= frames[1].Time then
+		return frames[1], frames[1]
+	end
+	local low, high = 1, count
+	while low < high do
+		local middle = math.ceil((low + high) / 2)
+		if frames[middle].Time <= time then
+			low = middle
+		else
+			high = middle - 1
 		end
 	end
-
-	return start, endValue
+	local left = frames[low]
+	return left, (left.Time == time or low == count) and left or frames[low + 1]
 end

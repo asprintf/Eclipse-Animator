@@ -114,921 +114,234 @@ local function worldUnder(rootWorld, root, targetBone)
 	return w
 end
 
-local DoubleVector, DoubleRotation = {}, {}
-local vectorMeta, rotationMeta = {}, {}
-
-function DoubleVector.new(x, y, z)
-	return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, vectorMeta)
-end
-
-DoubleVector.zero = DoubleVector.new(0, 0, 0)
-
-function vectorMeta.__index(v, k)
-	if k == "Magnitude" then
-		return math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
+local function fitJoints(chain, goals, parents, iterations, weights, stretches, pole, poleAngle)
+	local count = #chain
+	if count == 0 then
+		return {}
 	end
-
-	if k == "Unit" then
-		return v / v.Magnitude
+	local localRest, initial, turns, starts, lengths = {}, {}, {}, {}, {}
+	local heads, rotations, tips, affected = {}, {}, {}, {}
+	local root = chain[1].head
+	local reach = 0
+	for index, segment in ipairs(chain) do
+		local parent = parents[index]
+		local parentRotation = parent > 0 and chain[parent].rot or CFrame.identity
+		local parentTip = parent > 0 and (chain[parent].head + parentRotation.UpVector * chain[parent].length) or root
+		localRest[index] = segment.solverRestBasis or parentRotation:Inverse() * segment.rot
+		initial[index] = segment.solverBasis or CFrame.identity
+		turns[index] = CFrame.identity
+		starts[index] = segment.solverStart or parentRotation:VectorToObjectSpace(segment.head - parentTip)
+		lengths[index] = segment.length
+		reach += segment.length + starts[index].Magnitude
+		affected[index] = {}
 	end
-
-	return DoubleVector[k]
-end
-
-function vectorMeta.__add(a, b)
-	return DoubleVector.new(a.X + b.X, a.Y + b.Y, a.Z + b.Z)
-end
-
-function vectorMeta.__sub(a, b)
-	return DoubleVector.new(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
-end
-
-function vectorMeta.__unm(a)
-	return DoubleVector.new(-a.X, -a.Y, -a.Z)
-end
-
-function vectorMeta.__mul(a, b)
-	if type(a) == "number" then
-		return DoubleVector.new(a * b.X, a * b.Y, a * b.Z)
-	end
-
-	return DoubleVector.new(a.X * b, a.Y * b, a.Z * b)
-end
-
-function vectorMeta.__div(a, b)
-	return DoubleVector.new(a.X / b, a.Y / b, a.Z / b)
-end
-
-function DoubleVector:Dot(b)
-	return self.X * b.X + self.Y * b.Y + self.Z * b.Z
-end
-
-function DoubleVector:Cross(b)
-	return DoubleVector.new(
-		self.Y * b.Z - self.Z * b.Y,
-		self.Z * b.X - self.X * b.Z,
-		self.X * b.Y - self.Y * b.X
-	)
-end
-
-function DoubleVector:Lerp(b, t)
-	return self + (b - self) * t
-end
-
-function DoubleRotation.new(_, __, ___, ...)
-	local values = { ... }
-	if #values == 0 then
-		values = { 1, 0, 0, 0, 1, 0, 0, 0, 1 }
-	end
-
-	return setmetatable(values, rotationMeta)
-end
-
-DoubleRotation.identity = DoubleRotation.new()
-
-function rotationMeta.__index(r, k)
-	if k == "RightVector" then
-		return DoubleVector.new(r[1], r[4], r[7])
-	end
-
-	if k == "UpVector" then
-		return DoubleVector.new(r[2], r[5], r[8])
-	end
-
-	if k == "LookVector" then
-		return DoubleVector.new(-r[3], -r[6], -r[9])
-	end
-
-	return DoubleRotation[k]
-end
-
-function rotationMeta.__mul(a, b)
-	if b.X ~= nil then
-		return DoubleVector.new(
-			a[1] * b.X + a[2] * b.Y + a[3] * b.Z,
-			a[4] * b.X + a[5] * b.Y + a[6] * b.Z,
-			a[7] * b.X + a[8] * b.Y + a[9] * b.Z
-		)
-	end
-
-	local r = {}
-	for i = 0, 2 do
-		for j = 1, 3 do
-			r[i * 3 + j] = a[i * 3 + 1] * b[j] + a[i * 3 + 2] * b[j + 3] + a[i * 3 + 3] * b[j + 6]
+	for goalIndex, goal in ipairs(goals) do
+		local index = goal.index
+		while index > 0 do
+			table.insert(affected[index], goalIndex)
+			index = parents[index]
 		end
 	end
-
-	return setmetatable(r, rotationMeta)
-end
-
-function DoubleRotation:Inverse()
-	return DoubleRotation.new(
-		0,
-		0,
-		0,
-		self[1],
-		self[4],
-		self[7],
-		self[2],
-		self[5],
-		self[8],
-		self[3],
-		self[6],
-		self[9]
-	)
-end
-
-function DoubleRotation.fromAxisAngle(v, angle)
-	local x, y, z = v.X, v.Y, v.Z
-	local c, s = math.cos(angle), math.sin(angle)
-	local t = 1 - c
-	return DoubleRotation.new(
-		0,
-		0,
-		0,
-		t * x * x + c,
-		t * x * y - s * z,
-		t * x * z + s * y,
-		t * x * y + s * z,
-		t * y * y + c,
-		t * y * z - s * x,
-		t * x * z - s * y,
-		t * y * z + s * x,
-		t * z * z + c
-	)
-end
-
-function DoubleRotation.fromMatrix(_, x, y, z)
-	return DoubleRotation.new(0, 0, 0, x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z)
-end
-
-function DoubleRotation:Lerp(b, t)
-	return DoubleRotation.read(DoubleRotation.native(self):Lerp(DoubleRotation.native(b), t))
-end
-
-function DoubleRotation.read(cf)
-	if getmetatable(cf) == rotationMeta then
-		return cf
-	end
-
-	local _, __, ___, a, b, c, d, e, f, g, h, i = cf:GetComponents()
-	return DoubleRotation.new(0, 0, 0, a, b, c, d, e, f, g, h, i)
-end
-
-function DoubleRotation.native(r)
-	return CFrame.new(0, 0, 0, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9])
-end
-
-function DoubleRotation.matrix(r)
-	return { r[1], r[2], r[3], 0, r[4], r[5], r[6], 0, r[7], r[8], r[9], 0, 0, 0, 0, 1 }
-end
-
-local maxAngleChange = math.pi / 4
-
-local function jacobiEigen3(a11, a12, a13, a22, a23, a33, makeVector)
-	makeVector = makeVector or Vector3.new
-	local a = { { a11, a12, a13 }, { a12, a22, a23 }, { a13, a23, a33 } }
-	local vValue = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }
-	for _ = 1, 48 do
-		local off = math.abs(a[1][2]) + math.abs(a[1][3]) + math.abs(a[2][3])
-		if off < 1e-16 then
-			break
-		end
-
-		for p = 1, 2 do
-			for q = p + 1, 3 do
-				local apq = a[p][q]
-				if apq ~= 0 then
-					local theta = (a[q][q] - a[p][p]) / (2 * apq)
-					local t
-					if math.abs(theta) > 1e9 then
-						t = 1 / (2 * theta)
-					else
-						t = (theta >= 0 and 1 or -1)
-							/ (math.abs(theta) + math.sqrt(theta * theta + 1))
-					end
-
-					local c = 1 / math.sqrt(t * t + 1)
-					local s = t * c
-					local tau = s / (1 + c)
-					local app = a[p][p]
-					local aqq = a[q][q]
-					a[p][p] = app - t * apq
-					a[q][q] = aqq + t * apq
-					a[p][q] = 0
-					a[q][p] = 0
-					for k = 1, 3 do
-						if k ~= p and k ~= q then
-							local akp = a[k][p]
-							local akq = a[k][q]
-							a[k][p] = akp - s * (akq + tau * akp)
-							a[p][k] = a[k][p]
-							a[k][q] = akq + s * (akp - tau * akq)
-							a[q][k] = a[k][q]
-						end
-					end
-
-					for k = 1, 3 do
-						local vkp = vValue[k][p]
-						local vkq = vValue[k][q]
-						vValue[k][p] = vkp - s * (vkq + tau * vkp)
-						vValue[k][q] = vkq + s * (vkp - tau * vkq)
-					end
-				end
-			end
+	local function update()
+		for index = 1, count do
+			local parent = parents[index]
+			local orientation = parent > 0 and rotations[parent] or CFrame.identity
+			local parentScale = parent > 0 and chain[parent].length > 0 and lengths[parent] / chain[parent].length or 1
+			heads[index] = (parent > 0 and tips[parent] or root) + orientation * starts[index] * parentScale
+			rotations[index] = orientation * localRest[index] * initial[index] * turns[index]
+			tips[index] = heads[index] + rotations[index].UpVector * lengths[index]
 		end
 	end
-
-	return { a[1][1], a[2][2], a[3][3] }, {
-		makeVector(vValue[1][1], vValue[2][1], vValue[3][1]),
-		makeVector(vValue[1][2], vValue[2][2], vValue[3][2]),
-		makeVector(vValue[1][3], vValue[2][3], vValue[3][3]),
-	}
-end
-
-local function sdlsInvert(cols, beta, weight, wsqrt, dtheta, normWeights)
-	local dof = #cols
-	local a11, a12, a13, a22, a23, a33 = 0, 0, 0, 0, 0, 0
-	for j = 1, dof do
-		local cj = cols[j]
-		a11 += cj.X * cj.X
-		a12 += cj.X * cj.Y
-		a13 += cj.X * cj.Z
-		a22 += cj.Y * cj.Y
-		a23 += cj.Y * cj.Z
-		a33 += cj.Z * cj.Z
+	local function cost()
+		local sum = 0
+		for _, goal in ipairs(goals) do
+			local difference = tips[goal.index] - goal.position
+			sum += difference:Dot(difference)
+		end
+		return sum
 	end
-
-	local vals, vecs =
-		jacobiEigen3(a11, a12, a13, a22, a23, a33, type(cols[1]) == "table" and DoubleVector.new or nil)
-	for j = 1, dof do
-		dtheta[j] = 0
+	local function mobility(index, axis)
+		local hinge = chain[index].solverHinge
+		if hinge and hinge ~= axis then
+			return 0
+		end
+		return math.clamp(weights and weights[3 * (index - 1) + axis] or 1, 0, 1)
 	end
-
-	local vk = table.create(dof)
-	for k = 1, 3 do
-		local lam = vals[k]
-		if lam < 0 then
-			lam = 0
-		end
-
-		local w = math.sqrt(lam)
-		if w > 1e-6 then
-			local u = vecs[k]
-			local wInv = 1 / w
-			local alpha = u:Dot(beta) * wInv
-			local mValue = 0
-			for j = 1, dof do
-				local vj = cols[j]:Dot(u) * wInv
-				vk[j] = vj
-				mValue += math.abs(vj) * cols[j].Magnitude
-			end
-
-			mValue *= wInv
-			local gamma = maxAngleChange
-			if mValue > 1 then
-				gamma /= mValue
-			end
-
-			local maxD = 0
-			for j = 1, dof do
-				local ad = math.abs(vk[j] * alpha) * wsqrt[j]
-				if ad > maxD then
-					maxD = ad
-				end
-			end
-
-			local damp = 1
-			if gamma < maxD then
-				damp = gamma / maxD
-			end
-
-			for j = 1, dof do
-				local dofdamp = damp / weight[j]
-				if dofdamp > 1 then
-					dofdamp = 1
-				end
-
-				dtheta[j] += 0.8 * dofdamp * vk[j] * alpha
-			end
-		end
-	end
-
-	local mx = 0
-	for j = 1, dof do
-		dtheta[j] *= weight[j]
-		local ab = math.abs(dtheta[j])
-		if ab > mx then
-			mx = ab
-		end
-	end
-
-	if mx > maxAngleChange then
-		local damp = maxAngleChange / (maxAngleChange + mx)
-		for j = 1, dof do
-			dtheta[j] *= damp
-		end
-
-		mx *= damp
-	end
-
-	if normWeights then
-		mx = 0
-		for j = 1, dof do
-			mx = math.max(mx, math.abs(dtheta[j]) * (normWeights[j] or 1))
-		end
-	end
-
-	return mx
-end
-
-local function solveTree(chain, goals, iterations, weights)
-	local n, dof, m = #chain, #chain * 3, #goals * 3
-	local total = 0
-	for _, b in chain do
-		total += b.length + (b.solverStart or Vector3.zero).Magnitude
-	end
-
-	local scale = total > 0 and 1 / total or 1
-	local basis, starts, lengths, heads, rots, tails = {}, {}, {}, {}, {}, {}
-	local weight, sqrtWeight = {}, {}
-	for i, b in chain do
-		basis[i] = b.solverBasis or CFrame.identity
-		starts[i] = (b.solverStart or Vector3.zero) * scale
-		lengths[i] = b.length * scale
-		for axis = 1, 3 do
-			local j = (i - 1) * 3 + axis
-			weight[j] = weights[j] or 1
-			sqrtWeight[j] = math.sqrt(weight[j])
-		end
-	end
-
-	local ancestors = {}
-	for g, goal in goals do
-		local set = {}
-		local i = goal.index
-		while i > 0 do
-			set[i] = true
-			i = chain[i].solverParent or 0
-		end
-
-		ancestors[g] = set
-	end
-
-	local clampLength = 0.5 / n
-	for iteration = 1, iterations do
-		for i, b in chain do
-			local p = b.solverParent or 0
-			local rotation = p > 0 and rots[p] or CFrame.identity
-			heads[i] = (p > 0 and tails[p] or Vector3.zero) + rotation * starts[i]
-			rots[i] = rotation * b.solverRestBasis * basis[i]
-			tails[i] = heads[i] + rots[i] * Vector3.new(0, lengths[i], 0)
-		end
-
-		local columns, beta, norms = {}, {}, {}
-		for j = 1, dof do
-			columns[j] = table.create(m, 0)
-			norms[j] = 0
-		end
-
-		for g, goal in goals do
-			local tip = tails[goal.index]
-			local target = (goal.position - chain[1].head) * scale
-			local error = target - tip
-			if error.Magnitude > clampLength then
-				error *= clampLength / error.Magnitude
-			end
-
-			local k = (g - 1) * 3
-			beta[k + 1], beta[k + 2], beta[k + 3] = error.X, error.Y, error.Z
-			for i in ancestors[g] do
-				local offset = heads[i] - tip
-				for axis, v in { rots[i].RightVector, rots[i].UpVector, -rots[i].LookVector } do
-					local j = (i - 1) * 3 + axis
-					local derivative = offset:Cross(v) * sqrtWeight[j]
-					columns[j][k + 1], columns[j][k + 2], columns[j][k + 3] =
-						derivative.X, derivative.Y, derivative.Z
-					norms[j] += derivative.Magnitude
-				end
-			end
-		end
-
-		local a, v = {}, {}
-		for i = 1, m do
-			a[i] = table.create(m, 0)
-			v[i] = table.create(m, 0)
-			v[i][i] = 1
-			for k = 1, i do
-				local sum = 0
-				for j = 1, dof do
-					sum += columns[j][i] * columns[j][k]
-				end
-
-				a[i][k] = sum
-				if k < i then
-					a[k][i] = sum
-				end
-			end
-		end
-
-		for sweep = 1, 32 do
-			local off = 0
-			for p = 1, m - 1 do
-				for q = p + 1, m do
-					local apq = a[p][q]
-					off += math.abs(apq)
-					if math.abs(apq) < 1e-18 then
-						continue
-					end
-
-					local theta = (a[q][q] - a[p][p]) / (2 * apq)
-					local t = (theta >= 0 and 1 or -1)
-						/ (math.abs(theta) + math.sqrt(theta * theta + 1))
-					local c = 1 / math.sqrt(1 + t * t)
-					local s = t * c
-					local tau = s / (1 + c)
-					a[p][p] -= t * apq
-					a[q][q] += t * apq
-					a[p][q] = 0
-					a[q][p] = 0
-					for k = 1, m do
-						if k ~= p and k ~= q then
-							local x, y = a[k][p], a[k][q]
-							a[k][p] = x - s * (y + tau * x)
-							a[p][k] = a[k][p]
-							a[k][q] = y + s * (x - tau * y)
-							a[q][k] = a[k][q]
-						end
-
-						local x, y = v[k][p], v[k][q]
-						v[k][p] = x - s * (y + tau * x)
-						v[k][q] = y + s * (x - tau * y)
-					end
-				end
-			end
-
-			if off < 1e-15 then
+	update()
+	local bestError, bestTurns, bestLengths = cost(), table.clone(turns), table.clone(lengths)
+	local tolerance = math.max(reach * 1e-5, 1e-6) ^ 2
+	if bestError > tolerance and count > 1 then
+		for _, axis in { 1, 3, 2 } do
+			if mobility(2, axis) > 0 then
+				turns[2] = CFrame.fromAxisAngle(matrix.axes[axis], 0.06 * mobility(2, axis))
+				turns[1] = CFrame.fromAxisAngle(matrix.axes[axis], -0.06 * mobility(1, axis) * mobility(2, axis) * (reach - chain[1].length) / math.max(reach, 1e-7))
 				break
 			end
 		end
-
-		local delta = table.create(dof, 0)
-		for k = 1, m do
-			local singular = math.sqrt(math.max(0, a[k][k]))
-			if singular <= 1e-6 then
-				continue
-			end
-
-			local alpha, nValue = 0, 0
-			for row = 1, m, 3 do
-				local x, y, z = v[row][k], v[row + 1][k], v[row + 2][k]
-				alpha += x * beta[row] + y * beta[row + 1] + z * beta[row + 2]
-				nValue += math.sqrt(x * x + y * y + z * z)
-			end
-
-			alpha /= singular
-			local right, mValue, maxDelta = {}, 0, 0
-			for j = 1, dof do
-				local x = 0
-				for row = 1, m do
-					x += columns[j][row] * v[row][k]
+	end
+	update()
+	for pass = 1, math.clamp(math.floor(iterations or 160), 1, 1000) do
+		local before = cost()
+		if before <= tolerance then
+			break
+		end
+		for index = count, 1, -1 do
+			for axis = 1, 3 do
+				local freedom = mobility(index, axis)
+				if freedom > 0 and #affected[index] > 0 then
+					local rotation = rotations[index]
+					local angle
+					if matrix.isRigidCFrame(rotation) then
+						local direction = rotation:VectorToWorldSpace(matrix.axes[axis])
+						local sine, cosine = 0, 0
+						for _, goalIndex in ipairs(affected[index]) do
+							local goal = goals[goalIndex]
+							local from = tips[goal.index] - heads[index]
+							local to = goal.position - heads[index]
+							from -= direction * from:Dot(direction)
+							to -= direction * to:Dot(direction)
+							sine += direction:Dot(from:Cross(to))
+							cosine += from:Dot(to)
+						end
+						angle = math.abs(sine) + math.abs(cosine) > 1e-15 and math.clamp(math.atan2(sine, cosine), -0.6, 0.6) or 0
+					else
+						local inverse = matrix.inverse(matrix.fromCFrame(rotation))
+						local direction = matrix.axes[axis]
+						local aa, bb, ab, ac, bc = 0, 0, 0, 0, 0
+						for _, goalIndex in ipairs(affected[index]) do
+							local goal = goals[goalIndex]
+							local offset = matrix.vector(inverse, tips[goal.index] - heads[index])
+							local fixed = direction * offset:Dot(direction)
+							local a = rotation * (offset - fixed)
+							local b = rotation * direction:Cross(offset)
+							local c = heads[index] + rotation * fixed - goal.position
+							aa += a:Dot(a); bb += b:Dot(b); ab += a:Dot(b); ac += a:Dot(c); bc += b:Dot(c)
+						end
+						local function errorAt(value)
+							local c, s = math.cos(value), math.sin(value)
+							return aa * c * c + bb * s * s + 2 * (ab * c * s + ac * c + bc * s)
+						end
+						local lower, upper = -0.6, 0.6
+						for _ = 1, 24 do
+							local left, right = lower + (upper - lower) / 3, upper - (upper - lower) / 3
+							if errorAt(left) < errorAt(right) then upper = right else lower = left end
+						end
+						angle = (lower + upper) / 2
+						if errorAt(angle) >= errorAt(0) then angle = 0 end
+					end
+					if math.abs(angle) > 1e-10 then
+						turns[index] = (turns[index] * CFrame.fromAxisAngle(matrix.axes[axis], angle * freedom)):Orthonormalize()
+						update()
+					end
 				end
-
-				x /= singular
-				right[j] = x
-				mValue += math.abs(x) * norms[j]
-				maxDelta = math.max(maxDelta, math.abs(x * alpha) * sqrtWeight[j])
 			end
-
-			mValue /= singular
-			local gamma = maxAngleChange * (mValue > nValue and nValue / mValue or 1)
-			local damp = maxDelta > gamma and gamma / maxDelta or 1
-			for j = 1, dof do
-				if weight[j] > 0 then
-					delta[j] += 0.8 * math.min(1, damp / weight[j]) * right[j] * alpha
+			local stretch = stretches and stretches[index] or 0
+			if stretch > 0 and #affected[index] > 0 then
+				local correction = 0
+				for _, goalIndex in ipairs(affected[index]) do
+					local goal = goals[goalIndex]
+					correction += (goal.position - tips[goal.index]):Dot(rotations[index].UpVector)
 				end
+				lengths[index] = math.max(chain[index].minStretchLength or 0.001,
+					lengths[index] + correction * math.clamp(stretch, 0, 1) / #affected[index])
+				update()
 			end
 		end
-
-		local maximum = 0
-		for j = 1, dof do
-			delta[j] *= weight[j]
-			maximum = math.max(maximum, math.abs(delta[j]))
+		local error = cost()
+		if error < bestError then
+			bestError, bestTurns, bestLengths = error, table.clone(turns), table.clone(lengths)
 		end
-
-		if maximum > maxAngleChange then
-			local damp = maxAngleChange / (maxAngleChange + maximum)
-			for j = 1, dof do
-				delta[j] *= damp
-			end
-
-			maximum *= damp
-		end
-
-		for i = 1, n do
-			local rotation = Vector3.new(delta[3 * i - 2], delta[3 * i - 1], delta[3 * i])
-			if rotation.Magnitude > 1e-30 then
-				basis[i] *= CFrame.fromAxisAngle(rotation.Unit, rotation.Magnitude)
-			end
-		end
-
-		if maximum < 1e-3 and iteration > 11 then
+		if math.abs(before - error) <= tolerance * 0.001 then
 			break
 		end
 	end
-
-	local result = {}
-	for i, b in chain do
-		local raw = matrix.fromCFrame(b.solverBasis)
-		local transpose = CFrame.new(
-			0,
-			0,
-			0,
-			raw[1],
-			raw[5],
-			raw[9],
-			raw[2],
-			raw[6],
-			raw[10],
-			raw[3],
-			raw[7],
-			raw[11]
-		)
-		local delta = transpose * basis[i]
-		result[i] = {
-			delta = delta,
-			deltaMatrix = matrix.fromCFrame(delta),
-			stretch = 1,
-			resultInfluence = 1,
-		}
+	turns, lengths = bestTurns, bestLengths
+	update()
+	if pole and count > 1 and mobility(1, 1) > 0 and mobility(1, 2) > 0 and mobility(1, 3) > 0 then
+		local line = tips[count] - root
+		if line.Magnitude > 1e-7 then
+			local axis = line.Unit
+			local bend = heads[math.max(2, math.ceil(count / 2))] - root
+			local target = pole - root
+			bend -= axis * bend:Dot(axis)
+			target -= axis * target:Dot(axis)
+			if bend.Magnitude > 1e-7 and target.Magnitude > 1e-7 then
+				local angle = math.atan2(axis:Dot(bend:Cross(target)), bend:Dot(target)) + (poleAngle or 0)
+				local worldTurn = CFrame.fromAxisAngle(axis, angle)
+				local base = localRest[1] * initial[1]
+				if matrix.isRigidCFrame(base) then
+					turns[1] = base:Inverse() * worldTurn * base * turns[1]
+				else
+					local raw = matrix.fromCFrame(base)
+					local change = matrix.mul(matrix.mul(matrix.inverse(raw), matrix.fromCFrame(worldTurn)), raw)
+					turns[1] = CFrame.new(0, 0, 0, change[1], change[2], change[3], change[5], change[6], change[7], change[9], change[10], change[11]) * turns[1]
+				end
+			end
+		end
 	end
+	return turns, lengths
+end
 
+local function solveChain(chain, goal, pole, angle, iterations, weights, influence, stretches, softness)
+	if #chain == 0 then
+		return {}
+	end
+	local parents, length = {}, 0
+	for index, segment in ipairs(chain) do
+		parents[index] = index - 1
+		length += segment.length
+		if index > 1 then
+			length += (segment.head - chain[index - 1].head - chain[index - 1].rot.UpVector * chain[index - 1].length).Magnitude
+		end
+	end
+	local amount = math.clamp(influence or 1, 0, 1)
+	local percent = softIk.percent(softness == nil and preferences.get("SoftIKPercent") or softness)
+	if percent < 100 then goal = softIk.goal(chain[1].head, goal, length, percent) end
+	local last = chain[#chain]
+	local targetBlend = chain[1].solverBasis ~= nil and not pole
+	if targetBlend then
+		goal = (last.head + last.rot.UpVector * last.length):Lerp(goal, amount)
+	end
+	local turns, lengths = fitJoints(chain, { { index = #chain, position = goal } }, parents, iterations, weights, stretches, pole, angle)
+	local result, orientation, tail = {}, CFrame.identity, chain[1].head
+	local accumulatedScale, previousScale = 1, 1
+	for index, segment in ipairs(chain) do
+		local previous = chain[index - 1]
+		local oldParent = previous and previous.rot or CFrame.identity
+		local oldTip = previous and previous.head + previous.rot.UpVector * previous.length or segment.head
+		local rest = segment.solverRestBasis or oldParent:Inverse() * segment.rot
+		local start = segment.solverStart or oldParent:VectorToObjectSpace(segment.head - oldTip)
+		local blend = targetBlend and 1 or amount
+		local delta = blend >= 1 and turns[index] or CFrame.identity:Lerp(turns[index], blend)
+		local head = tail + orientation * start * accumulatedScale
+		orientation = orientation * rest * (segment.solverBasis or CFrame.identity) * delta
+		local rawScale = segment.length > 0 and lengths[index] / segment.length or 1
+		accumulatedScale *= 1 + (rawScale / previousScale - 1) * blend
+		previousScale = rawScale
+		local size = segment.length * accumulatedScale
+		tail = head + orientation.UpVector * size
+		result[index] = { head = head, rot = orientation, tail = tail, delta = delta,
+			deltaMatrix = segment.solverBasis and matrix.fromCFrame(delta),
+			stretch = segment.length > 0 and lengths[index] / segment.length or 1,
+			resultInfluence = blend, length = size }
+	end
 	return result
 end
 
-local function solveChain(
-	chain,
-	goalPos,
-	polePos,
-	poleAngle,
-	iterations,
-	weights,
-	influence,
-	stretchWeights,
-	softPercent
-)
-	local n = #chain
-	if n == 0 then
+local function solveTree(chain, goals, iterations, weights)
+	if #chain == 0 then
 		return {}
 	end
-
-	local blenderInput = chain[1].solverBasis ~= nil or stretchWeights ~= nil
-	local nativeChain = chain
-	local NativeVector, NativeFrame = Vector3, CFrame
-	local VectorType = blenderInput and DoubleVector or Vector3
-	local FrameType = blenderInput and DoubleRotation or CFrame
-	local fromFrame = blenderInput and DoubleRotation.matrix or matrix.fromCFrame
-	if blenderInput then
-		chain = {}
-		for i, b in nativeChain do
-			local copy = table.clone(b)
-			copy.head = DoubleVector.new(b.head.X, b.head.Y, b.head.Z)
-			copy.rot = DoubleRotation.read(b.rot)
-			if b.solverBasis then
-				copy.solverBasis = DoubleRotation.read(b.solverBasis)
-			end
-
-			if b.solverRestBasis then
-				copy.solverRestBasis = DoubleRotation.read(b.solverRestBasis)
-			end
-
-			if b.solverStart then
-				copy.solverStart = DoubleVector.new(b.solverStart.X, b.solverStart.Y, b.solverStart.Z)
-			end
-
-			chain[i] = copy
-		end
-
-		goalPos = DoubleVector.new(goalPos.X, goalPos.Y, goalPos.Z)
-		if polePos then
-			polePos = DoubleVector.new(polePos.X, polePos.Y, polePos.Z)
-		end
+	local parents = {}
+	for index, segment in ipairs(chain) do
+		parents[index] = segment.solverParent or 0
 	end
-
-	local rootHead = chain[1].head
-	local restBasis = table.create(n)
-	local originalBasis = table.create(n)
-	local starts = table.create(n)
-	local lengths = table.create(n)
-	local total = 0
-	for i = 1, n do
-		local rValue = chain[i].rot
-		if i == 1 then
-			restBasis[1] = rValue
-			starts[1] = VectorType.zero
-		else
-			local prevR = chain[i - 1].rot
-			local prevTail = chain[i - 1].head + prevR * VectorType.new(0, chain[i - 1].length, 0)
-			restBasis[i] = prevR:Inverse() * rValue
-			starts[i] = prevR:Inverse() * (chain[i].head - prevTail)
-		end
-
-		lengths[i] = chain[i].length
-		if chain[i].solverRestBasis then
-			restBasis[i] = chain[i].solverRestBasis
-			starts[i] = chain[i].solverStart or VectorType.zero
-		end
-
-		total += starts[i].Magnitude + lengths[i]
+	local turns = fitJoints(chain, goals, parents, iterations, weights)
+	local result = {}
+	for index, delta in ipairs(turns) do
+		result[index] = { delta = delta, deltaMatrix = matrix.fromCFrame(delta), stretch = 1, resultInfluence = 1 }
 	end
-
-	local s = total > 0 and 1 / total or 1
-	softPercent =
-		softIk.percent(softPercent == nil and preferences.get("SoftIKPercent") or softPercent)
-
-	if softPercent < 100 then
-		goalPos = softIk.goal(rootHead, goalPos, total, softPercent)
-	end
-
-	local goal = (goalPos - rootHead) * s
-	local pole = nil
-	if polePos then
-		pole = (polePos - rootHead) * s
-	end
-
-	if blenderInput and not pole and influence and influence < 1 then
-		local tip = chain[n].head + chain[n].rot * VectorType.new(0, chain[n].length, 0)
-		goal = ((tip - rootHead) * s):Lerp(goal, math.clamp(influence, 0, 1))
-	end
-
-	local originalLengths = table.create(n)
-	local translationDof = {}
-	local dof = 3 * n
-	local segmentCount = n
-	for i = 1, n do
-		if stretchWeights and (stretchWeights[i] or 0) > 0 then
-			dof += 1
-			translationDof[i] = dof
-			if
-				not weights
-				or (weights[3 * i - 2] or 1) > 0
-				or (weights[3 * i - 1] or 1) > 0
-				or (weights[3 * i] or 1) > 0
-			then
-				segmentCount += 1
-			end
-		end
-	end
-
-	local clampLen = 0
-	for i = 1, n do
-		starts[i] *= s
-		lengths[i] *= s
-		originalLengths[i] = lengths[i]
-		clampLen += starts[i].Magnitude + lengths[i]
-	end
-
-	clampLen /= 2 * segmentCount
-	local basis = table.create(n)
-	for i = 1, n do
-		local initial = chain[i].solverBasis or FrameType.identity
-		originalBasis[i] = initial
-		local hinge = chain[i].solverHinge
-		if hinge then
-			local raw = fromFrame(initial)
-			local angle
-			if hinge == 1 then
-				angle = -math.atan2(raw[7], raw[11])
-			elseif hinge == 2 then
-				angle = 2 * math.atan2(raw[3] - raw[9], raw[1] + raw[6] + raw[11] + 1)
-			else
-				angle = -math.atan2(raw[2], raw[1])
-			end
-
-			initial = FrameType.fromAxisAngle(matrix.axes[hinge], angle)
-		end
-
-		basis[i] = initial
-	end
-
-	local rootLin = FrameType.identity
-	local gs = table.create(n)
-	local glin = table.create(n)
-	local gend = table.create(n)
-
-	local function updateTransform()
-		local curLin = rootLin
-		local curPos = VectorType.zero
-		for i = 1, n do
-			local st = curPos + curLin * starts[i]
-			local lin = curLin * restBasis[i] * basis[i]
-			local en = st + lin * VectorType.new(0, lengths[i], 0)
-			gs[i] = st
-			glin[i] = lin
-			gend[i] = en
-			curLin = lin
-			curPos = en
-		end
-	end
-
-	if pole then
-		updateTransform()
-		local dir = gend[n] - gs[1]
-		local poledir = goal - gs[1]
-		local poleup = pole - gs[1]
-		if dir.Magnitude > 1e-10 and poledir.Magnitude > 1e-10 and poleup.Magnitude > 1e-10 then
-			dir = dir.Unit
-			poledir = poledir.Unit
-			poleup = poleup.Unit
-			local rb = glin[1]
-			local up = rb.RightVector * math.cos(poleAngle) - rb.LookVector * math.sin(poleAngle)
-			local m0 = dir:Cross(up)
-			local p0 = poledir:Cross(poleup)
-			if m0.Magnitude > 1e-10 and p0.Magnitude > 1e-10 then
-				m0 = m0.Unit
-				p0 = p0.Unit
-				local matT = FrameType.fromMatrix(VectorType.zero, m0, m0:Cross(dir), -dir)
-				local polematT = FrameType.fromMatrix(VectorType.zero, p0, p0:Cross(poledir), -poledir)
-				rootLin = polematT * matT:Inverse() * rootLin
-			end
-		end
-	end
-
-	local weight = table.create(dof, 1)
-	local wsqrt = table.create(dof, 1)
-	if weights then
-		for j = 1, 3 * n do
-			local wj = weights[j] or 1
-			weight[j] = wj
-			wsqrt[j] = math.sqrt(wj)
-		end
-	end
-
-	local normWeights = stretchWeights and table.create(dof, 1) or nil
-	for i, index in pairs(translationDof) do
-		local w = math.clamp(stretchWeights[i], 0.01, 1)
-		weight[index], wsqrt[index] = w, math.sqrt(w)
-		normWeights[index] = 100
-	end
-
-	local cols = table.create(dof)
-	local dtheta = table.create(dof, 0)
-	local maxIter = iterations or 500
-	for it = 1, maxIter do
-		updateTransform()
-		local pos = gend[n]
-		local dpos = goal - pos
-		local ln = dpos.Magnitude
-		if ln > clampLen then
-			dpos *= clampLen / ln
-		end
-
-		local idx = 0
-		for i = 1, n do
-			local p = gs[i] - pos
-			local lin = glin[i]
-			idx += 1
-			cols[idx] = p:Cross(lin.RightVector) * wsqrt[idx]
-			idx += 1
-			cols[idx] = p:Cross(lin.UpVector) * wsqrt[idx]
-			idx += 1
-			cols[idx] = p:Cross(-lin.LookVector) * wsqrt[idx]
-			if translationDof[i] then
-				cols[translationDof[i]] = lin.UpVector * wsqrt[translationDof[i]]
-			end
-		end
-
-		local mx = sdlsInvert(cols, dpos, weight, wsqrt, dtheta, normWeights)
-		local limitedLengths = nil
-		if next(translationDof) then
-			limitedLengths = {}
-			for _ = 1, n do
-				local nearestBone, nearestDelta, nearestAbs = nil, 0, math.huge
-				for i, index in pairs(translationDof) do
-					local floorLength = (chain[i].minStretchLength or 0.001) * s
-					if not limitedLengths[i] and lengths[i] + dtheta[index] < floorLength then
-						local delta = floorLength - lengths[i]
-						if math.abs(delta) < nearestAbs then
-							nearestBone, nearestDelta, nearestAbs = i, delta, math.abs(delta)
-						end
-					end
-				end
-
-				if not nearestBone then
-					break
-				end
-
-				local index = translationDof[nearestBone]
-				limitedLengths[nearestBone] = lengths[nearestBone] + nearestDelta
-				dpos -= cols[index] * nearestDelta
-				cols[index] = VectorType.zero
-				mx =
-					math.max(nearestAbs, sdlsInvert(cols, dpos, weight, wsqrt, dtheta, normWeights))
-			end
-		end
-
-		for i = 1, n do
-			local dx = dtheta[3 * i - 2]
-			local dy = dtheta[3 * i - 1]
-			local dz = dtheta[3 * i]
-			local th = math.sqrt(dx * dx + dy * dy + dz * dz)
-			if th > 1e-30 then
-				basis[i] *= FrameType.fromAxisAngle(VectorType.new(dx / th, dy / th, dz / th), th)
-			end
-
-			if translationDof[i] then
-				lengths[i] = limitedLengths[i] or lengths[i] + dtheta[translationDof[i]]
-			end
-		end
-
-		if mx < 1e-3 and it > 11 then
-			break
-		end
-	end
-
-	if pole then
-		basis[1] = restBasis[1]:Inverse() * rootLin * restBasis[1] * basis[1]
-	end
-
-	for i = 1, n do
-		if chain[i].solverBasis then
-			local raw = fromFrame(originalBasis[i])
-			local transpose = FrameType.new(
-				0,
-				0,
-				0,
-				raw[1],
-				raw[5],
-				raw[9],
-				raw[2],
-				raw[6],
-				raw[10],
-				raw[3],
-				raw[7],
-				raw[11]
-			)
-			basis[i] = transpose * basis[i]
-		end
-	end
-
-	local resultInfluence = (pole or not blenderInput) and math.clamp(influence or 1, 0, 1) or 1
-	if resultInfluence < 1 then
-		for i = 1, n do
-			basis[i] = FrameType.identity:Lerp(basis[i], resultInfluence)
-		end
-	end
-
-	local out = table.create(n)
-	local curRot = nil
-	local curTail = nil
-	local previousStretch, accumulatedStretch = 1, 1
-	for i = 1, n do
-		local rawStretch = originalLengths[i] > 0 and lengths[i] / originalLengths[i] or 1
-		local relativeStretch = previousStretch > 0 and rawStretch / previousStretch or 1
-		local parentStretch = accumulatedStretch
-		accumulatedStretch *= 1 + (relativeStretch - 1) * resultInfluence
-		local newHead
-		local newRot
-		if i == 1 then
-			newRot = restBasis[1] * basis[1]
-			newHead = rootHead
-		else
-			local prevRPre = chain[i - 1].rot
-			local prevTailPre = chain[i - 1].head
-				+ prevRPre * VectorType.new(0, chain[i - 1].length, 0)
-			local startU = prevRPre:Inverse() * (chain[i].head - prevTailPre)
-			newHead = curTail + curRot * startU * parentStretch
-			newRot = curRot * restBasis[i] * basis[i]
-		end
-
-		curRot = newRot
-		curTail = newHead + newRot * VectorType.new(0, chain[i].length * accumulatedStretch, 0)
-		out[i] = {
-			head = newHead,
-			rot = newRot,
-			tail = curTail,
-			delta = basis[i],
-			deltaMatrix = chain[i].solverBasis and fromFrame(basis[i]),
-			stretch = rawStretch,
-			resultInfluence = resultInfluence,
-			length = chain[i].length * accumulatedStretch,
-		}
-		previousStretch = rawStretch
-	end
-
-	if blenderInput then
-		for _, r in out do
-			for _, key in { "head", "tail" } do
-				local v = r[key]
-				r[key] = NativeVector.new(v.X, v.Y, v.Z)
-			end
-
-			r.rot = DoubleRotation.native(r.rot)
-			r.delta = DoubleRotation.native(r.delta)
-		end
-	end
-
-	return out
+	return result
 end
 
 local function worldOfClean(inst, dirty)

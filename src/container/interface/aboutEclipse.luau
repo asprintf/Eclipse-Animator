@@ -364,22 +364,14 @@ function about.createWelcome(parent, onClose)
 
 	local width = game:GetService("TextService")
 		:GetTextSize(from.Text, 12, Enum.Font.RobotoMono, Vector2.new(432, 18)).X
-	local iconX = 14 + width + 5
-	tool.make("ImageLabel", card, "BlenderIcon", {
-		Image = "rbxassetid://93204150139908",
-		Position = UDim2.fromOffset(iconX, 156),
-		Size = UDim2.fromOffset(18, 18),
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 12,
-	})
-	local blender = label("Blender", "Blender", iconX + 22, 158, 65, 18, true)
+	local wordX = 14 + width + 5
+	local blender = label("Blender", "Blender", wordX, 158, 65, 18, true)
 	blender.TextSize = 12
 	blender:SetAttribute("ThemeTxt", nil)
 	blender.TextColor3 = Color3.fromRGB(234, 118, 0)
 	local wordWidth = game:GetService("TextService")
 		:GetTextSize("Blender", 12, Enum.Font.RobotoMono, Vector2.new(100, 18)).X
-	local pathX = iconX + 22 + wordWidth + 5
+	local pathX = wordX + wordWidth + 5
 	local preferences = label(
 		"PreferencesPath",
 		"then go to Settings > Preferences",
@@ -392,7 +384,7 @@ function about.createWelcome(parent, onClose)
 	preferences.TextSize = 12
 	label(
 		"BlenderInstructions",
-		"and ENABLE the top 3 orange blender features for familiarity.",
+		"Open Blender Familiar to adjust the orange preferences.",
 		14,
 		178,
 		432,
