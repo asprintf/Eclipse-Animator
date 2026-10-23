@@ -61,13 +61,7 @@ local function readEasing(obj, moon)
 end
 
 return function(animationInstance: KeyframeSequence, motorMap)
-	if animationInstance == nil then
-		error("AnimationInstance can't be nil")
-	end
-
-	if typeof(animationInstance) ~= "Instance" then
-		return {}
-	end
+	assert(typeof(animationInstance) == "Instance" and animationInstance:IsA("KeyframeSequence"), "Pose decoding requires a saved KeyframeSequence.")
 
 	local moon = not (
 		animationInstance:GetAttribute("EclipsePoseSpace")

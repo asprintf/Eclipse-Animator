@@ -396,7 +396,7 @@ function exporter.open()
 		end
 
 		task.defer(function()
-			local root, launcher
+			local root, launcher, runtimeNotice
 			local ok, message = xpcall(function()
 				require("bake").withExportLock(refs, options, function()
 					root, launcher = package.build(refs, options, function(text)
@@ -405,7 +405,7 @@ function exporter.open()
 						end
 					end)
 					assert(not window.closed, "Export cancelled because the window was closed")
-					package.install(root, launcher)
+					runtimeNotice = select(3, package.install(root, launcher))
 				end)
 			end, debug.traceback)
 			window.busy = false
@@ -427,7 +427,7 @@ function exporter.open()
 			if not window.closed then
 				exportText.Text = "EXPORT CUTSCENE"
 				status.Text = ok
-						and ("Exported " .. exportName .. " to EclipseCutscenes. " .. (mode == "Scripting" and "Open its README for the scripting API." or "Press Play in Studio to try " .. "the game button" .. "."))
+						and (runtimeNotice and runtimeNotice ~= "" and ("Exported " .. exportName .. ". " .. runtimeNotice) or ("Exported " .. exportName .. " to EclipseCutscenes. " .. (mode == "Scripting" and "Open its README for the scripting API." or "Press Play in Studio to try " .. "the game button" .. ".")))
 					or exporter.errorMessage(message)
 				if not ok then
 					warn("Eclipse Module Exporter: " .. tostring(message))

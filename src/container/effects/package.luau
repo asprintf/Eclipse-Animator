@@ -502,66 +502,205 @@ local function version()
 	return runtimeVersion
 end
 
-function packageValue.installRuntime(folder)
-	local current = version()
-	local existing = folder:FindFirstChild(runtimeName)
-	if
-		existing
-		and existing:IsA("ModuleScript")
-		and existing:GetAttribute("EclipseRuntime") == current
-	then
-		return existing, false
+local retiredRuntimes = {
+	["08d331ad6821068d"] = true,
+	["2ed587a0d4a6ceac"] = true,
+	["5a3c473e98b6710e"] = true,
+	["63aa105a81a2957a"] = true,
+	["64dad7292c4ba33d"] = true,
+	["693bb3a4a3482a34"] = true,
+	["7d3b8ca5f4c04331"] = true,
+	["7e9770fb261bfbfb"] = true,
+	["804973c7e2cd5f9b"] = true,
+	["8cc86fab95aee5cb"] = true,
+	["a685e139a1c13389"] = true,
+	["c3d26ea898234130"] = true,
+	["c5cc30276c2b36ab"] = true,
+	["c913bd411b77c961"] = true,
+	["d43b1ce65d07500e"] = true,
+	["fc6dd476d5d8fc32"] = true,
+	["fc9a35dbb2a2ddc3"] = true,
+}
+
+local function runtimeFingerprint(root)
+	if not root:IsA("ModuleScript") or root.Name ~= runtimeName then
+		return nil
 	end
 
-	assert(
-		not existing or existing:GetAttribute("EclipseRuntime"),
-		"ReplicatedStorage.EclipseCutscenes."
-			.. runtimeName
-			.. " is taken by something that is not the Eclipse runtime. Move it and export again."
-	)
+	local nodes = {}
+	local function visit(object, path)
+		if object.Name == "TheFix" or nodes[path] then
+			return false
+		end
+		if not object:IsA("ModuleScript") and not object:IsA("Folder") then
+			return false
+		end
+		if #object:GetTags() > 0 then
+			return false
+		end
+		for name in object:GetAttributes() do
+			if object ~= root or name ~= "EclipseRuntime" then
+				return false
+			end
+		end
+		if object:IsA("ModuleScript") then
+			local ok, source = pcall(editor.GetEditorSource, editor, object)
+			if not ok or source ~= object.Source then
+				return false
+			end
+		end
+		nodes[path] = object
+		for _, child in object:GetChildren() do
+			if not visit(child, path == "" and child.Name or path .. "/" .. child.Name) then
+				return false
+			end
+		end
+		return true
+	end
+	if not visit(root, "") then
+		return nil
+	end
+
+	local paths = {}
+	for path in nodes do
+		table.insert(paths, path)
+	end
+	table.sort(paths)
+	local first, second = 7, 11
+	local function hash(value)
+		local text = tostring(#value) .. ":" .. value
+		for index = 1, #text do
+			local byte = text:byte(index)
+			first = (first * 31 + byte) % 4294967296
+			second = (second * 131 + byte) % 4294967296
+		end
+	end
+	for _, path in paths do
+		local object = nodes[path]
+		hash(path)
+		hash(object.ClassName)
+		hash(object:IsA("ModuleScript") and object.Source:gsub("\r\n", "\n") or "")
+	end
+	return string.format("%08x%08x", first, second)
+end
+
+local function cleanRuntimeBackups()
+	local removed, retained = 0, {}
+	for _, folder in game:GetService("ServerStorage"):GetChildren() do
+		if folder:IsA("Folder") and folder:GetAttribute("EclipseRuntimeBackup") == true then
+			for _, child in folder:GetChildren() do
+				local fingerprint = runtimeFingerprint(child)
+				if child:GetAttribute("EclipseRuntime") and fingerprint and retiredRuntimes[fingerprint] then
+					child:Destroy()
+					removed += 1
+				else
+					table.insert(retained, child:GetFullName())
+				end
+			end
+			local plain = #folder:GetTags() == 0
+			for name in folder:GetAttributes() do
+				if name ~= "EclipseRuntimeBackup" then
+					plain = false
+				end
+			end
+			if plain and #folder:GetChildren() == 0 then
+				folder:Destroy()
+			end
+		end
+	end
+	local message = removed > 0 and string.format("Removed %d old runtime backup(s).", removed) or ""
+	if #retained > 0 then
+		local notice = "Old runtime backups with edits or unrecognized contents were kept. Review them in ServerStorage before deleting them: " .. table.concat(retained, ", ")
+		warn("Eclipse: " .. notice)
+		message ..= (message ~= "" and " " or "") .. "Edited or unrecognized runtime backups were kept; see Output."
+	end
+	return message
+end
+
+local function finishRuntimeCleanup()
+	local ok, message = pcall(cleanRuntimeBackups)
+	if ok then
+		return message
+	end
+	warn("Eclipse: The cutscene was exported, but old runtime backup cleanup could not finish: " .. tostring(message))
+	return "Old runtime backup cleanup could not finish; see Output."
+end
+
+local function stageRuntime(folder)
+	local current = version()
+	local existing = folder:FindFirstChild(runtimeName)
+	if existing and existing:IsA("ModuleScript") and existing:GetAttribute("EclipseRuntime") == current then
+		return existing, false, function() end, function() end
+	end
+	local existingFingerprint
+	if existing then
+		existingFingerprint = runtimeFingerprint(existing)
+		assert(
+			existing:GetAttribute("EclipseRuntime") and existingFingerprint and retiredRuntimes[existingFingerprint],
+			"EclipseCutsceneRuntime has edits or an unknown build. Save it outside this place, remove it from EclipseCutscenes, then export again. Nothing was replaced."
+		)
+	end
 	assert(sourcesModule[runtimeEntry], "The runtime entry module is missing")
 	local entry = module(nil, runtimeName, unwrap(runtimeEntry, sourcesModule[runtimeEntry]))
+	local detached = false
 	local ok, message = xpcall(function()
 		for name, source in sourcesModule do
 			if name == runtimeEntry then
 				continue
 			end
-
 			local pieces = string.split(name, "/")
 			local parent = entry
 			for index = 1, #pieces - 1 do
 				local child = parent:FindFirstChild(pieces[index])
 				if not child then
 					child = Instance.new("Folder")
-
 					child.Name = pieces[index]
 					child.Parent = parent
 				end
-
 				parent = child
 			end
-
 			module(parent, pieces[#pieces], unwrap(name, source))
 		end
-
 		entry:SetAttribute("EclipseRuntime", current)
+		assert(folder:FindFirstChild(runtimeName) == existing, "The runtime changed during export. Try exporting again.")
+		if existing then
+			assert(runtimeFingerprint(existing) == existingFingerprint, "The runtime was edited during export. Export cancelled to preserve the edits.")
+			existing.Parent = nil
+			detached = true
+		end
+		entry.Parent = folder
 	end, debug.traceback)
-	if not ok then
+	local function rollback()
 		entry:Destroy()
+		if existing and detached then
+			existing.Parent = folder
+		end
+	end
+	if not ok then
+		rollback()
 		error(message, 2)
 	end
-
-	if existing then
-		local backup = Instance.new("Folder")
-
-		backup.Name = unique(game:GetService("ServerStorage"), "Eclipse Runtime Backups")
-		backup:SetAttribute("EclipseRuntimeBackup", true)
-		backup.Parent = game:GetService("ServerStorage")
-		existing.Parent = backup
+	local function commit()
+		if existing then
+			if runtimeFingerprint(existing) == existingFingerprint then
+				existing:Destroy()
+			else
+				local storage = game:GetService("ServerStorage")
+				local backup = Instance.new("Folder")
+				backup.Name = unique(storage, "Eclipse Runtime Backups")
+				backup:SetAttribute("EclipseRuntimeBackup", true)
+				existing.Parent = backup
+				backup.Parent = storage
+			end
+		end
 	end
+	return entry, true, commit, rollback
+end
 
-	entry.Parent = folder
-	return entry, true
+function packageValue.installRuntime(folder)
+	local entry, changed, commit = stageRuntime(folder)
+	commit()
+	return entry, changed, finishRuntimeCleanup()
 end
 
 local codeBindings = [==[
@@ -1305,6 +1444,7 @@ function packageValue.install(root, proposed)
 
 	local created
 	local handler
+	local commit, rollback
 	local ok, message = xpcall(function()
 		if not folder then
 			folder = Instance.new("Folder")
@@ -1314,7 +1454,7 @@ function packageValue.install(root, proposed)
 			created = folder
 		end
 
-		packageValue.installRuntime(folder)
+		commit, rollback = select(3, stageRuntime(folder))
 		root.Parent = folder
 		if proposed then
 			handler = packageValue.installHandler(proposed)
@@ -1323,6 +1463,9 @@ function packageValue.install(root, proposed)
 
 	if not ok then
 		root.Parent = nil
+		if rollback then
+			rollback()
+		end
 		if created then
 			created:Destroy()
 		end
@@ -1330,7 +1473,8 @@ function packageValue.install(root, proposed)
 		error(message, 2)
 	end
 
-	return root, handler
+	commit()
+	return root, handler, finishRuntimeCleanup()
 end
 
 return packageValue

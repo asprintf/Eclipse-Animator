@@ -1,6 +1,7 @@
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("container").requireModule)
+local shake = require("shake")
 
 local http = game:GetService("HttpService")
 local run = game:GetService("RunService")
@@ -512,13 +513,7 @@ function effects.shake(time, exporting, camera)
 			speed
 		)
 
-		local function noise(axis)
-			return math.noise(phase, seed * 0.017 + axis * 17.1, axis * 0.73) * 2
-		end
-
-		local position = Vector3.new(noise(1), noise(2), noise(3)) * (strength * 0.15)
-		local rotation = Vector3.new(noise(4), noise(5), noise(6)) * math.rad(strength * 1.5)
-		result *= CFrame.new(position) * CFrame.Angles(rotation.X, rotation.Y, rotation.Z)
+		result *= shake.offset(seed, phase, Vector3.one * (strength * 0.15), Vector3.one * math.rad(strength * 1.5))
 	end
 
 	return result

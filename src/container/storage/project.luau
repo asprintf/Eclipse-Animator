@@ -21,7 +21,7 @@ local config = require("config")
 local ui = require("ui")
 local notification = require("notification")
 local windowFx = require("windowFx")
-local AnimationTrack = require("AnimationTrack")
+local PreviewClip = require("PreviewClip")
 local history = require("history")
 local workBudget = require("workBudget")
 local motorMath = require("motorMath")
@@ -42,7 +42,7 @@ local membership = require("membership")
 local confirm = require("confirm")
 local AnimationList = require("AnimationList")
 
-local previewGroup = AnimationTrack.previewGroup()
+local previewGroup = PreviewClip.clock()
 local animationList
 
 local function clearRetainedData()
@@ -174,7 +174,7 @@ local function releaseSettled(rig, track)
 	previewSettled[rig] = nil
 	if snapshot then
 		if track then
-			local delta = track:GetPreviewPlacementDelta()
+			local delta = track:placementDelta()
 			local frames = snapshot.frames
 			snapshot = table.clone(snapshot)
 			snapshot.frames = {}
@@ -214,8 +214,7 @@ local function stopRigPreview(rig)
 	AnimationList.setPreview(button, false)
 	if anim then
 		pcall(function()
-			anim:Stop()
-			anim:Destroy()
+			anim:close()
 		end)
 	end
 
@@ -249,10 +248,7 @@ local function stopAllAnimations()
 	for rig, anim in pairs(stateModule.currentAnimations) do
 		if anim then
 			pcall(function()
-				anim:Stop()
-			end)
-			pcall(function()
-				anim:Destroy()
+				anim:close()
 			end)
 		end
 
@@ -358,12 +354,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 		warn("[Eclipse] Rest pose check before preview: " .. tostring(snapshot))
 	end
 
-	local animInstance = AnimationTrack.new(rig, keyframeSequence)
-	animInstance.Speed = 1
-	animInstance.Weight = 1
-	animInstance.EndHoldDuration = 1
-	animInstance.Looped = keyframeSequence.Loop
-	animInstance.AutoReplayNonLooped = true
+	local animInstance = PreviewClip.new(rig, keyframeSequence)
 
 	stateModule.currentAnimations[rig] = animInstance
 	previewConnections[rig] = {
@@ -381,7 +372,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 	stateModule.currentPlayButton = clickedButton
 	AnimationList.setPreview(clickedButton, true, keyframeSequence)
 
-	animInstance.Stopped:Connect(function()
+	animInstance.onClosed = function()
 		if stateModule.currentAnimations[rig] == animInstance then
 			disconnectPreview(rig)
 			stateModule.currentAnimations[rig] = nil
@@ -400,9 +391,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 				stateModule.currentPlayButton = nil
 			end
 		end
-	end)
-
-	animInstance.Ended:Connect(function() end)
+	end
 	previewGroup:restart(stateModule.currentAnimations)
 end
 

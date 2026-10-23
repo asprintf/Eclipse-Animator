@@ -460,7 +460,7 @@ local optionsValue = {
 	{
 		key = "GraphAutoSmoothing",
 		label = "Auto Smoothing",
-		tip = "Blender's Continuous Acceleration for auto handles. keeps curves smooth through every key. turn off for the old per-key handles.",
+		tip = "Smooths automatic handles using neighboring key slopes. Turn off to use each key's own handles.",
 	},
 	{
 		key = "CamTargetParentButton",

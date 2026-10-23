@@ -297,7 +297,7 @@ function helperMenu.init()
 
 		local playing = state.currentAnimations[rig]
 		if playing then
-			playing:Stop()
+			playing:close()
 		end
 
 		local recording

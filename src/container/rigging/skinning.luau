@@ -6,6 +6,7 @@ local assetService = game:GetService("AssetService")
 local meshAccess = require("meshAccess")
 local binding = require("binding")
 local m = require("m")
+local normalTransport = require("normalTransport")
 local skinning = {}
 local identity = m.identity()
 local sourceAttribute = "EclipseArmatureSkinOriginalMesh"
@@ -191,6 +192,13 @@ local function prepareNormals(state, definition)
 
 		for _, i in data.next do
 			table.insert(group.next, state.vertices[i + 1])
+		end
+
+		if data.custom and data.custom[1] ~= 0 or data.custom_vector then
+			local previous, following = {}, {}
+			for i, vertex in group.previous do previous[i] = vertex.localPosition end
+			for i, vertex in group.next do following[i] = vertex.localPosition end
+			group.authoredNormal = normalTransport.bind(Vector3.new(unpack(restNormal)), v.localPosition, previous, following)
 		end
 
 		table.insert(v.normalGroups, group)
@@ -444,50 +452,10 @@ local function updateNormals(state, dirty, generation)
 			end
 
 			normal = unit(normal)
-			local custom = group.data.custom
-			if custom and custom[1] ~= 0 then
-				local ref, other = after[1], before[#before]
-				local dr, ds = ref:Dot(normal), other:Dot(normal)
-				if math.abs(dr) < 0.9999 and math.abs(ds) < 0.9999 then
-					local alpha
-					if #before == 1 then
-						alpha = (angle(dr) + angle(ds)) * 0.5
-					else
-						alpha = 0
-						for _, v in after do
-							alpha += angle(v:Dot(normal))
-						end
-
-						local count = #after
-						if group.previous[#before] ~= group.next[1] then
-							alpha += angle(ds)
-							count += 1
-						end
-
-						alpha /= count
-					end
-
-					ref = unit(ref - normal * dr)
-					local ortho = unit(normal:Cross(ref))
-					other = unit(other - normal * ds)
-					local dot = ref:Dot(other)
-					local beta = math.pi * 2
-					if dot < 0.9999 then
-						beta = angle(dot)
-						if ortho:Dot(other) < 0 then
-							beta = math.pi * 2 - beta
-						end
-					end
-
-					local af, bf = custom[1] / 32767, custom[2] / 32767
-					alpha = (af > 0 and alpha or math.pi * 2 - alpha) * af
-					beta = (bf > 0 and beta or math.pi * 2 - beta) * bf
-					normal = normal * math.cos(alpha)
-						+ ref * (math.sin(alpha) * math.cos(beta))
-						+ ortho * (math.sin(alpha) * math.sin(beta))
-				end
-			elseif group.data.custom_vector then
-				normal = Vector3.new(unpack(group.data.custom_vector))
+			if group.authoredNormal then
+				for i, vertex in group.previous do before[i] = vertex.localPosition end
+				for i, vertex in group.next do after[i] = vertex.localPosition end
+				normal = normalTransport.evaluate(group.authoredNormal, p, before, after)
 			end
 
 			group.normal = normalPoint(state.normalInverse, normal)

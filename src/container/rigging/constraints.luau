@@ -34,33 +34,10 @@ local function rotationBetween(a, b)
 	return CFrame.fromAxisAngle(axis.Unit, math.atan2(sine, dot))
 end
 
-local function dampedTrackRotation(owner, dir, index, sign)
-	local current = m.column(owner, index) * sign
-
-	if current.Magnitude < 1e-9 then
-		current = m.axes[index] * sign
-	end
-
-	local a, b = current.Unit, dir.Unit
-	local dot = math.clamp(a:Dot(b), -1, 1)
-	local axis = a:Cross(b)
-	local sine = axis.Magnitude
-	if sine < 1.1920928955078125e-7 then
-		if dot >= 0 then
-			return CFrame.identity
-		end
-
-		local nextIndex = index % 3 + 1
-		local nextSign = index == 3 and -sign or sign
-		axis = a:Cross(m.column(owner, nextIndex) * nextSign)
-		if axis.Magnitude < 1e-9 then
-			return CFrame.identity
-		end
-
-		return CFrame.fromAxisAngle(axis.Unit, math.pi)
-	end
-
-	return CFrame.fromAxisAngle(axis.Unit, math.atan2(sine, dot))
+local function dampedTrackRotation(owner, direction, index, sign)
+	local axis = m.column(owner, index)
+	if axis.Magnitude < 1e-9 then axis = m.axes[index] end
+	return rotationBetween(axis * sign, direction)
 end
 
 local function enumAxis(value, default)

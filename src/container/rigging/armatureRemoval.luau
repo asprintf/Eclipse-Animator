@@ -27,7 +27,7 @@ function removal.remove(rig, arm)
 	raw.Playing = false
 	local animation = state.currentAnimations and state.currentAnimations[rig]
 	if animation then
-		animation:Stop()
+		animation:close()
 	end
 
 	local parent = arm.Parent
