@@ -182,7 +182,7 @@ function converter.build(data, rig)
 					local wire = Instance.new("WireframeHandleAdornment")
 					wire.Name = selected and "XRayEdgesSelect" or "XRayEdges"
 					wire.Adornee, wire.AlwaysOnTop, wire.ZIndex, wire.Visible =
-						anchor, true, 1, not selected
+						anchor, presentation.inFront, 1, not selected
 					wire.Color3 = anchor:GetAttribute(selected and "SelectColor" or "BoneColor")
 					wire.Parent = anchor
 				end
@@ -311,6 +311,12 @@ function converter.restoreShapes(arm, data)
 			end
 
 			local presentation = visibility[bone.id] or {}
+			for _, name in { "XRayEdges", "XRayEdgesSelect" } do
+				local wire = anchor:FindFirstChild(name)
+				if wire then
+					wire.AlwaysOnTop = presentation.inFront ~= false
+				end
+			end
 			anchor:SetAttribute("EclipseArmatureControl", presentation.control)
 			if not presentation.control then
 				anchor:SetAttribute("Hidden", true)

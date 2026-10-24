@@ -701,30 +701,7 @@ local function boot(plugin)
 		SetSetting = data.queueInteractiveSetting,
 		CanRetry = data.canRetryInteractiveSettings,
 	})
-	local stopQe = preferences.subscribe(function(key, value, previous)
-		if key ~= "DisableCameraQE" or not value or previous == true then
-			return
-		end
 
-		local ok, message = shortcuts.setMany({
-			JumpKeyframeLeft = { Key = "Q", Modifiers = {} },
-			JumpKeyframeRight = {
-				Key = "E",
-				Modifiers = {},
-			},
-		}, true)
-		local notify = require("notification")
-		if ok then
-			notify.show(
-				"KEYBINDS UPDATED",
-				"Jump Keyframes Left and Jump Keyframes Right keybinds changed to Q/E",
-				4
-			)
-		else
-			notify.show("KEYBINDS NEED ATTENTION", message, 4)
-		end
-	end)
-	ui.EclipseGUI.Destroying:Once(stopQe)
 	initModule("savedDefaults", { GetSetting = data.getSetting, SetSetting = data.setSetting })
 	initModule("keybindsEditor", { ScreenGui = ui.EclipseGUI })
 	ui.EclipseGUI.Destroying:Once(keybindsEditor.close)

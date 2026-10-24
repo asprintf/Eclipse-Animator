@@ -333,7 +333,9 @@ function snapshot.new(rigs, raw, surfaces)
 			for key, value in row do
 				if key ~= "CFrame" and key ~= "WorldPivot" then
 					attempt(function()
-						object[key] = value[1]
+						if object[key] ~= value[1] then
+							object[key] = value[1]
+						end
 					end)
 				end
 			end

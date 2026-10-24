@@ -239,7 +239,7 @@ function poseSpace.rebaseKey(key, source, target, timeline, ratio)
 
 				for _, side in { "In", "Out" } do
 					if point[side] then
-						point[side][2] = point[side][2] * factor + shift
+						point[side][2] *= factor
 					end
 				end
 

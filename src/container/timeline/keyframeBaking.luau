@@ -171,6 +171,11 @@ local function getCachedMotorList(rig)
 		end
 	end
 
+	local master = require("masterControl").get(rig)
+	if entry.master ~= master then
+		entry.master = master
+		entry.list = nil
+	end
 	if not entry.list then
 		entry.list = parenting.collectMotors(rig)
 	end
@@ -1761,7 +1766,9 @@ return function(Timeline)
 			module("nativeJoints").flush(target, nativeJointWorld)
 		end
 
-		targetValue.appliedChildren(descendants, time, evaluator)
+		if not onlyRig then
+			targetValue.appliedChildren(descendants, time, evaluator)
+		end
 		local lastCFrames = module("state").lastCFrames
 		for _, motor in descendants do
 			lastCFrames[motor] = motor.C0

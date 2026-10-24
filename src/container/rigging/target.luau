@@ -630,6 +630,41 @@ function targetValue.dependsOn(object, motor, time)
 	return visit(object)
 end
 
+local samplingProperties = {}
+
+local function propertyWorld(object, time)
+	if not object:IsA("BasePart") or samplingProperties[object] then
+		return nil
+	end
+	local properties = require("properties")
+	for _, motor in properties.list(object, true, true) do
+		if motor.PropertyId ~= "CFrame" or motor:GetAttribute("EclipseDisabled") then
+			continue
+		end
+		local bucket = raw.Keyframes[motor]
+		if not next(bucket or {}) then
+			continue
+		end
+		samplingProperties[object] = true
+		local ok, value = pcall(function()
+			if targetValue.hasChild(bucket) then
+				return targetValue.childWorld(time, bucket, function(key)
+					return properties.decode(motor, key.C0, key.PropertyValue)
+				end)
+			end
+			local timeline = state.Timeline
+			local loopEnd = timeline and timeline:IsLooping() and timeline:GetPlaybackEndTime() or nil
+			return properties.evaluate(motor, bucket, time, loopEnd)
+		end)
+		samplingProperties[object] = nil
+		if not ok then
+			error(value, 0)
+		end
+		return value
+	end
+	return nil
+end
+
 function targetValue.linkWorld(link, time, worldAt)
 	if typeof(link) ~= "table" or link.world == true then
 		return CFrame.identity
@@ -642,6 +677,7 @@ function targetValue.linkWorld(link, time, worldAt)
 
 	local motor = raw.MotorByPart[object]
 	local world = motor and worldAt and worldAt(motor, time)
+		or propertyWorld(object, time)
 		or rigidWorld(object, time, worldAt)
 		or object:IsA("Bone") and object.TransformedWorldCFrame
 		or object.CFrame

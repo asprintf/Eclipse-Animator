@@ -1470,6 +1470,7 @@ local function finishPole(saved, cancel)
 	local before = saved.poleDisplayOffset
 	local attribute = saved.poleAttribute
 	local after = control:GetAttribute(attribute)
+	saved.ikChain.poleSolveOffset = saved.poleSolveOffset
 
 	local function apply(value)
 		control:SetAttribute(attribute, value)
@@ -1489,6 +1490,7 @@ local function finishPole(saved, cancel)
 		return true
 	end
 
+	apply(after)
 	refs.State.currentProjectSaved = false
 	history.record(
 		function()
@@ -1691,6 +1693,8 @@ function editor.editPole(kind)
 	saved.poleEditing = true
 	saved.controlKind = kind
 	saved.ikChain = chain
+	saved.poleSolveOffset = chain.poleSolveOffset
+	chain.poleSolveOffset = limbIk.poleSolveOffset(chain) or false
 	saved.poleAttribute = kind == "pole" and "EclipsePolePivotOffset" or "EclipseGrabOffset"
 	saved.poleControl = control
 	saved.poleDisplayOffset = control:GetAttribute(saved.poleAttribute)
@@ -1702,6 +1706,7 @@ function editor.editPole(kind)
 	saved.frame = refs.State.Timeline:TimeToFrame(time)
 	saved.original = saved.poleFrame:PointToObjectSpace(limbIk.controlFrame(chain, kind).Position)
 	saved.current = saved.original
+	saved.previewed = saved.current
 	saved.motors, saved.undo, saved.redo = {}, {}, {}
 	saved.delta = Vector3.zero
 	refs.State.Axis:SetPlaybackHidden(true)
@@ -1745,6 +1750,12 @@ function editor.setPolePosition(world)
 	end
 
 	session.awayFromFrame = nil
+	if
+		session.previewed == session.current
+		and world == session.poleFrame:PointToWorldSpace(session.current)
+	then
+		return true
+	end
 	session.current = session.poleFrame:PointToObjectSpace(world)
 	if session.previewed == session.current then
 		return true

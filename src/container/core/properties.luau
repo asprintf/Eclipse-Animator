@@ -877,10 +877,7 @@ function tracksValue.folder(rig, create)
 		folders[rig] = folder
 		owners[folder] = rig
 		hooks[rig] = rig.Destroying:Once(function()
-			folders[rig] = nil
-			owners[folder] = nil
 			hooks[rig] = nil
-			folder:Destroy()
 		end)
 	end
 
@@ -1104,16 +1101,18 @@ function tracksValue.setValue(motor, value)
 		end
 	elseif (rig:IsA("Model") and rig.Parent ~= game) and id == "CFrame" then
 		value = require("rigPose").modelPivot(rig, value)
-		if require("boundMotion").apply(rig, value) then
-			return
-		end
-		if rig:GetPivot() ~= value then
-			if EventDependencies.isPosing() then
-				EventDependencies.poseModel(rig, "pivot", value)
-			else
-				rig:PivotTo(value)
+		require("armatureRuntime").withPlacement(rig, function()
+			if require("boundMotion").apply(rig, value) then
+				return
 			end
-		end
+			if rig:GetPivot() ~= value then
+				if EventDependencies.isPosing() then
+					EventDependencies.poseModel(rig, "pivot", value)
+				else
+					rig:PivotTo(value)
+				end
+			end
+		end)
 	else
 		if id == "CFrame" and rig:IsA("BasePart") and require("boundMotion").apply(rig, value) then
 			return
@@ -1582,7 +1581,7 @@ local function activePropertyBucket(motor, bucket)
 end
 
 function tracksValue.evaluate(motor, bucket, time, loopEnd)
-	bucket = activePropertyBucket(motor, require("simulationCache").active(bucket))
+	bucket = activePropertyBucket(motor, require("policy").activeBucket(bucket))
 	local previous, following
 	local index = interp.index(bucket)
 	if index then
@@ -2129,6 +2128,9 @@ end
 function tracksValue.forget()
 	for _, hook in hooks do
 		hook:Disconnect()
+	end
+	for _, folder in folders do
+		folder:Destroy()
 	end
 
 	table.clear(hooks)

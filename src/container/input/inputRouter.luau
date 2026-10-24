@@ -24,10 +24,6 @@ local nativeRight = false
 local pointerInput
 local yieldNative
 local allowed
-local betaOk, betaEnabled = pcall(function()
-	return settings():GetFFlag("NewCameraControls")
-end)
-local nativeCamera = betaOk and betaEnabled == true
 
 local function arrowHeld()
 	return inputService:IsKeyDown(Enum.KeyCode.Left)
@@ -131,11 +127,7 @@ local function needsKeyboardGuard()
 	end
 
 	local current = drag or parked
-	if movementHeld() and (
-		preferences.get("DisableCameraWASD") == true
-		or preferences.get("DisableCameraQE") == true
-		or current and current.keyboardGuard
-	) then
+	if movementHeld() and current and current.keyboardGuard then
 		return true
 	end
 
@@ -162,12 +154,11 @@ local function needsKeyboardGuard()
 end
 
 local function nativeHeld()
-	return not (drag and drag.fly)
-		and not (parked and preferences.get("BlenderCameraBeta"))
+	return not (drag and drag.fly and not drag.yieldOnRelease)
 		and not needsKeyboardGuard()
 		and (
 			nativeRight
-			or not nativeCamera and inputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+			or inputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 		)
 end
 
@@ -452,6 +443,11 @@ local function ensureCursor()
 	cursor = cursorModule.create(layer)
 end
 
+local function guardingArrows(current)
+	return current.keyboardOnly and arrowHeld() and not uiHeld()
+		and not (focusModule.isActive and focusModule.isActive())
+end
+
 local function applyPose(current)
 	if yieldWalking() then
 		return
@@ -467,7 +463,7 @@ local function applyPose(current)
 	end
 
 	if current.camera.CameraType ~= Enum.CameraType.Scriptable
-		or current.camera.CFrame ~= current.appliedFrame then
+		or current.camera.CFrame ~= current.appliedFrame and not guardingArrows(current) then
 		yieldNative("external camera controller")
 		return
 	end
@@ -531,6 +527,12 @@ local function queueCorrection(current)
 	end
 
 	if parked == current then
+		if guardingArrows(current) and current.camera.Parent
+			and workspace.CurrentCamera == current.camera
+			and current.camera.CameraType == Enum.CameraType.Scriptable then
+			applyPose(current)
+			return
+		end
 		current.frame, current.focus = current.camera.CFrame, current.camera.Focus
 		navigation.stop(false, "external camera movement")
 		return
@@ -763,6 +765,7 @@ function navigation.begin(point, processed, wheelOnly, fly, holdOnly)
 	end
 	local view = camera
 	local release, owns, pose
+	local yieldOnRelease = fly and (holdOnly == true or needsKeyboardGuard())
 	local keyboardVelocity = parked and parked.keyboardVelocity
 	if not keyboardVelocity and nativeMotion.camera == camera and (nativeMotion.age or math.huge) < 0.15 then
 		local move = Vector3.zero
@@ -808,6 +811,7 @@ function navigation.begin(point, processed, wheelOnly, fly, holdOnly)
 	drag = {
 		keyboardOnly = keyboardOnly,
 		keyboardGuard = holdOnly == true,
+		yieldOnRelease = yieldOnRelease,
 		keyboardVelocity = keyboardVelocity,
 		release = release,
 		owns = owns,
@@ -937,6 +941,11 @@ end
 
 function navigation.step(dt)
 	local active = drag or parked
+	if active and guardingArrows(active) and active.owns()
+		and active.camera.CameraType == Enum.CameraType.Scriptable
+		and active.camera.CFrame ~= active.appliedFrame then
+		applyPose(active)
+	end
 	if active and (not active.owns() or active.camera.CameraType ~= Enum.CameraType.Scriptable
 		or active.camera.CFrame ~= active.appliedFrame) then
 		yieldNative("external camera controller")
@@ -1239,13 +1248,7 @@ function navigation.wheel(steps, point)
 
 	consumeMotion(drag)
 	if drag.fly then
-		local pose =
-			mathModule.capture({ CFrame = drag.frame, Focus = drag.focus }, drag.focus.Position, 4)
-		mathModule.zoom(pose, steps)
-		drag.frame = pose.frame
-		drag.focus = CFrame.new(pose.pivot)
-		drag.flyDistance = pose.distance
-		return true
+		return mathModule.adjustKeyboardSpeed(drag, steps)
 	end
 
 	local zoomToMouse = preferences.get("BlenderZoomToMouse") == true
@@ -1793,6 +1796,13 @@ function navigation.init(options)
 			and (blocked(input.KeyCode) or directions[input.KeyCode.Name])
 		then
 			navigation.step(0)
+		end
+
+		if input.UserInputType == Enum.UserInputType.MouseButton2 and allowed() and not needsKeyboardGuard() then
+			nativeRight = true
+			pointerInput = input
+			yieldNative()
+			return
 		end
 
 		if yieldWalking() then

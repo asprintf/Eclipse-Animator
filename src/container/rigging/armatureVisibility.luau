@@ -7,7 +7,9 @@ local visibilityValue = {}
 function visibilityValue.classify(data)
 	local objects, groups, result = {}, {}, {}
 	local editableCollections = {}
+	local inFront = {}
 	for _, armature in data.armatures or {} do
+		inFront[armature.name] = armature.show_in_front ~= false
 		if type(armature.bone_collections) == "table" then
 			editableCollections[armature.name] = true
 		end
@@ -68,6 +70,7 @@ function visibilityValue.classify(data)
 		local control = not empty and not objectHidden
 		local unselectable = bone.hide_select == true or object.hide_select == true
 		result[bone.id] = {
+			inFront = inFront[bone.armature] ~= false,
 			control = control,
 			boneHidden = boneHidden,
 			collectionHidden = collectionHidden,

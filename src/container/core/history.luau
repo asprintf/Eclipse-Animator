@@ -446,7 +446,10 @@ end
 local function commit(entry, external)
 	push(undoStack, entry)
 	table.clear(redoStack)
-	armPending, armForce = true, true
+	local undoName, redoName = studioTop()
+	if not armed or undoName ~= sentinel or redoName ~= sentinel then
+		armPending, armForce = true, true
+	end
 	if not external then
 		sessionDirty = true
 	end

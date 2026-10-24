@@ -865,8 +865,7 @@ function limbIk.poleSolveOffset(chain)
 	if chain.kind == "Torso" then
 		return nil
 	end
-	local control = limbIk.controlMotor(chain, "pole")
-	return control and control:GetAttribute("EclipsePoleDisplayOffset")
+	return limbIk.poleOffset(chain)
 end
 
 function limbIk.baseControlFrame(chain, kind, state)

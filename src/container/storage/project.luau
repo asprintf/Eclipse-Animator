@@ -612,6 +612,31 @@ local function keepUnkeyedPlacement(rig, pivot)
 	end
 end
 
+local function restoreProjectPlacement(rig, sequence)
+	if not sequence or sequence:GetAttribute("EclipseProjectComponent") ~= true then
+		return
+	end
+	local savedRoot = sequence:GetAttribute("EclipseAuthoredRoot")
+	local root = typeof(savedRoot) == "CFrame" and masterControl.root(rig)
+	if not root then
+		return
+	end
+	local pose = require("rigPose")
+	pose.captureHome(rig)
+	local master = masterControl.get(rig, true)
+	if master then
+		master.C0 = master.DefaultC0
+	end
+	rig:PivotTo(savedRoot * root.CFrame:Inverse() * rig:GetPivot())
+	masterControl.rebase(rig)
+	for _, motor in propertiesModule.list(rig, true, true) do
+		if motor.PropertyId == "CFrame" then
+			motor.Part1:SetAttribute("Default", require("document").pack(rig:GetPivot()))
+		end
+	end
+	pose.unsettleHome(rig)
+end
+
  
 local function reportLoadVisual(step, issue)
 	local issues = stateModule.ProjectVisualIssues or {}
@@ -1576,6 +1601,9 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	clearRetainedData()
 	stateModule.Timeline:LoadProjectSettings(keyframeSequence, settings)
 	animationEvents.loadSubtitles(settings or keyframeSequence)
+	if stateModule.currentProjectSave then
+		restoreProjectPlacement(rig, keyframeSequence)
+	end
 	stateModule.Timeline:CaptureDefaultPose(stateModule.currentRig)
 
 	restoreUnparentedStateFromSequence(rig, keyframeSequence)
@@ -4178,6 +4206,9 @@ local function addRigToTimeline(rig, options)
 		setRigList({ rig })
 	end
 
+	if options and options.Loading then
+		restoreProjectPlacement(rig, options.ProjectSequence)
+	end
 	stateModule.Timeline:CaptureDefaultPoseAdditive(
 		rig,
 		not (options and options.Loading) or options.NewRig == true

@@ -129,6 +129,10 @@ local function collectFadeTargets(frame)
 		local byProperty = fadeIndex[target.inst] or {}
 		fadeIndex[target.inst] = byProperty
 		local entries = byProperty[target.prop] or {}
+		for existing in entries do
+			target.value = existing.value
+			break
+		end
 		byProperty[target.prop] = entries
 		entries[target] = true
 	end

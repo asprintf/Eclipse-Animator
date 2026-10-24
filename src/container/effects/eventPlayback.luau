@@ -349,8 +349,8 @@ function playback.advance(timeline, startTime, dt, finish, looping, first)
 	playback.didFire = false
 	local inclusive = not playing
 		and (processedTime == nil or math.abs(startTime - processedTime) > 1e-7)
-	if inclusive then
-		soundsModule.resume(timeline, startTime)
+	if not playing then
+		soundsModule.resume(timeline, startTime, not inclusive)
 	end
 
 	playing = true

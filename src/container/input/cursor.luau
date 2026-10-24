@@ -34,6 +34,7 @@ function cursorValue.hide(owner, mouse)
 			entry.count += 1
 		end
 	end
+	previousVisible = previousVisible or input.MouseIconEnabled
 	local ok = pcall(function()
 		input.MouseIconEnabled = false
 		if mouse then
@@ -66,7 +67,7 @@ function cursorValue.release(owner)
 		end
 	end
 	if next(owners) == nil then
-		local visible = previousVisible
+		local visible = previousVisible or input.MouseIconEnabled
 		previousVisible = nil
 		pcall(function()
 			input.MouseIconEnabled = visible

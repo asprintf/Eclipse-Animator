@@ -1247,6 +1247,30 @@ local function getEntry(rig)
 	return result
 end
 
+function runtime.withPlacement(rig, callback)
+	local entry = getEntry(rig)
+	local carrier = entry and entry.placementPart
+	if not entry or carrier and carrier:IsDescendantOf(rig) then
+		return callback()
+	end
+	local before = rig:GetPivot()
+	local result = table.pack(pcall(callback))
+	local after = rig:GetPivot()
+	if not after:FuzzyEq(before, 1e-6) then
+		local delta = after * before:Inverse()
+		entry.fit = (delta * entry.fit):Orthonormalize()
+		entry.fitMatrix = m.fromCFrame(entry.fit)
+		local origin = entry.arm:GetAttribute("EclipseArmatureMasterOrigin") or CFrame.identity
+		local movement = masterControl.movement(rig)
+		entry.arm:SetAttribute("EclipseArmatureFit", origin * movement:Inverse() * entry.fit)
+		dirty(entry)
+	end
+	if not result[1] then
+		error(result[2], 0)
+	end
+	return table.unpack(result, 2, result.n)
+end
+
 function runtime.isRig(rig)
 	return getEntry(rig) ~= nil
 end
@@ -3459,6 +3483,9 @@ function runtime.snapshot(rig)
 	end
 
 	local out = { basis = {}, properties = {}, objects = {}, constraintPrevious = {} }
+	if not entry.placementPart then
+		out.placement = { fit = entry.fit, storedFit = entry.arm:GetAttribute("EclipseArmatureFit") }
+	end
 	for _, node in entry.list do
 		out.basis[node.id] = table.clone(node.basis)
 		out.properties[node.id] = table.clone(node.properties)
@@ -3499,6 +3526,10 @@ function runtime.restore(rig, snapshot)
 
 	local ok, prepared = pcall(function()
 		local out = { nodes = {}, objects = {} }
+		if snapshot.placement and not entry.placementPart then
+			assert(m.isRigidCFrame(snapshot.placement.fit), "Invalid saved armature placement")
+			out.placement = snapshot.placement
+		end
 
 		local function properties(value)
 			local copy = table.clone(value)
@@ -3568,6 +3599,12 @@ function runtime.restore(rig, snapshot)
 		return true
 	end
 
+	if prepared.placement then
+		entry.fit = prepared.placement.fit
+		entry.fitMatrix = m.fromCFrame(entry.fit)
+		entry.masterMovement = masterControl.movement(rig)
+		entry.arm:SetAttribute("EclipseArmatureFit", prepared.placement.storedFit)
+	end
 	for node, value in prepared.nodes do
 		if not same(node.basis, value.basis) then
 			setNodeBasis(node, value.basis)

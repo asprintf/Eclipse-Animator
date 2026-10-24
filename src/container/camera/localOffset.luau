@@ -20,6 +20,29 @@ function mathValue.keyboardSpeed(shifted)
 	return 60 * value
 end
 
+function mathValue.adjustKeyboardSpeed(state, steps)
+	if type(steps) ~= "number" or steps ~= steps or math.abs(steps) == math.huge then
+		return false
+	end
+	local gain = 1.25 ^ math.clamp(steps, -32, 32)
+	local studio
+	local speed, shiftedSpeed
+	local ok = pcall(function()
+		studio = settings().Studio
+		speed, shiftedSpeed = studio["Camera Speed"], studio["Camera Shift Speed"]
+		assert(type(speed) == "number" and speed > 0 and speed < 1e6)
+		assert(type(shiftedSpeed) == "number" and shiftedSpeed > 0 and shiftedSpeed < 1e6)
+		studio["Camera Speed"] = math.clamp(speed * gain, 0.01, 100)
+		studio["Camera Shift Speed"] = math.clamp(shiftedSpeed * gain, 0.01, 100)
+	end)
+	if not ok and studio and speed and shiftedSpeed then
+		pcall(function()
+			studio["Camera Speed"], studio["Camera Shift Speed"] = speed, shiftedSpeed
+		end)
+	end
+	return ok
+end
+
 function mathValue.keyboardOffset(state, move, speed, dt, disableWasd, disableQe)
 	dt = math.clamp(dt or 0, 0, 0.1)
 	local velocity = state.keyboardVelocity or Vector3.zero

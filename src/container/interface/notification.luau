@@ -149,6 +149,10 @@ local noticePreferences = {
 	["PIVOT SET"] = "NotifyPivotChanges",
 	["PIVOT RESET"] = "NotifyPivotChanges",
 	["BLENDER CAMERA"] = "NotifyCameraTips",
+	["BLENDER FAMILIAR CAMERA"] = "NotifyCameraTips",
+	["CAMERA MOVEMENT"] = "NotifyCameraTips",
+	["CAMERA KEY"] = "NotifyCameraTips",
+	["LEGACY ARMATURE ADDED"] = "NotifyImportSuccess",
 }
 
  

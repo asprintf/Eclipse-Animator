@@ -857,6 +857,12 @@ local function buildKeyframeSequenceUnlayered(
 	end
 
 	local externalMotion = hasCameraTarget or hasModifiers
+	for _, key in masterKeys or {} do
+		if key.CamTargetParent then
+			externalMotion = true
+			break
+		end
+	end
 	for _, motor in animatedMotors do
 		for _, key in timelineKeyframes[motor] or {} do
 			if key.CamTargetParent then
@@ -2752,14 +2758,18 @@ local function carryMissingRigs(rigsFolder, order)
 		end
 
 		local entry = missingRigEntry(rig)
-		if entry then
+		if entry and #propertiesModule.list(rig, true, true) == 0 then
 			carry(entry)
 			continue
 		end
 
 		local ok, err = pcall(function()
-			local fresh = Instance.new("Folder")
+			local fresh = entry and entry:Clone() or Instance.new("Folder")
 			fresh.Name = rig.Name
+			local previous = fresh:FindFirstChild("Animation")
+			if previous then
+				previous:Destroy()
+			end
 			rawProjectSequence(rig, fresh)
 			order += 1
 			trackOrganizationStorage.writeRig(fresh, rig, order)
@@ -2771,7 +2781,7 @@ local function carryMissingRigs(rigsFolder, order)
 			table.insert(names, rig.Name)
 		end)
 		if not ok then
-			warn("[Eclipse] Could not store the missing rig " .. rig.Name .. ": " .. tostring(err))
+			error("Could not store the missing rig " .. rig.Name .. ": " .. tostring(err), 0)
 		end
 	end
 
@@ -4002,7 +4012,7 @@ local function openProjectSaveUnlocked(save, original)
 			local added, addError = pcall(
 				project.addRigToTimeline,
 				info.rig,
-				{ Loading = true, AllowDuplicateName = true }
+				{ Loading = true, AllowDuplicateName = true, ProjectSequence = info.sequence }
 			)
 			if not added or addError ~= true then
 				warn(

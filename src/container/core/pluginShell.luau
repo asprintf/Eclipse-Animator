@@ -9,7 +9,7 @@ local windowFx = require("windowFx")
 
 local visibility = require("visibility")
 local state = require("state")
-local pluginShell = { ReleaseVersion = "v1.0979" }
+local pluginShell = { ReleaseVersion = "v1.098" }
 
 local attached = false
 local attachedSource, mainGui, helpersGui
@@ -85,8 +85,8 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental"
 		or "Animator"
-	local build = pluginShell.ReleaseVersion .. "-10-23-2026"
-	eclipseScript:SetAttribute("EclipseBuild", "v10979-2026-10-23")
+	local build = pluginShell.ReleaseVersion .. "-10-24-2026"
+	eclipseScript:SetAttribute("EclipseBuild", "v1098-cursor-restore-2026-10-24")
 	eclipseScript:SetAttribute("EclipseReleaseVersion", pluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", pluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, eclipseUi, miscUi

@@ -661,6 +661,7 @@ function Rig:GetPartFromBone(currentRig, bone)
 
 	local reference = bone:FindFirstChild("EclipseSourcePart")
 		or bone:FindFirstChild("EclipseArmatureSource")
+		or bone:FindFirstChild("EclipseLinkChild")
 	if
 		reference
 		and reference:IsA("ObjectValue")
@@ -1132,6 +1133,7 @@ function Rig:CreateBonesForRig(rig)
 			link.CastShadow = false
 			local coneBig = Instance.new("ConeHandleAdornment")
 			coneBig.Name = "ConeBig"
+			coneBig.Visible = false
 			coneBig.Adornee = link
 			coneBig.AlwaysOnTop = true
 			coneBig.ZIndex = 0
@@ -1141,6 +1143,7 @@ function Rig:CreateBonesForRig(rig)
 			coneBig.Parent = link
 			local coneSmall = Instance.new("ConeHandleAdornment")
 			coneSmall.Name = "ConeSmall"
+			coneSmall.Visible = false
 			coneSmall.Adornee = link
 			coneSmall.AlwaysOnTop = true
 			coneSmall.ZIndex = 0
@@ -1478,6 +1481,21 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 				end
 			end
 
+			local length = refs and refs.c and refs.c.Parent and (
+				refs.p and refs.p.Parent
+					and (boneWorld(refs.c).Position - boneWorld(refs.p).Position).Magnitude
+					or bone:GetAttribute("EclipseBoneEnd") and (bone:GetAttribute("EndDia") or 0.1) * 10
+			)
+			local valid = type(length) == "number" and length > 1e-4 and length < math.huge
+			bone.CanQuery = valid
+			if not valid then
+				for _, adorn in bone:GetChildren() do
+					if adorn:IsA("HandleAdornment") then
+						adorn.Visible = false
+					end
+				end
+				continue
+			end
 			if refs and refs.c then
 				local childCf = boneWorld(refs.c)
 				if bone:GetAttribute("EclipseBoneEnd") then
