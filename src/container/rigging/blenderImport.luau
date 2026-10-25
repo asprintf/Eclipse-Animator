@@ -508,7 +508,7 @@ function windowValue.open()
 	local direction, directionText = chrome.menuButton(
 		frame,
 		"Direction",
-		"BLENDER " .. utf8.char(0x2192) .. " ECLIPSE",
+		"BLENDER " .. "->" .. " ECLIPSE",
 		UDim2.fromOffset(12, 105),
 		UDim2.fromOffset(300, 25),
 		213
@@ -575,7 +575,7 @@ function windowValue.open()
 	local download = label(
 		frame,
 		"Download",
-		"Community Server — link on our Creator Store page",
+		"Community Server - link on our Creator Store page",
 		UDim2.new(),
 		UDim2.new()
 	)
@@ -799,8 +799,8 @@ function windowValue.open()
 			or current.error and "RETRY"
 			or "CONNECT"
 		directionText.Text = current.direction == "blender"
-				and "BLENDER " .. utf8.char(0x2192) .. " ECLIPSE"
-			or "ECLIPSE " .. utf8.char(0x2192) .. " BLENDER"
+				and "BLENDER " .. "->" .. " ECLIPSE"
+			or "ECLIPSE " .. "->" .. " BLENDER"
 		liveMark.Visible = current.live == true
 		local rig, object, paired
 		for _, item in current.rigs do

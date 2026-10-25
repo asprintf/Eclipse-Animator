@@ -48,6 +48,7 @@ local function captureMotorSnapshot(motor, rig)
 		startPart0CF = bridge,
 		startScale = edit and edit.scale or nil,
 		edit = edit,
+		ikEdit = limbControls.captureEdit(motor),
 		rotationPivot = edit and edit.world.Position
 			or pivotSpace.world(motor)
 			or (bridge * c0).Position,
@@ -73,7 +74,12 @@ local function applySnapshotWorld(info, targetWorld)
 			info.manipulationSnapshot.targetWorldCF = info.targetWorldCF
 		end
 
-		motor.C0 = interactiveC0(motor, motor.Part0.CFrame:ToObjectSpace(targetWorld))
+		local value = motor.Part0.CFrame:ToObjectSpace(targetWorld)
+		if info.ikEdit then
+			limbControls.applyEdit(info.ikEdit, value)
+		else
+			motor.C0 = interactiveC0(motor, value)
+		end
 	end
 end
 
@@ -194,9 +200,9 @@ local guideLineColor = Color3.fromRGB(255, 255, 255)
 local guideLineTransparency = 0.1
 local guideLineLength = 2048
 local guideAxisColors = {
-	X = Color3.fromRGB(255, 88, 88),
-	Y = Color3.fromRGB(92, 220, 92),
-	Z = Color3.fromRGB(92, 140, 255),
+	X = Color3.fromRGB(210, 65, 65),
+	Y = Color3.fromRGB(65, 175, 75),
+	Z = Color3.fromRGB(65, 115, 215),
 }
 
 local tweenInfoBoneFade = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -3525,9 +3531,9 @@ function axisValue:ProcessDrag(currentMouse)
 		updateDragGuideLabel(
 			"X: "
 				.. formatStuds(math.deg(pitchAngle))
-				.. "\u{00B0}, Y: "
+				.. "deg, Y: "
 				.. formatStuds(math.deg(yawAngle))
-				.. "\u{00B0}",
+				.. "deg",
 			getMotorPart1WorldPos(motor) or dragData.pivotPos
 		)
 
@@ -3788,7 +3794,7 @@ function axisValue:ProcessDrag(currentMouse)
 				preferences.axisLabel(dragData.rotationLetter)
 					.. ": "
 					.. formatStuds(math.deg(angle))
-					.. "\u{00B0}",
+					.. "deg",
 				getMotorPart1WorldPos(motor) or pivotPos
 			)
 		end
@@ -4279,7 +4285,7 @@ function axisValue:_spawnAxisForBone(bone)
 			view.Parent = activeAxis
 			for _, adornment in view:GetDescendants() do
 				if adornment:IsA("HandleAdornment") then
-					adornment.Color3 = Color3.new(0.9, 0.9, 0.9)
+					adornment.Color3 = Color3.new(0.72, 0.72, 0.72)
 				end
 			end
 		end
@@ -4332,7 +4338,7 @@ function axisValue:_spawnAxisForBone(bone)
 				wire.AlwaysOnTop = true
 				wire.ZIndex = 3
 				wire.Thickness = name == "ViewRot" and 2 or 3
-				wire.Color3 = Color3.new(0.9, 0.9, 0.9)
+				wire.Color3 = Color3.new(0.72, 0.72, 0.72)
 				wire.Parent = part
 			end
 		end
@@ -4369,7 +4375,7 @@ function axisValue:_spawnAxisForBone(bone)
 		circle.Adornee = core
 		circle.AlwaysOnTop = true
 		circle.ZIndex = 3
-		circle.Color3 = Color3.new(0.9, 0.9, 0.9)
+		circle.Color3 = Color3.new(0.72, 0.72, 0.72)
 		circle.Height = 0.001
 		circle.Parent = core
 	end

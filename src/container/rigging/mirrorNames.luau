@@ -37,6 +37,10 @@ function names.flip(name)
 				end
 			end
 		end
+	end
+	for index = #base, 1, -1 do
+		local before = base:sub(index - 1, index - 1)
+		local char = base:sub(index, index)
 		local after = base:sub(index + 1, index + 1)
 		if opposite[char] and (
 			(index == 1 or separator(before)) and (separator(after) or after:match("[%u%d]"))

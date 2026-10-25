@@ -84,7 +84,7 @@ function window.open()
 	tool.label(
 		frame,
 		"Rig",
-		rig.Name .. " · " .. #meshes .. " meshes · " .. #motors .. " joints",
+		rig.Name .. " . " .. #meshes .. " meshes . " .. #motors .. " joints",
 		UDim2.fromOffset(14, 36),
 		UDim2.fromOffset(432, 24)
 	)
@@ -297,7 +297,7 @@ function window.open()
 
 	local function showSelection()
 		local count = selectionRoots ~= "" and #game.HttpService:JSONDecode(selectionRoots) or 0
-		selectionText.Text = count > 0 and ("SELECTED CHAINS: " .. count .. " · UPDATE")
+		selectionText.Text = count > 0 and ("SELECTED CHAINS: " .. count .. " . UPDATE")
 			or "USE SELECTED CHAINS"
 	end
 
@@ -467,7 +467,7 @@ function window.open()
 		cancelable = true
 		showActions()
 
-		progress(bake and "Baking · 0%" or "Simulating · 0%", 0)
+		progress(bake and "Baking . 0%" or "Simulating . 0%", 0)
 		task.spawn(function()
 			local lastPercent = -1
 
@@ -482,7 +482,7 @@ function window.open()
 				local percent = math.floor(math.clamp(ratio, 0, 1) * 100)
 				if percent ~= lastPercent then
 					lastPercent = percent
-					progress((bake and "Baking · " or "Simulating · ") .. percent .. "%", ratio)
+					progress((bake and "Baking . " or "Simulating . ") .. percent .. "%", ratio)
 				end
 			end
 

@@ -560,7 +560,7 @@ function windowValue.open()
 		local arrow = label(
 			button,
 			"DropdownArrow",
-			utf8.char(0x25BE),
+			"v",
 			UDim2.new(1, -26, 0, 0),
 			UDim2.fromOffset(20, 24)
 		)

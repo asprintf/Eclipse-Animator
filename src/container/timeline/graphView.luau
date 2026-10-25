@@ -542,7 +542,7 @@ end
 
 function View:setSidebar(open)
 	self.sidebarOpen = open == true
-	self.modifiersLabel.Text = self.sidebarOpen and "MODIFIERS ✓" or "MODIFIERS"
+	self.modifiersLabel.Text = self.sidebarOpen and "MODIFIERS X" or "MODIFIERS"
 	self:_layoutSidebar()
 end
 
@@ -1161,7 +1161,7 @@ function View:_refreshRows()
 			row.eye = self:_button(
 				row.frame,
 				"Visibility",
-				"●",
+				"*",
 				UDim2.new(1, -45, 0, 2),
 				UDim2.fromOffset(20, 19),
 				nil,
@@ -1170,7 +1170,7 @@ function View:_refreshRows()
 			row.lock = self:_button(
 				row.frame,
 				"Lock",
-				"○",
+				"o",
 				UDim2.new(1, -23, 0, 2),
 				UDim2.fromOffset(20, 19),
 				nil,
@@ -1196,7 +1196,7 @@ function View:_refreshRows()
 				"Turn this curve's modifiers on or off"
 			)
 			row.modIcon = make("TextLabel", row.mod, "Wrench", {
-				Text = "🔧",
+				Text = "Fx",
 				BackgroundTransparency = 1,
 				Size = UDim2.fromScale(1, 1),
 				FontFace = font,

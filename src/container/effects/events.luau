@@ -565,17 +565,47 @@ local function recovery(track, create)
 		return nil
 	end
 
+	local function matches(entry)
+		if not entry then
+			return false
+		end
+		local rig = entry:FindFirstChild("Rig")
+		if rig and rig.Value and rig.Value ~= rigObject then
+			return false
+		end
+		local source = entry:FindFirstChild("Source")
+		if source then
+			return source.Value == track.Source
+				or source.Value == nil and track.Source ~= nil and track.Source.Parent == nil
+		end
+		if track.Source and track.Source.Parent then
+			for _, sibling in track.Source.Parent:GetChildren() do
+				if sibling ~= track.Source
+					and sibling.ClassName == track.Source.ClassName
+					and sibling:GetAttribute("EclipseEventDocumentId") == track.DocumentId
+				then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
 	local key = track.DocumentId .. "_" .. identity(rigObject)
 	local entry = root:FindFirstChild(key)
-	if
-		entry
-		and entry:FindFirstChild("Rig")
-		and entry.Rig.Value
-		and entry.Rig.Value ~= rigObject
-	then
-		rigObject:SetAttribute("EclipseEventRigId", httpService:GenerateGUID(false))
-		key = track.DocumentId .. "_" .. identity(rigObject)
-		entry = root:FindFirstChild(key)
+	if entry and not matches(entry) then
+		entry = nil
+		for _, candidate in root:GetChildren() do
+			if candidate:GetAttribute("EclipseEventDocumentId") == track.DocumentId
+				and candidate:FindFirstChild("Rig")
+				and candidate.Rig.Value == rigObject
+				and matches(candidate)
+			then
+				entry = candidate
+				break
+			end
+		end
+		key ..= "_" .. httpService:GenerateGUID(false)
 	end
 
 	if not entry and create then
@@ -584,6 +614,10 @@ local function recovery(track, create)
 		local rig = Instance.new("ObjectValue")
 		rig.Name, rig.Value, rig.Parent = "Rig", rigObject, entry
 		entry.Parent = root
+	end
+	if entry and not entry:FindFirstChild("Source") then
+		local source = Instance.new("ObjectValue")
+		source.Name, source.Value, source.Parent = "Source", track.Source, entry
 	end
 
 	return entry
@@ -634,6 +668,7 @@ function events.get(rig)
 		Events = {},
 		Revision = 0,
 		DocumentId = getDocument(sequence),
+		Source = sequence,
 		Saved = sequence ~= nil,
 	}
 	tracks[rig] = track
@@ -857,6 +892,7 @@ function events.load(rig, sequence, fps, options)
 			Revision = 0,
 		}
 	track.Rig, track.DocumentId, track.Saved = rig, id, true
+	track.Source = track.ProjectSubtitles and sequence.Parent or sequence
 	if not folder then
 		local byFrame = {}
 		for _, key in sequence:GetKeyframes() do
@@ -1053,7 +1089,7 @@ function events.forkDocument()
 	end
 end
 
-function events.saved(rigs)
+function events.saved(rigs, sources, subtitleSource)
 	rigs = table.clone(rigs)
 	if subtitleOwner then
 		table.insert(rigs, subtitleOwner)
@@ -1065,8 +1101,14 @@ function events.saved(rigs)
 			track.Saved = true
 			track.Recovered = false
 			local draft = recovery(track, false)
+			local source = rig == subtitleOwner and subtitleSource and subtitleSource.Parent
+				or sources and sources[rig]
+			if source then
+				track.Source = source
+			end
 			if draft then
 				draft:SetAttribute("Unsaved", false)
+				draft.Source.Value = track.Source
 			end
 		end
 	end

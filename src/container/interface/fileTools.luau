@@ -478,7 +478,7 @@ function files.openSettings()
 	priorityButton, priorityText = tool.button(
 		f,
 		"Priority",
-		priority.Name .. "  \u{25be}",
+		priority.Name .. "  v",
 		UDim2.fromOffset(100, 134),
 		UDim2.fromOffset(248, 26),
 
@@ -507,7 +507,7 @@ function files.openSettings()
 
 			function()
 				priority = option
-				priorityText.Text = option.Name .. "  \u{25be}"
+				priorityText.Text = option.Name .. "  v"
 				choices.Visible = false
 			end
 		)
@@ -886,7 +886,7 @@ function files.openImport()
 		end
 	)
 	local sources = panel(f, "SourcePanel", 12, 132, 336, 106)
-	label(sources, "LocalLabel", "LOCAL ANIMATIONS \u{00B7} SELECT IN EXPLORER", 8, 3, 320).TextSize =
+	label(sources, "LocalLabel", "LOCAL ANIMATIONS . SELECT IN EXPLORER", 8, 3, 320).TextSize =
 		10
 	local sourceList = tool.make("ScrollingFrame", sources, "Sequences", {
 		Position = UDim2.fromOffset(5, 29),

@@ -525,7 +525,7 @@ function values.build(template, parent, selection)
 	for column, group in { "Position", "Rotation", "Size" } do
 		local x = 24 + (column - 1) * 66
 		local heading = make("TextLabel", content, group, {
-			Text = group == "Rotation" and "Rotation °" or group,
+			Text = group == "Rotation" and "Rotation deg" or group,
 			Position = UDim2.fromOffset(x, 4),
 			Size = UDim2.fromOffset(58, 18),
 			BackgroundTransparency = 1,
@@ -706,7 +706,7 @@ function values.build(template, parent, selection)
 	attachmentButton = tool.button(
 		attachmentPanel,
 		"ChooseTarget",
-		"CHOOSE PART…",
+		"CHOOSE PART...",
 		UDim2.fromOffset(8, 51),
 		UDim2.new(1, -16, 0, 24),
 

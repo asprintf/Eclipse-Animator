@@ -151,7 +151,7 @@ local targetButtons = {}
 local function refreshTargets()
 	for motor, button in targetButtons do
 		local active = table.find(physicsTargets, motor) ~= nil
-		button.TextLabel.Text = (active and "☑  " or "☐  ")
+		button.TextLabel.Text = (active and "[X]  " or "[ ]  ")
 			.. (physicsOptions.label and physicsOptions.label(motor) or motor.Part1.Name)
 	end
 end
@@ -250,7 +250,7 @@ local function selectionChanged()
 						and (physicsOptions.label and physicsOptions.label(motor) or motor.Part1.Name)
 					or "Choose object"
 				)
-			) .. "  ▾"
+			) .. "  v"
 		end
 
 		window.draw.Interactable = motor ~= nil

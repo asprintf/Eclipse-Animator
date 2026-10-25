@@ -1478,7 +1478,7 @@ local function ensureGizmo()
 	)
 	local grip = make("TextButton", holder, {
 		Name = "Move",
-		Text = "···",
+		Text = "...",
 		TextSize = 18,
 		Size = UDim2.fromOffset(48, 16),
 		Position = UDim2.fromOffset(20, 0),

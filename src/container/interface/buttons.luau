@@ -407,7 +407,7 @@ local function attach()
 			if icon then
 				hoverDialog:latchToInstance(
 					icon,
-					"Community Server — find the link on our Creator Store page. Developed by riftkuro"
+					"Community Server - find the link on our Creator Store page. Developed by riftkuro"
 				)
 			end
 		end

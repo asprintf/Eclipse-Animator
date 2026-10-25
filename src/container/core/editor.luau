@@ -556,7 +556,7 @@ function editor.open(timeline, track, id, anchor)
 	local enabled = button(
 		window,
 		"Enabled",
-		event.Enabled ~= false and "\u{2713} Enabled" or "Disabled",
+		event.Enabled ~= false and "X Enabled" or "Disabled",
 		UDim2.fromOffset(121, footerY),
 		UDim2.fromOffset(86, fieldHeight)
 	)
@@ -572,7 +572,7 @@ function editor.open(timeline, track, id, anchor)
 		end
 
 		change("Enabled", current.Enabled == false)
-		enabled.Text = current.Enabled and "\u{2713} Enabled" or "Disabled"
+		enabled.Text = current.Enabled and "X Enabled" or "Disabled"
 	end)
 	for _, field in { "CodeBegin", "CodeEnd" } do
 		local page = pages[field == "CodeBegin" and "Code Begin" or "Code End"]

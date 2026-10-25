@@ -7,13 +7,13 @@
       }
     },
     "$attributes": {
-      "EclipseBuild": "v1098-cursor-restore-2026-10-24",
+      "EclipseBuild": "v10981-comment-cleanup-2026-10-25",
       "EclipseBuildSchema": 103.0,
-      "EclipseBuildVersion": "v1.098",
+      "EclipseBuildVersion": "v1.0981",
       "EclipseEventRigId": "e7cf325c-2eeb-42e3-a61a-6925e5a02297",
       "EclipseLayoutRevision": 6.0,
-      "EclipseReleaseVersion": "v1.098",
-      "__SIGNATURE": "AMYD07uOSV62Lw9ROacMSP8mHiBdCy2CBQL7JvB6kW77xmJ4lRH9bS8x8xNh0U2iiCW+BvzrHnc1180G2J582AU="
+      "EclipseReleaseVersion": "v1.0981",
+      "__SIGNATURE": "AKQFZ2ZXun5I+0Rxx95V7yfvRaAnmablrCt47V+aFvieiZ0Tje/+PJV0Z9rk1scaE148AzDc483P3OgGqK264gc="
     },
     "$path": "src"
   }

@@ -699,7 +699,7 @@ function previewer.open()
 	s.back = chrome.menuButton(
 		header,
 		"Back",
-		"←",
+		"<",
 		UDim2.new(1, -214, 0, 4),
 		UDim2.fromOffset(22, 20),
 		215
@@ -810,7 +810,7 @@ function previewer.open()
 		local arrow = text(
 			hit,
 			"Arrow",
-			right and "›" or "‹",
+			right and ">" or "<",
 			UDim2.new(right and 1 or 0, right and -32 or 8, 0.5, -18),
 			UDim2.fromOffset(24, 36),
 			30

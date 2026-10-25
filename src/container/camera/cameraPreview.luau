@@ -353,7 +353,7 @@ function preview.toggleGridSettings()
 	kind, kindLabel = tool.button(
 		view.frame,
 		"Guide",
-		draft.kind .. "  \u{25be}",
+		draft.kind .. "  v",
 		UDim2.fromOffset(12, 42),
 		UDim2.new(1, -24, 0, 27),
 
@@ -380,7 +380,7 @@ function preview.toggleGridSettings()
 
 			function()
 				draft.kind = value
-				kindLabel.Text = value .. "  \u{25be}"
+				kindLabel.Text = value .. "  v"
 				choices.Visible = false
 				apply(false)
 			end
@@ -426,7 +426,7 @@ function preview.toggleGridSettings()
 			draft.kind = "Custom Image"
 			draft.image = id
 			asset.Text = id
-			kindLabel.Text = draft.kind .. "  \u{25be}"
+			kindLabel.Text = draft.kind .. "  v"
 			apply(false)
 		end
 	end
@@ -510,13 +510,13 @@ function preview.toggleGridSettings()
 	rotation, rotationLabel = tool.button(
 		view.frame,
 		"Rotate",
-		draft.rotation .. "\u{b0}",
+		draft.rotation .. "deg",
 		UDim2.fromOffset(292, 114),
 		UDim2.fromOffset(56, 27),
 
 		function()
 			draft.rotation = (draft.rotation + 90) % 360
-			rotationLabel.Text = draft.rotation .. "\u{b0}"
+			rotationLabel.Text = draft.rotation .. "deg"
 			apply(false)
 		end
 	)
@@ -556,11 +556,11 @@ function preview.toggleGridSettings()
 
 	local function showDraft(value)
 		draft = table.clone(value)
-		kindLabel.Text = draft.kind .. "  \u{25be}"
+		kindLabel.Text = draft.kind .. "  v"
 		asset.Text = draft.image
 		opacity.Text = tostring(math.round(draft.opacity * 100))
 		thickness.Text = tostring(draft.thickness)
-		rotationLabel.Text = draft.rotation .. "\u{b0}"
+		rotationLabel.Text = draft.rotation .. "deg"
 		fitLabel.Text = draft.fit and "FIT" or "FILL"
 	end
 
@@ -1726,7 +1726,7 @@ function preview.open()
 			ZIndex = 228,
 		})
 		local arrow = make("TextLabel", hit, "Arrow", {
-			Text = right and "\u{203a}" or "\u{2039}",
+			Text = right and ">" or "<",
 			BackgroundTransparency = 1,
 			Position = UDim2.new(right and 1 or 0, right and -32 or 8, 0.5, -18),
 			Size = UDim2.fromOffset(24, 36),
@@ -1867,7 +1867,7 @@ updateView = function(cameras)
 		set(
 			title,
 			"Text",
-			rig and string.format("CAMERA PREVIEW \u{b7} %s (%d/%d)", name, index, #cameras)
+			rig and string.format("CAMERA PREVIEW . %s (%d/%d)", name, index, #cameras)
 				or "CAMERA PREVIEW"
 		)
 	end
@@ -1883,7 +1883,7 @@ updateView = function(cameras)
 	end
 
 	set(previewGrid, "Visible", grid and rig ~= nil)
-	set(fovLabel, "Text", linked and "\u{2713} FOV" or "FOV")
+	set(fovLabel, "Text", linked and "X FOV" or "FOV")
 	set(field, "TextEditable", not linked)
 	set(field, "Interactable", not linked)
 	set(field, "TextTransparency", linked and 0.65 or 0)

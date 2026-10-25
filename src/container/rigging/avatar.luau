@@ -70,7 +70,7 @@ function avatar.init(options)
 
 		label.Text = busy and "LOADING..." or (target or ambiguous) and "REPLACE" or "SPAWN"
 		layout.enabled(button, not busy and not ambiguous and input.Text:match("%S") ~= nil)
-		panel.Title.Text = target and "AVATAR · " .. target.Name or "AVATAR"
+		panel.Title.Text = target and "AVATAR . " .. target.Name or "AVATAR"
 		panel.Title.TextTruncate = Enum.TextTruncate.AtEnd
 
 		local selected = target and target:FindFirstChildOfClass("Humanoid")

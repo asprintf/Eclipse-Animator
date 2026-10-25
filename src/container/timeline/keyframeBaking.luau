@@ -256,17 +256,22 @@ return function(Timeline)
 		return (self.refs.Scale or sc).AbsolutePosition.X + padding * motion.scale(sc)
 	end
 
-	function Timeline:JumpPlayheadToVisibleX(x, currentRigGetter)
+	function Timeline:SeekToTime(time, currentRigGetter)
 		if self:IsExportLocked() then
 			return
 		end
-
-		local width = self:GetVisibleTimelineWidth()
-		local clampedX = math.clamp(x, 0, width)
-		local frame = self:VisibleXToFrame(clampedX)
-		local maxFrame = self:GetMaxFrame()
-		frame = math.clamp(frame, 0, maxFrame)
-		local time = self:FrameToTime(frame)
+		assert(type(time) == "number" and time == time and math.abs(time) < math.huge, "Time must be finite")
+		local frame = math.clamp(self:TimeToFrame(time), 0, self:GetMaxFrame())
+		time = self:FrameToTime(frame)
+		local state = module("state")
+		local axis = state.Axis
+		if state.Timeline == self and (
+			axis and (axis:IsHoldingAxis() or axis:IsBlenderGrabMode() or axis:IsBlenderRotateMode())
+			or state.PropertyGizmo and state.PropertyGizmo.isEditing()
+			or state.CameraPreview and state.CameraPreview.isViewRotating()
+		) then
+			module("project").finalizeCurrentManipulation()
+		end
 		if timelineState.CurrentTime == time then
 			return
 		end
@@ -281,6 +286,12 @@ return function(Timeline)
 		if not timelineState.Playing then
 			require("eventPlayback").scrub(self, time)
 		end
+	end
+
+	function Timeline:JumpPlayheadToVisibleX(x, currentRigGetter)
+		local width = self:GetVisibleTimelineWidth()
+		local clampedX = math.clamp(x, 0, width)
+		self:SeekToTime(self:FrameToTime(self:VisibleXToFrame(clampedX)), currentRigGetter)
 	end
 
 	function Timeline:StepPlayheadDrag(dt, point, currentRigGetter)

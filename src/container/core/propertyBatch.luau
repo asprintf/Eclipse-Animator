@@ -155,7 +155,7 @@ function batch.open(refs, preferred)
 		label.Size = UDim2.new(1, -30, 1, 0)
 		label.TextWrapped = false
 		label.TextTruncate = Enum.TextTruncate.AtEnd
-		local mark = tool.label(button, "Check", checked and "✓" or "□", UDim2.fromOffset(5, 0), UDim2.fromOffset(18, 27))
+		local mark = tool.label(button, "Check", checked and "X" or "-", UDim2.fromOffset(5, 0), UDim2.fromOffset(18, 27))
 		return { button = button, mark = mark, label = label }
 	end
 	local addButton, addLabel
@@ -163,11 +163,11 @@ function batch.open(refs, preferred)
 		local count, wanted, additions = 0, 0, 0
 		for _, rig in rigs do
 			if selected[rig] then count += 1 end
-			itemRows[rig].mark.Text = selected[rig] and "✓" or "□"
+			itemRows[rig].mark.Text = selected[rig] and "X" or "-"
 		end
 		local query = search.Text:lower()
 		for id, entry in propertyRows do
-			entry.mark.Text = ids[id] and "✓" or "□"
+			entry.mark.Text = ids[id] and "X" or "-"
 			entry.button.Visible = query == "" or entry.label.Text:lower():find(query, 1, true) ~= nil or id:lower():find(query, 1, true) ~= nil
 			if ids[id] then
 				wanted += 1
@@ -176,7 +176,7 @@ function batch.open(refs, preferred)
 				end
 			end
 		end
-		status.Text = count .. " items · " .. wanted .. " properties selected · " .. additions .. " new tracks"
+		status.Text = count .. " items . " .. wanted .. " properties selected . " .. additions .. " new tracks"
 		addLabel.Text = additions > 0 and "ADD SELECTED PROPERTIES" or "SELECT ITEMS AND PROPERTIES"
 		addLabel.TextTransparency = additions > 0 and 0 or 0.5
 		addButton.Active = additions > 0

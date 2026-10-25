@@ -598,7 +598,7 @@ function origin.openSettings()
 		{ Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }
 	)
 	stroke:SetAttribute("ThemeStrk", "Strk")
-	local check = tool.label(box, "Check", "✓", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
+	local check = tool.label(box, "Check", "X", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
 	check.TextXAlignment = Enum.TextXAlignment.Center
 	check.TextSize = 14
 	check.Visible = follow

@@ -398,7 +398,7 @@ local function chooser(name, title, heading, chosen, canUse, noneLabel, commit, 
 		end
 
 		if object then
-			add(object, object.Name .. " \u{b7} selected")
+			add(object, object.Name .. " . selected")
 		end
 	end
 
@@ -569,7 +569,7 @@ function targets.openCameraAttachment(rig, selectedFrame)
 		function(object)
 			return targets.canAttach(rig, object)
 		end,
-		"Eclipse Camera \u{b7} use camera CFrame",
+		"Eclipse Camera . use camera CFrame",
 
 		function(object)
 			targets.setCameraAttachment(rig, object, frame)
@@ -594,7 +594,7 @@ function targets.openParent(rig)
 		function(object)
 			return targets.canParent(rig, object)
 		end,
-		"World \u{b7} unparent",
+		"World . unparent",
 
 		function(object)
 			targets.setParent(rig, object)
@@ -784,7 +784,7 @@ function targets.openChild(motor, rig)
 		function(object)
 			return targets.canChild(motor, object)
 		end,
-		"None \u{b7} normal parent",
+		"None . normal parent",
 
 		function(object)
 			targets.setChild(motor, rig, object)
@@ -1926,7 +1926,7 @@ function targets.updateParenter()
 
 	local rows = target and switchesFor(target) or {}
 	if #rows == 0 then
-		tool.label(list, "Empty", "\u{2014}", UDim2.new(), UDim2.new(1, -6, 0, 24)).TextTransparency =
+		tool.label(list, "Empty", "-", UDim2.new(), UDim2.new(1, -6, 0, 24)).TextTransparency =
 			0.45
 		theme.applyTree(list)
 		return
@@ -1944,7 +1944,7 @@ function targets.updateParenter()
 		local text = tool.label(
 			button,
 			"Label",
-			string.format("Frame %d   \u{2192}   %s", row.frame, row.world and "World" or row.label),
+			string.format("Frame %d   ->   %s", row.frame, row.world and "World" or row.label),
 			UDim2.fromOffset(7, 0),
 			UDim2.new(1, -14, 1, 0)
 		)

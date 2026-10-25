@@ -8,7 +8,7 @@ local api = {}
 local refs, endpoint, registry
 local connections = {}
 local busy = false
-local version = 6
+local version = 7
 local actions = {
 	"Add",
 	"AddObject",
@@ -20,6 +20,8 @@ local actions = {
 	"GetCurrentFrame",
 	"GetCurrentTime",
 	"GetFPS",
+	"SetCurrentFrame",
+	"SetCurrentTime",
 	"Batch",
 	"BeginBatch",
 	"EndBatch",
@@ -831,6 +833,22 @@ local function dispatch(action, request)
 		return result
 	end
 	assert(not refs.State.Timeline:GetState().Playing, "Pause playback before editing")
+	if action == "SetCurrentFrame" or action == "SetCurrentTime" then
+		local timeline = refs.State.Timeline
+		local value = if action == "SetCurrentFrame" then request.Frame else request.Time
+		assert(typeof(value) == "number" and value == value and value >= 0 and value < math.huge,
+			"Frame or Time must be a finite, non-negative number")
+		if action == "SetCurrentFrame" then
+			assert(value % 1 == 0 and value <= 1000000, "Frame must be an integer from 0 to 1000000")
+			value = timeline:FrameToTime(value)
+		else
+			assert(value <= timeline:FrameToTime(1000000), "Time exceeds 1000000 frames")
+		end
+		refs.Finalize()
+		timeline:SeekToTime(value, function() return refs.State.currentRig end)
+		local raw = timeline:GetState()
+		return { Frame = timeline:TimeToFrame(raw.CurrentTime), Time = raw.CurrentTime, FPS = raw.FPS }
+	end
 	if action == "BeginBatch" then
 		assert(
 			not batch or batch.generation ~= history.generation(),

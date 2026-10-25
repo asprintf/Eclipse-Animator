@@ -106,7 +106,7 @@ local function installTrackSearch(self)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius, corner.Parent = UDim.new(0, 3), background
 	local clear = Instance.new("TextButton")
-	clear.Name, clear.Text = "Clear", "×"
+	clear.Name, clear.Text = "Clear", "x"
 	clear.Size, clear.Position = UDim2.fromOffset(20, 20), UDim2.new(1, -24, 0, 3)
 	clear.BackgroundTransparency = 1
 	clear.TextColor3, clear.TextSize = input.TextColor3, 16
@@ -1116,11 +1116,6 @@ function Rig:CreateBonesForRig(rig)
 			end
 		end
 
-		local function linkDia(parentBone, childBone)
-			local mag = (boneIk.worldOf(childBone).Position - boneIk.worldOf(parentBone).Position).Magnitude
-			return mag / 10
-		end
-
 		local function makeLinkPart(name)
 			local link = Instance.new("Part")
 			link.Name = name
@@ -1158,12 +1153,7 @@ function Rig:CreateBonesForRig(rig)
 		for _, boneInst in ipairs(allBones) do
 			local parentBone = boneInst.Parent
 			local hasParentBone = parentBone ~= nil and parentBone:IsA("Bone")
-			local dia = 0.12
-			if hasParentBone then
-				dia = linkDia(parentBone, boneInst)
-			elseif boneChildren[boneInst] and boneChildren[boneInst][1] then
-				dia = linkDia(boneInst, boneChildren[boneInst][1])
-			end
+			local dia = partHandles.boneDiameter(boneInst)
 
 			local joint = Instance.new("Part")
 			joint.Name = boneInst.Name .. "_Bone"
@@ -1172,7 +1162,7 @@ function Rig:CreateBonesForRig(rig)
 			reference.Name, reference.Value, reference.Parent = "EclipseSourcePart", boneInst, joint
 			joint:SetAttribute("SourceIsBone", true)
 			joint:SetAttribute("MarkerColor", markerColor)
-			joint.Size = Vector3.one * math.max(dia, 0.1)
+			joint.Size = Vector3.one * dia
 			joint.CFrame = boneIk.worldOf(boneInst)
 			joint.Transparency = 1
 			joint.Color = markerColor
@@ -1188,7 +1178,7 @@ function Rig:CreateBonesForRig(rig)
 				handle.Adornee = joint
 				handle.AlwaysOnTop = true
 				handle.ZIndex = 1
-				handle.Radius = math.max(dia / 2, 0.04)
+				handle.Radius = dia / 2
 				handle.Color3 = markerColor
 				handle.Transparency = 0.2
 				handle.Parent = joint
@@ -1577,6 +1567,15 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 			end
 
 			if srcBone and srcBone.Parent then
+				local diameter = partHandles.boneDiameter(srcBone)
+				local size = Vector3.one * diameter
+				if bone.Size ~= size then
+					bone.Size = size
+				end
+				local handle = bone:FindFirstChild("Handle")
+				if handle and handle:IsA("SphereHandleAdornment") and handle.Radius ~= diameter * 0.5 then
+					handle.Radius = diameter * 0.5
+				end
 				local world = boneWorld(srcBone)
 				if bone.CFrame ~= world then
 					bone.CFrame = world

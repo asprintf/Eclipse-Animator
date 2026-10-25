@@ -90,7 +90,7 @@ function drawing.validate(value)
 				id(stroke.id)
 				assert(
 					type(stroke.points) == "table" and #stroke.points >= 2 and #stroke.points <= 512,
-					"A stroke needs 2–512 points"
+					"A stroke needs 2-512 points"
 				)
 				points += #stroke.points
 				assert(points <= 65536, "Grease Pencil project point limit reached")
@@ -128,7 +128,7 @@ function drawing.validate(value)
 				)
 				assert(
 					type(s.stops) == "table" and #s.stops >= 2 and #s.stops <= 8,
-					"A gradient needs 2–8 stops"
+					"A gradient needs 2-8 stops"
 				)
 				local previous = -1
 				for i, stop in s.stops do

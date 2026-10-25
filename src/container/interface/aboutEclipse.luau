@@ -202,7 +202,7 @@ function about.open()
 		retry.Active = false
 		retry.Selectable = false
 		retryLabel.Text = "LOADING"
-		status.Text = "Loading credits\u{2026}"
+		status.Text = "Loading credits..."
 
 		local function finish(groups)
 			if window.closed or current ~= window or requestId ~= window.requestId then

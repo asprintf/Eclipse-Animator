@@ -318,7 +318,7 @@ function ModifierPanel.new(view, host, parent)
 	self.close = self:_button(
 		self.frame,
 		"Close",
-		"×",
+		"x",
 		UDim2.new(1, -24, 0, 3),
 		UDim2.fromOffset(20, 18),
 
@@ -331,7 +331,7 @@ function ModifierPanel.new(view, host, parent)
 	self.addButton = self:_button(
 		self.frame,
 		"Add",
-		"ADD MODIFIER  ▼",
+		"ADD MODIFIER  v",
 		UDim2.fromOffset(pad + 4, 40),
 		UDim2.new(1, -pad * 2 - 4, 0, 22),
 
@@ -402,7 +402,7 @@ function ModifierPanel.new(view, host, parent)
 	self.shakeButton = self:_button(
 		self.frame,
 		"Shake",
-		"SHAKE BONES…",
+		"SHAKE BONES...",
 		UDim2.fromOffset(pad + 4, 110),
 		UDim2.new(1, -pad * 2 - 4, 0, 20),
 
@@ -547,7 +547,7 @@ function ModifierPanel:_toggle(parent, name, text, position, size, get, set, tip
 	})
 	round(box, 2)
 	local mark = make("TextLabel", box, "Mark", {
-		Text = "✓",
+		Text = "X",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		TextColor3 = self.view.colors.text,
@@ -1420,7 +1420,7 @@ function ModifierPanel:_enum(parent, order, text, options, get, set)
 	b = self:_button(
 		row,
 		"Value",
-		get() .. "  ▼",
+		get() .. "  v",
 		UDim2.new(left, 2, 0, 2),
 		UDim2.new(1 - left, -2, 1, -4),
 
@@ -1519,7 +1519,7 @@ function ModifierPanel:_body(card, m, entry)
 				local row = self:_number(
 					body,
 					n(),
-					i == 1 and "y = (Ax + B)" or "× (Ax + B)",
+					i == 1 and "y = (Ax + B)" or "x (Ax + B)",
 					function()
 						return m.Coefficients[2 * i - 1]
 					end,
@@ -1648,7 +1648,7 @@ function ModifierPanel:_body(card, m, entry)
 			self:_button(
 				row,
 				"Delete",
-				"×",
+				"x",
 				UDim2.new(0.9, 2, 0, 2),
 				UDim2.new(0.1, -2, 1, -4),
 				function()
@@ -1798,7 +1798,7 @@ function ModifierPanel:_body(card, m, entry)
 	self:_button(
 		rangeRow,
 		"Expand",
-		expanded and "▼" or "▶",
+		expanded and "v" or ">",
 		UDim2.new(0, 0, 0, 2),
 		UDim2.fromOffset(16, 18),
 
@@ -1956,7 +1956,7 @@ function ModifierPanel:_card(order, m, entry, index)
 	self:_button(
 		header,
 		"Expand",
-		m.Expanded and "▼" or "▶",
+		m.Expanded and "v" or ">",
 		UDim2.fromOffset(2, 3),
 		UDim2.fromOffset(16, 18),
 
@@ -2031,7 +2031,7 @@ function ModifierPanel:_card(order, m, entry, index)
 		end
 	end))
 	local enabled = make("TextButton", header, "Enabled", {
-		Text = m.Mute and "" or "✓",
+		Text = m.Mute and "" or "X",
 		Position = UDim2.new(1, -60, 0, 5),
 		Size = UDim2.fromOffset(14, 14),
 		BackgroundColor3 = m.Mute and c.border or c.selection,
@@ -2053,7 +2053,7 @@ function ModifierPanel:_card(order, m, entry, index)
 	self:_button(
 		header,
 		"Delete",
-		"×",
+		"x",
 		UDim2.new(1, -42, 0, 3),
 		UDim2.fromOffset(18, 18),
 		function()
@@ -2067,7 +2067,7 @@ function ModifierPanel:_card(order, m, entry, index)
 	local grip = self:_button(
 		header,
 		"Grip",
-		"≡",
+		"=",
 		UDim2.new(1, -22, 0, 3),
 		UDim2.fromOffset(18, 18),
 		nil,
@@ -2228,7 +2228,7 @@ function ModifierPanel:refresh(force)
 	self.building = true
 	local ok, err = pcall(function()
 		local shaking = self.mode == "shake"
-		self.shakeButton.Text = shaking and "◀  BACK TO MODIFIERS" or "SHAKE BONES…"
+		self.shakeButton.Text = shaking and "<  BACK TO MODIFIERS" or "SHAKE BONES..."
 		for _, item in
 			{
 				self.addButton,
@@ -2251,7 +2251,7 @@ function ModifierPanel:refresh(force)
 			return
 		end
 
-		self.curve.Text = track and (tostring(track.bone) .. " · " .. tostring(track.name))
+		self.curve.Text = track and (tostring(track.bone) .. " . " .. tostring(track.name))
 			or "No active curve"
 		local has = entry and #entry.Stack > 0
 		self.empty.Visible = track ~= nil and not has
@@ -2538,7 +2538,7 @@ function ModifierPanel:_shakeForm()
 	self:_chip(remove)
 	self:_note(
 		n(),
-		"Drag a value or double-click to type. Repeat Shake repeats the Start–End range after Start. Angle shake is on the Euler rotation curves; a Cycles modifier on Position does not repeat it."
+		"Drag a value or double-click to type. Repeat Shake repeats the Start-End range after Start. Angle shake is on the Euler rotation curves; a Cycles modifier on Position does not repeat it."
 	)
 end
 

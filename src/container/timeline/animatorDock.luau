@@ -17,6 +17,38 @@ local saved, moved, connections, buttons = {}, {}, {}, {}
 local generation = 0
 local preferenceKey
 
+function dock.decorateIcon(icon, marked)
+	for _, child in icon:GetChildren() do
+		if child.Name:match("^Inset%d$") then
+			child:Destroy()
+		end
+	end
+	if not marked then
+		return
+	end
+	for index = 1, 3 do
+		local line = Instance.new("Frame")
+		line.Name = "Inset" .. index
+		line.BorderSizePixel = 0
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.Position = UDim2.fromScale(0.5, 0.21 + index * 0.11)
+		line.Size = UDim2.new(0.32, 0, 0, 1)
+		line.ZIndex = icon.ZIndex + 1
+		local function update()
+			line.BackgroundColor3 = icon.ImageColor3
+			line.BackgroundTransparency = icon.ImageTransparency
+		end
+		update()
+		local color = icon:GetPropertyChangedSignal("ImageColor3"):Connect(update)
+		local alpha = icon:GetPropertyChangedSignal("ImageTransparency"):Connect(update)
+		line.Destroying:Once(function()
+			color:Disconnect()
+			alpha:Disconnect()
+		end)
+		line.Parent = icon
+	end
+end
+
 local function connect(signal, callback)
 	table.insert(connections, signal:Connect(callback))
 end
@@ -233,7 +265,8 @@ function dock.setDocked(value)
 			end
 
 			widget = created
-			widget.Title = "Eclipse Animator · Timeline"
+			widget.Title = "Eclipse Animator - Timeline | "
+				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0981")
 			widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			widget:BindToClose(function()
 				if busy then
@@ -499,6 +532,7 @@ function dock.attach(options, owner)
 
 		icon:SetAttribute("ThemeImg", "CtrlIc")
 		icon.Parent = button
+		dock.decorateIcon(icon, tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or ""):sub(-3) == "pir")
 		button.Parent = controls
 		table.insert(buttons, button)
 		button.Activated:Connect(function()

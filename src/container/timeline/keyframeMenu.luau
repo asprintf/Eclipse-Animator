@@ -278,7 +278,7 @@ local function getEffectiveCurveSource()
 		return nil
 	end
 
-	local result = { _MixedFields = {} }
+	local result = { _MixedFields = {}, _Sources = sources }
 	local fallback = { Amplitude = 1, Period = 0.3, Overshoot = 1.70158 }
 	for _, field in channelEasing.fields do
 		local function value(source)
@@ -344,10 +344,15 @@ local function refreshCurveGraph(immediate)
 	local kd = getEffectiveCurveSource()
 	local mixed = kd and kd._MixedFields and next(kd._MixedFields) ~= nil
 	if curvePreviewFrame then
-		curvePreviewFrame.Visible = kd ~= nil and not mixed
+		curvePreviewFrame.Visible = kd ~= nil
 	end
 
-	if not kd or mixed then
+	if not kd then
+		return
+	end
+
+	if mixed then
+		curveGraph.setRange(kd._Sources)
 		return
 	end
 

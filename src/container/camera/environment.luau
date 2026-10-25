@@ -947,7 +947,7 @@ function scene.attach(viewport, sourceRoot, options)
 	viewport.LightColor = Color3.new(1, 1, 1)
 	local sky = not subjectsOnly and createSky(viewport) or nil
 	local skyDirty, skyWatched, skyChanged, skyTurn, skyView, reflection =
-		sky ~= nil, nil, nil, CFrame.identity, nil, nil
+		true, nil, nil, CFrame.identity, nil, nil
 
 	local function markSky(child)
 		if child:IsA("Sky") then
@@ -955,8 +955,8 @@ function scene.attach(viewport, sourceRoot, options)
 		end
 	end
 
-	local skyAdded = sky and lighting.ChildAdded:Connect(markSky)
-	local skyRemoved = sky and lighting.ChildRemoved:Connect(markSky)
+	local skyAdded = lighting.ChildAdded:Connect(markSky)
+	local skyRemoved = lighting.ChildRemoved:Connect(markSky)
 
 	local function write(o, p, v)
 		local cache = written[o]
@@ -978,7 +978,7 @@ function scene.attach(viewport, sourceRoot, options)
 	local function syncSky()
 		skyDirty = false
 		local source = skySource()
-		local watched = source.Parent and source or nil
+		local watched = source
 		if watched ~= skyWatched then
 			if skyChanged then
 				skyChanged:Disconnect()
@@ -1005,13 +1005,18 @@ function scene.attach(viewport, sourceRoot, options)
 
 		for index, face in skyFaces do
 			local texture = source[face[1]]
-			write(sky.decals[index], "Texture", texture)
+			if sky then
+				write(sky.decals[index], "Texture", texture)
+			end
 			if reflection then
 				write(reflection, face[1], texture)
 			end
 		end
 
 		local turn = source.SkyboxOrientation
+		if reflection then
+			write(reflection, "SkyboxOrientation", turn)
+		end
 		skyTurn = CFrame.fromEulerAngles(
 			math.rad(turn.X),
 			math.rad(turn.Y),
@@ -1090,11 +1095,11 @@ function scene.attach(viewport, sourceRoot, options)
 			write(viewport, "LightDirection", direction)
 		end
 
-		if sky then
-			if skyDirty then
-				syncSky()
-			end
+		if skyDirty then
+			syncSky()
+		end
 
+		if sky then
 			local view = sky.view
 			write(view, "AnchorPoint", viewport.AnchorPoint)
 			write(view, "Position", viewport.Position)
@@ -1357,14 +1362,14 @@ function scene.attach(viewport, sourceRoot, options)
 		removing:Disconnect()
 		lightingChanged:Disconnect()
 		resized:Disconnect()
-		if sky then
-			skyAdded:Disconnect()
-			skyRemoved:Disconnect()
-			if skyChanged then
-				skyChanged:Disconnect()
-				skyChanged = nil
-			end
+		skyAdded:Disconnect()
+		skyRemoved:Disconnect()
+		if skyChanged then
+			skyChanged:Disconnect()
+			skyChanged = nil
+		end
 
+		if sky then
 			sky.view:Destroy()
 		end
 

@@ -197,7 +197,7 @@ function viewValue.bind(frame, submit, close)
 
 	function view:setBusy(value)
 		self.busy = value
-		button.Text = value and "CHECKING…" or "ACTIVATE"
+		button.Text = value and "CHECKING..." or "ACTIVATE"
 		button.Active = not value
 		button.AutoButtonColor = not value
 		input.TextEditable = not value

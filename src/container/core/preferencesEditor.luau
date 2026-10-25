@@ -1398,8 +1398,8 @@ function editor.open()
 			control.BackgroundColor3 = preferences.color(key)
 		elseif key == "DefaultRotationMode" then
 			local value = preferences.get(key)
-			control.Text = value == "Quaternion" and value .. "  \u{25BE}"
-				or "Euler " .. value .. "  \u{25BE}"
+			control.Text = value == "Quaternion" and value .. "  v"
+				or "Euler " .. value .. "  v"
 		elseif control:IsA("Frame") then
 			for _, button in control:GetChildren() do
 				button.Highlight.Visible = tonumber(button.Name) == preferences.get(key)
@@ -1734,10 +1734,17 @@ function editor.open()
 			)
 			round(toggle, 4)
 			outline(toggle, 0.35)
-			local mark = label(toggle, "Mark", "\u{2713}", UDim2.new(), UDim2.fromScale(1, 1))
-			mark.TextSize = 19
-			mark.TextXAlignment = Enum.TextXAlignment.Center
-			mark.ZIndex = 104
+			local mark = tag(make("ImageLabel", toggle, "Mark", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(16, 14),
+				BackgroundTransparency = 1,
+				Image = "rbxasset://studio_svg_textures/Shared/Ribbon/Dark/Standard/Checkmark@3x.png",
+				ImageRectOffset = Vector2.new(10, 12),
+				ImageRectSize = Vector2.new(28, 24),
+				ImageColor3 = Color3.fromRGB(230, 223, 238),
+				ZIndex = 104,
+			}), "ThemeImg", "Txt")
 			session.controls[option.key] = toggle
 			if unavailable then
 				toggle.Active, toggle.Interactable, toggle.Selectable = false, false, false
@@ -1858,6 +1865,9 @@ function editor.open()
 				if text:IsA("TextLabel") or text:IsA("TextButton") or text:IsA("TextBox") then
 					text:SetAttribute("ThemeTxt", nil)
 					text.TextColor3 = Color3.fromRGB(234, 118, 0)
+				elseif text:IsA("ImageLabel") and text.Name == "Mark" then
+					text:SetAttribute("ThemeImg", nil)
+					text.ImageColor3 = Color3.fromRGB(234, 118, 0)
 				end
 			end
 		end

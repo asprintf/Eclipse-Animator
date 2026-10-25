@@ -711,6 +711,12 @@ function scene.prepare(state, value)
 			end
 		end
 
+		state.currentRig = targets[1] and targets[1].rig or nil
+		table.clear(state.extraRigs)
+		for index = 2, #targets do
+			table.insert(state.extraRigs, targets[index].rig)
+		end
+
 		state.activeObjectMotors = state.activeObjectMotors or {}
 		for _, target in targets do
 			local rig, entry = target.rig, target.data

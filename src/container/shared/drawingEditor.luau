@@ -681,7 +681,7 @@ function editor.new(deps)
 
 		self.playhead.Text = "FRAME "
 			.. frame()
-			.. "  ·  "
+			.. "  .  "
 			.. (key and #key.strokes .. " strokes" or "No drawing")
 		local colors, alphas = {}, {}
 		for _, s in self.brush.stops do
@@ -755,7 +755,7 @@ function editor.new(deps)
 		end
 
 		for _, row in self.drawingRows or {} do
-			row.label.Text = (row.layer == layer and row.key == key and "● " or "   ")
+			row.label.Text = (row.layer == layer and row.key == key and "* " or "   ")
 				.. row.title
 		end
 	end
@@ -910,7 +910,7 @@ function editor.new(deps)
 						local n = tonumber(box.Text)
 						assert(
 							n and n == n and n >= low and n <= high,
-							"Enter " .. low .. "–" .. high .. " for " .. title
+							"Enter " .. low .. "-" .. high .. " for " .. title
 						)
 						if integer then
 							n = math.round(n)
@@ -974,14 +974,14 @@ function editor.new(deps)
 			self.onion = not self.onion
 		end)
 		label("LayersHeading", "LAYERS", 12, 70, 180)
-		button("PreviousLayer", "‹", 292, 68, 30, function()
+		button("PreviousLayer", "<", 292, 68, 30, function()
 			local ls = get().layers
 			local l = layerOf(get())
 			if l then
 				self.layer = ls[(table.find(ls, l) - 2) % #ls + 1].id
 			end
 		end)
-		button("NextLayer", "›", 328, 68, 30, function()
+		button("NextLayer", ">", 328, 68, 30, function()
 			local ls = get().layers
 			local l = layerOf(get())
 			if l then

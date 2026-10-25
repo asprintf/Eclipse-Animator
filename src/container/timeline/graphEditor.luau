@@ -685,7 +685,7 @@ local function beginMove(s, point, modal, duplicate)
 		modal = modal,
 		axis = nil,
 	}
-	status(s, "Move keys · X time · Y value · Shift precision · Esc cancel")
+	status(s, "Move keys . X time . Y value . Shift precision . Esc cancel")
 end
 
 local function beginTransform(s, point, kind)
@@ -1119,7 +1119,7 @@ endGesture = function(s, cancel)
 	status(
 		s,
 		cancel and "Edit cancelled"
-			or "MMB pan · Wheel zoom · G move · B box select · Home frame all"
+			or "MMB pan . Wheel zoom . G move . B box select . Home frame all"
 	)
 end
 
@@ -2551,7 +2551,7 @@ local function keyboard(s, input)
 			{ kind = "circle", radius = 25 * s.view:_scale(), at = mousePosition(), modal = true }
 		s.dirty = true
 		s.view:toast(
-			"Circle select · LMB select · Shift/MMB deselect · Wheel size · RMB/Esc done"
+			"Circle select . LMB select . Shift/MMB deselect . Wheel size . RMB/Esc done"
 		)
 	elseif shortcuts.matches("GraphAddModifier", input, heldKeys) then
 		if #selectedTracks(s) == 0 then
@@ -2578,7 +2578,7 @@ local function keyboard(s, input)
 		beginTransform(s, mousePosition(), "scale")
 	elseif shortcuts.matches("GraphBoxSelect", input, heldKeys) then
 		s.boxArmed = true
-		status(s, "Drag a box to select keys · Shift to add")
+		status(s, "Drag a box to select keys . Shift to add")
 	elseif
 		shortcuts.matches("GraphSelectAll", input, heldKeys)
 		or shortcuts.matches("SelectAll", input, heldKeys)
@@ -2895,7 +2895,7 @@ function editor.open()
 			dataDirty = true,
 			lastSelectionCheck = 0,
 			range = { frameMin = -10, frameMax = 280, valueMin = -1, valueMax = 1 },
-			status = "MMB pan · Wheel zoom · G move · B box select · Home frame all",
+			status = "MMB pan . Wheel zoom . G move . B box select . Home frame all",
 		}
 		session = s
 		s.model = GraphModel.new({

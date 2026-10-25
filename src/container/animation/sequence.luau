@@ -20,7 +20,7 @@ end
 
 function sequence.normalize(raw)
 	if type(raw) ~= "table" or #raw == 0 or #raw > sequence.MAX_FRAMES then
-		return nil, "Add 1–300 image frames."
+		return nil, "Add 1-300 image frames."
 	end
 
 	local frames = {}
@@ -64,7 +64,7 @@ function sequence.retime(frames, duration)
 	for _, frame in ipairs(frames) do
 		local delay = frame.delay * duration / total
 		if delay < 1 or delay > 655350 then
-			return nil, "That timing puts a frame outside the 1–655350 ms range."
+			return nil, "That timing puts a frame outside the 1-655350 ms range."
 		end
 
 		table.insert(output, { image = frame.image, delay = delay })

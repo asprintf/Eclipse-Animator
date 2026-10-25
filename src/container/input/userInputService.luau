@@ -1623,8 +1623,8 @@ function inputValue:IsKeyDown(key)
 	return held[key] == true or native:IsKeyDown(key)
 end
 
-local function returnFocus(keep)
-	local docked = widget and widget.Enabled and focused
+local function returnFocus(keep, viewport)
+	local docked = not viewport and widget and widget.Enabled and focused
 	local host = docked and widget or game:GetService("CoreGui")
 	if not focusSink or not focusSink.Parent or focusSink.Parent.Parent ~= host then
 		if focusSink and focusSink.Parent then
@@ -1703,6 +1703,10 @@ local function returnFocus(keep)
 	if pcall(function()
 		box:CaptureFocus()
 	end) then
+		if viewport then
+			focused, over, textBox = false, false, nil
+		end
+
 		if not keep then
 			task.defer(function()
 				if not clipboardFocus and box.Parent and box:IsFocused() then
@@ -2055,7 +2059,7 @@ function inputValue.attach(target)
 			end
 
 			pendingReturn = false
-			returnFocus(clipboardFocus and clipboardModifierDown())
+			returnFocus(clipboardFocus and clipboardModifierDown(), true)
 		end)
 	end
 end

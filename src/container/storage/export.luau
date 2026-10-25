@@ -3203,7 +3203,7 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 		end
 	end
 
-	animationEvents.saved({ rig })
+	animationEvents.saved({ rig }, { [rig] = result }, result:FindFirstChild("EclipseSubtitles"))
 	project.setProjectName(result.Name)
 	populateProjectsList()
 	notification.show(
@@ -3404,6 +3404,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 	local save = Instance.new("Folder")
 	save.Name = projectName
 	local cameras = {}
+	local savedSequences = {}
 	local openedSequence
 	local ok, message = xpcall(function()
 		checkRigs()
@@ -3453,6 +3454,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 				entry.Name = rig.Name
 				entry.Parent = rigsFolder
 				sequence.Parent = entry
+				savedSequences[rig] = sequence
 				if rig == state.currentRig then
 					openedSequence = sequence
 				end
@@ -3509,7 +3511,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		checkpoint()
 	end
 
-	animationEvents.saved(rigs)
+	animationEvents.saved(rigs, savedSequences, save:FindFirstChild("EclipseSubtitles"))
 	if state.Timeline.RegroupKeyframes then
 		local regrouped, err = pcall(state.Timeline.RegroupKeyframes, state.Timeline)
 		if not regrouped then

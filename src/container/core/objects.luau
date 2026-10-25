@@ -660,6 +660,26 @@ end
 
 function objects.paintImpact(frame, image, color, transparency)
 	local current = frame:FindFirstChild("ImpactImage")
+	if image ~= "" and image:sub(1, 8) ~= "builtin:" then
+		if current and not current:IsA("ImageLabel") then
+			current:Destroy()
+			current = nil
+		end
+		if not current then
+			current = Instance.new("ImageLabel")
+			current.Name = "ImpactImage"
+			current.Size = UDim2.fromScale(1, 1)
+			current.BackgroundTransparency = 1
+			current.BorderSizePixel = 0
+			current.ScaleType = Enum.ScaleType.Stretch
+			current.Parent = frame
+		end
+		current.Image = image
+		current.ImageColor3 = color
+		current.ImageTransparency = transparency
+		frame:SetAttribute("ImpactImage", image)
+		return
+	end
 	if frame:GetAttribute("ImpactImage") ~= image then
 		if current then
 			current:Destroy()
@@ -703,14 +723,7 @@ function objects.paintImpact(frame, image, color, transparency)
 				corner.CornerRadius = UDim.new(1, 0)
 				corner.Parent = core
 			end
-		elseif image ~= "" then
-			local picture = Instance.new("ImageLabel")
-			picture.Name = "Picture"
-			picture.Size = UDim2.fromScale(1, 1)
-			picture.BackgroundTransparency = 1
-			picture.Image = image
-			picture.ScaleType = Enum.ScaleType.Stretch
-			picture.Parent = current
+
 		end
 	end
 

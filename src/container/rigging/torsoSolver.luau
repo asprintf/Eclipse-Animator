@@ -24,13 +24,26 @@ function r6TorsoSolver.controlFrame(base, height, spine, upper, kind)
 	return torso * CFrame.new(0, height * 0.5 - 0.15, 0)
 end
 
-function r6TorsoSolver.controlValue(base, height, spine, upper, kind, value)
+function r6TorsoSolver.edit(base, height, spine, upper, kind, value)
+	local display = r6TorsoSolver.controlFrame(base, height, spine, upper, kind)
+	local delta = value * display:Inverse()
+	local _, angle = delta:ToAxisAngle()
+	if math.abs(angle) > 1e-5 then
+		return delta * spine, delta * upper
+	end
+
 	local direction = kind == "spine" and upper.Position - value.Position
 		or value.Position - spine.Position
-	local up = direction.Magnitude > 1e-6 and direction.Unit or base.UpVector
-	local position = kind == "spine" and value.Position - up * height * 0.5
-		or value.Position + up * 0.15
-	return CFrame.new(position) * (kind == "spine" and spine.Rotation or upper.Rotation)
+	local up = display.UpVector
+	local minimum = math.max(height * 0.25, 1e-4)
+	direction += up * math.max(0, minimum - direction:Dot(up))
+	local aim = direction.Unit
+	if kind == "spine" then
+		return spine.Rotation + value.Position - aim * height * 0.5,
+			upper.Rotation + value.Position + direction
+	end
+
+	return spine, upper.Rotation + spine.Position + direction + aim * 0.15
 end
 
 return r6TorsoSolver

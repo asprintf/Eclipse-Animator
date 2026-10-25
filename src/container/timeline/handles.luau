@@ -342,6 +342,29 @@ local function pickNativeMarkers(ray, parts)
 	return nearest
 end
 
+function handles.boneDiameter(bone)
+	local length = math.huge
+	if bone.Parent and bone.Parent:IsA("Bone") then
+		local span = bone.CFrame.Position.Magnitude
+		if span > 1e-6 then
+			length = span
+		end
+	end
+	for _, child in bone:GetChildren() do
+		if child:IsA("Bone") then
+			local span = child.CFrame.Position.Magnitude
+			if span > 1e-6 then
+				length = math.min(length, span)
+			end
+		end
+	end
+	if length == math.huge then
+		local body = bone:FindFirstAncestorWhichIsA("BasePart")
+		length = body and math.min(body.Size.X, body.Size.Y, body.Size.Z) or 1.2
+	end
+	return math.max(0.001, length * 0.1)
+end
+
 function handles.bodyPart(anchor)
 	local link = anchor and anchor:FindFirstChild("EclipseArmatureTarget")
 	local target = link and link.Value
@@ -400,7 +423,7 @@ function handles.updateFront(marker, world, size, visible)
 	if not show then
 		return
 	end
-	local length = math.clamp(math.min(size.X, size.Y, size.Z) * 0.25, 0.08, 0.3)
+	local length = math.clamp(math.min(size.X, size.Y, size.Z) * 0.25, 0.001, 0.3)
 	local frame = marker.CFrame:ToObjectSpace(world * CFrame.new(0, 0, -size.Z * 0.5))
 	if arrow.CFrame ~= frame then
 		arrow.CFrame = frame

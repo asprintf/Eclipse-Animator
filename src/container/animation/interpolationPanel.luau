@@ -337,7 +337,7 @@ function window.open(kind)
 				third,
 				100
 			)
-			number("Depth · studs", "depth", 2 * (third + 8), y, third)
+			number("Depth . studs", "depth", 2 * (third + 8), y, third)
 			y += 57
 		end
 
@@ -420,7 +420,7 @@ function window.open(kind)
 			number("Start frame", "start", 0, y, half)
 
 			local function seconds(label, key, x, row)
-				text(body, key .. "Label", label .. " · seconds", x, row, half, 16)
+				text(body, key .. "Label", label .. " . seconds", x, row, half, 16)
 				local hint = text(
 					body,
 					key .. "Frames",
@@ -662,8 +662,8 @@ function window.openImpact()
 		render()
 		message()
 	end)
-	text(frame, "DelayLabel", "GAP BEFORE · FRAMES", 204, 208, 166, 16, 10)
-	text(frame, "HoldLabel", "HOLD · FRAMES", 382, 208, 166, 16, 10)
+	text(frame, "DelayLabel", "GAP BEFORE . FRAMES", 204, 208, 166, 16, 10)
+	text(frame, "HoldLabel", "HOLD . FRAMES", 382, 208, 166, 16, 10)
 	local delay =
 		toolModule.field(frame, "Delay", 0, UDim2.fromOffset(204, 228), UDim2.fromOffset(166, 24))
 	local hold = toolModule.field(frame, "Hold", 1, UDim2.fromOffset(382, 228), UDim2.fromOffset(166, 24))
@@ -768,7 +768,7 @@ function window.openImpact()
 			local timing = text(
 				b,
 				"Timing",
-				row.hold == 1 and tostring(at) or string.format("%d–%d", at, at + row.hold - 1),
+				row.hold == 1 and tostring(at) or string.format("%d-%d", at, at + row.hold - 1),
 				250,
 				0,
 				82,
@@ -944,9 +944,9 @@ function window.openShake()
 			{ "Strength", "STRENGTH", 1 },
 			{ "Speed", "SPEED", 12 },
 			{ "Start", "START FRAME", math.round(raw.Timeline.CurrentTime * raw.Timeline.FPS) },
-			{ "Duration", "DURATION · FRAMES", duration },
-			{ "FadeIn", "FADE IN · FRAMES", fade },
-			{ "FadeOut", "FADE OUT · FRAMES", fade },
+			{ "Duration", "DURATION . FRAMES", duration },
+			{ "FadeIn", "FADE IN . FRAMES", fade },
+			{ "FadeOut", "FADE OUT . FRAMES", fade },
 		}
 	do
 		local x = 12 + ((i - 1) % 2) * 164

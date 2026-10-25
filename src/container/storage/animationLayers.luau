@@ -186,10 +186,10 @@ function windowValue.open()
 	button(frame, "Duplicate", "COPY", 119, 225, 71, 27, function()
 		layers.duplicate(layers.active(raw).id)
 	end, "Duplicate the selected layer")
-	button(frame, "Raise", "\u{2191}", 196, 225, 39, 27, function()
+	button(frame, "Raise", "^", 196, 225, 39, 27, function()
 		layers.move(layers.active(raw).id, 1)
 	end, "Move above the next layer")
-	button(frame, "Lower", "\u{2193}", 241, 225, 39, 27, function()
+	button(frame, "Lower", "v", 241, 225, 39, 27, function()
 		layers.move(layers.active(raw).id, -1)
 	end, "Move below the next layer")
 	button(frame, "Delete", "DELETE", 286, 225, 92, 27, function()
@@ -209,12 +209,12 @@ function windowValue.open()
 		function()
 			layers.change(layers.active(raw).id, "mode", "Override")
 		end,
-		"Blends keyed tracks toward this layer\u{2019}s pose"
+		"Blends keyed tracks toward this layer's pose"
 	)
 	local blendLabel = label(frame, "WeightLabel", "BLEND %", 12, 328, 70, 24)
 	tip(blendLabel, "How much this layer affects the animation")
 	local weightBox = field(frame, "Weight", "100", 285, 328, 57, 25)
-	local keyButton, keyText = button(frame, "KeyWeight", "\u{25c7}", 348, 328, 30, 25, function()
+	local keyButton, keyText = button(frame, "KeyWeight", "+", 348, 328, 30, 25, function()
 		layers.keyWeight(layers.active(raw).id)
 	end, "Key blend")
 	local slider = tool.make("TextButton", frame, "WeightSlider", {
@@ -334,7 +334,7 @@ function windowValue.open()
 		paintWeight(layers.weight(layer, raw.CurrentTime, raw.FPS))
 		local keyed = layer.weightKeys
 			and layer.weightKeys[math.round(raw.CurrentTime * raw.FPS)] ~= nil
-		keyText.Text = keyed and "\u{25c6}" or "\u{25c7}"
+		keyText.Text = keyed and "*" or "+"
 		local count = 0
 		for _ in layer.weightKeys or {} do
 			count += 1
@@ -421,10 +421,10 @@ function windowValue.open()
 		local data = layers.ensure(raw)
 		local active = layers.active(raw)
 		local stack = layers.stack(raw)
-		masterText.Text = (layers.master() and layers.master().Name or "master") .. "  \u{25be}"
+		masterText.Text = (layers.master() and layers.master().Name or "master") .. "  v"
 		activeText.Text = "KEYING: " .. active.name
-		addText.Text = (active.mode == "Additive" and "\u{25cf} " or "") .. "ADDITIVE"
-		overrideText.Text = (active.mode == "Override" and "\u{25cf} " or "") .. "OVERRIDE"
+		addText.Text = (active.mode == "Additive" and "* " or "") .. "ADDITIVE"
+		overrideText.Text = (active.mode == "Override" and "* " or "") .. "OVERRIDE"
 		additive.Active = active.id ~= "base"
 		override.Active = active.id ~= "base"
 		weightBox.TextEditable = active.id ~= "base"

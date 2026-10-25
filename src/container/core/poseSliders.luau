@@ -207,7 +207,7 @@ local function available(rig)
 					seen[motor] = true
 					table.insert(
 						out,
-						{ motor = motor, label = object.Name .. " · " .. motor.Definition.label }
+						{ motor = motor, label = object.Name .. " . " .. motor.Definition.label }
 					)
 				end
 			end
@@ -221,7 +221,7 @@ local function available(rig)
 						{
 							object = object,
 							property = def.id,
-							label = object.Name .. " · " .. def.label,
+							label = object.Name .. " . " .. def.label,
 						}
 					)
 				end
@@ -445,7 +445,7 @@ function sliders.open(rig)
 				)
 				local text = facial and entry.label:gsub("(%l)(%u)", "%1 %2")
 					or channel == "Value" and entry.label
-					or (entry.label .. " · " .. channel)
+					or (entry.label .. " . " .. channel)
 				local name = tool.make(
 					"TextButton",
 					row,

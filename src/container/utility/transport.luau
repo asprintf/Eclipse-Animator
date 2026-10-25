@@ -424,7 +424,7 @@ end
 local function describe()
 	if session.poleEditing then
 		return string.format(
-			session.controlKind == "pole" and "Pole offset · %.2f" or "Grab offset · %.2f",
+			session.controlKind == "pole" and "Pole offset . %.2f" or "Grab offset . %.2f",
 			(session.current - session.original).Magnitude
 		)
 	end
@@ -433,22 +433,22 @@ local function describe()
 	local name = session.snapped and session.snapped.name or "Free"
 	local drag = session.drag
 	if drag and drag.lockAxis then
-		name ..= " · " .. preferences.axisName(drag.lockAxis) .. " locked"
+		name ..= " . " .. preferences.axisName(drag.lockAxis) .. " locked"
 	end
 
 	if drag and drag.kind == "axis" then
-		name ..= " · along " .. preferences.axisName(drag.axis)
+		name ..= " . along " .. preferences.axisName(drag.axis)
 	end
 
 	if drag and drag.kind == "plane" then
-		name ..= " · " .. drag.plane .. " plane"
+		name ..= " . " .. drag.plane .. " plane"
 	end
 
 	if offset.Magnitude < 1e-4 then
-		return name == "Joint" and "Joint" or name .. " · on the joint"
+		return name == "Joint" and "Joint" or name .. " . on the joint"
 	end
 
-	return string.format("%s · %.2f from joint", name, offset.Magnitude)
+	return string.format("%s . %.2f from joint", name, offset.Magnitude)
 end
 
 local function held(a, b)
@@ -1077,7 +1077,7 @@ function editor.saveSet(name, target)
 
 	notification.show(
 		if target then "SET UPDATED" else "PIVOTS SAVED",
-		string.format("%s · %d %s.", saved.Name, total, total == 1 and "pivot" or "pivots")
+		string.format("%s . %d %s.", saved.Name, total, total == 1 and "pivot" or "pivots")
 	)
 	if session.listOpen then
 		buildList()
@@ -1245,7 +1245,7 @@ buildList = function()
 			"Heading",
 			if #matches == 0
 				then "No saved sets fit this rig yet."
-				else string.format("SETS FOR %s  ·  %d", session.rig.Name, #matches),
+				else string.format("SETS FOR %s  .  %d", session.rig.Name, #matches),
 			UDim2.fromOffset(0, 44),
 			UDim2.fromOffset(inner, 18)
 		)
@@ -1329,7 +1329,7 @@ buildList = function()
 		tool.button(
 			list,
 			"Delete" .. index,
-			"×",
+			"x",
 			UDim2.fromOffset(width - 28, y),
 			UDim2.fromOffset(28, 28),
 
@@ -1347,7 +1347,7 @@ local function buildPanel()
 	local window = tool.new(
 		{ ScreenGui = refs.ScreenGui, Plugin = refs.Plugin },
 		"EclipsePivotPanel",
-		(session.ragdoll and "RAGDOLL PIVOT · " or "EDIT PIVOT · ")
+		(session.ragdoll and "RAGDOLL PIVOT . " or "EDIT PIVOT . ")
 			.. string.upper(session.motor.Part1.Name),
 		Vector2.new(panelWidth, panelHeight()),
 		false,

@@ -123,7 +123,7 @@ function valuesValue.compose(def, values)
 
 	if kind == "Color3" then
 		for _, v in values do
-			assert(v >= 0 and v <= 255, "RGB values must be 0–255")
+			assert(v >= 0 and v <= 255, "RGB values must be 0-255")
 		end
 
 		return Color3.fromRGB(table.unpack(values))
@@ -162,7 +162,7 @@ function valuesValue.compose(def, values)
 			)
 			if kind == "ColorSequence" then
 				for i = 2, 4 do
-					assert(v[i] >= 0 and v[i] <= 255, "RGB values must be 0–255")
+					assert(v[i] >= 0 and v[i] <= 255, "RGB values must be 0-255")
 				end
 			end
 
@@ -402,7 +402,7 @@ function valuesValue.build(frame, selection)
 				UDim2 = { "X Scale", "X Offset", "Y Scale", "Y Offset" },
 				Rect = { "Min X", "Min Y", "Max X", "Max Y" },
 				BrickColor = { "Color number" },
-				CFrame = { "X", "Y", "Z", "RX °", "RY °", "RZ °" },
+				CFrame = { "X", "Y", "Z", "RX deg", "RY deg", "RZ deg" },
 			})[def.kind] or { def.label }
 			local labelWidth = 64
 			for _, label in labels do

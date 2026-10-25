@@ -19,6 +19,9 @@ local yRange = yMax - yMin
 
 local graphFrame = nil
 local segments = {}
+local rangeSegments = {}
+local rangeYs = nil
+local rangeLabel = nil
 local currentYs = {}
 local sourceYs = {}
 local targetYs = {}
@@ -107,6 +110,13 @@ local function updateSegments()
 			seg.Position = UDim2.fromOffset(cx, cy)
 			seg.Size = UDim2.fromOffset(len + 2, lineThickness)
 			seg.Rotation = rotation
+			local band = rangeSegments[i]
+			if band and rangeYs then
+				local top = mapYToScreen(math.max(rangeYs[i], rangeYs[i + 1]), h)
+				local bottom = math.max(y1, y2)
+				band.Position = UDim2.fromOffset(x1, top)
+				band.Size = UDim2.fromOffset(x2 - x1 + 1, math.max(1, bottom - top))
+			end
 		end
 	end
 end
@@ -185,7 +195,68 @@ function curveGraph.init(frame)
 	sizeChangedConn = frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSegments)
 end
 
+local function clearRange()
+	rangeYs = nil
+	for _, band in rangeSegments do
+		band:Destroy()
+	end
+	table.clear(rangeSegments)
+	if rangeLabel then
+		rangeLabel:Destroy()
+		rangeLabel = nil
+	end
+end
+
+function curveGraph.setRange(sources)
+	if not graphFrame or not sources or #sources == 0 then
+		return
+	end
+
+	curveGraph.setTargetImmediate(sources[1])
+	rangeYs = table.clone(currentYs)
+	local differs = false
+	for _, source in sources do
+		for i = 1, numPoints do
+			local y = sampleAt((i - 1) / (numPoints - 1), source)
+			currentYs[i] = math.min(currentYs[i], y)
+			rangeYs[i] = math.max(rangeYs[i], y)
+			differs = differs or rangeYs[i] - currentYs[i] > 0.00001
+		end
+	end
+
+	if not differs then
+		rangeYs = nil
+		return
+	end
+
+	for i = 1, numPoints - 1 do
+		local band = Instance.new("Frame")
+		band.Name = "CurveRange_" .. i
+		band.BorderSizePixel = 0
+		band.BackgroundColor3 = theme.get("Ph", Color3.fromRGB(226, 171, 192))
+		band.BackgroundTransparency = 0.65
+		band:SetAttribute("ThemeBg", "Ph")
+		band.ZIndex = 9
+		band.Parent = graphFrame
+		rangeSegments[i] = band
+	end
+
+	rangeLabel = Instance.new("TextLabel")
+	rangeLabel.Name = "CurveRangeLabel"
+	rangeLabel.BackgroundTransparency = 1
+	rangeLabel.Size = UDim2.new(1, 0, 0, 18)
+	rangeLabel.Text = "Selected curve range"
+	rangeLabel.TextSize = 12
+	rangeLabel.Font = Enum.Font.Code
+	rangeLabel.TextColor3 = theme.get("Ph", Color3.fromRGB(226, 171, 192))
+	rangeLabel:SetAttribute("ThemeTxt", "Ph")
+	rangeLabel.ZIndex = 11
+	rangeLabel.Parent = graphFrame
+	updateSegments()
+end
+
 function curveGraph.setTarget(keyData)
+	clearRange()
 	if not graphFrame then
 		return
 	end
@@ -203,6 +274,7 @@ function curveGraph.setTarget(keyData)
 end
 
 function curveGraph.setTargetImmediate(keyData)
+	clearRange()
 	if not graphFrame then
 		return
 	end
@@ -400,6 +472,7 @@ function curveGraph.suspend(flushPending)
 end
 
 function curveGraph.destroy()
+	clearRange()
 	curveGraph.suspend(false)
 	for _, connection in handleConnections do
 		connection:Disconnect()

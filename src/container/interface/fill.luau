@@ -1090,7 +1090,7 @@ function frames.open(mode)
 		local arrow = tool.label(
 			button,
 			"Arrow",
-			"\u{25b6}",
+			">",
 			UDim2.new(1, -20, 0, 0),
 			UDim2.fromOffset(16, 26)
 		)

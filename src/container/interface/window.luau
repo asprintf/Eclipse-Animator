@@ -648,6 +648,32 @@ local function destroyCard(s, card)
 	card.data = nil
 end
 
+local function deleteButton(s, card)
+	if card.entry.readOnly then
+		return
+	end
+
+	local remove = make("TextButton", card.root, "Delete", {
+		Text = "",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -16.5, 1, -16.5),
+		Size = UDim2.fromOffset(26, 26),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		ZIndex = 237,
+	})
+	icons.dynamic(remove, "trash", 18)
+	remove.Activated:Connect(function()
+		if card.disposed or s.closing or s.popover or card.entry.readOnly then
+			return
+		end
+
+		report(function()
+			storage.remove(card.entry.id)
+		end)
+	end)
+end
+
 local function soundRow(s, entry)
 	local root = surface(
 		make("Frame", s.scroll, "Save_" .. entry.id, {
@@ -662,7 +688,7 @@ local function soundRow(s, entry)
 	local title = make("TextButton", root, "Name", {
 		Text = entry.name,
 		Position = UDim2.fromOffset(14, 7),
-		Size = UDim2.new(1, -204, 0, 22),
+		Size = UDim2.new(1, entry.readOnly and -204 or -236, 0, 22),
 		BackgroundTransparency = 1,
 		FontFace = chrome.FONT,
 		TextSize = 14,
@@ -678,7 +704,7 @@ local function soundRow(s, entry)
 		"Duration",
 		string.format("%d:%02d", math.floor(seconds / 60), seconds % 60),
 		UDim2.fromOffset(14, 30),
-		UDim2.new(1, -204, 0, 18),
+		UDim2.new(1, entry.readOnly and -204 or -236, 0, 18),
 		12
 	)
 	duration.TextTransparency = 0.25
@@ -686,17 +712,18 @@ local function soundRow(s, entry)
 		root,
 		"PreviewSound",
 		"PREVIEW",
-		UDim2.new(1, -184, 0, 13),
+		UDim2.new(1, entry.readOnly and -184 or -216, 0, 13),
 		UDim2.fromOffset(100, 30)
 	)
 	local use = button(
 		root,
 		"UseSound",
 		s.pick and "USE" or "INSERT",
-		UDim2.new(1, -74, 0, 13),
+		UDim2.new(1, entry.readOnly and -74 or -106, 0, 13),
 		UDim2.fromOffset(60, 30)
 	)
 	local c = { root = root, entry = entry, title = title }
+	deleteButton(s, c)
 	local busy = false
 	preview.Activated:Connect(function()
 		if busy or c.disposed or s.closing then
@@ -781,7 +808,7 @@ local function card(s, entry)
 	local title = make("TextButton", root, "Name", {
 		Text = entry.name,
 		Position = UDim2.new(0, 9, 1, -31),
-		Size = UDim2.new(1, entry.rig and not entry.readOnly and -68 or -44, 0, 28),
+		Size = UDim2.new(1, entry.rig and not entry.readOnly and -96 or -44, 0, 28),
 		BackgroundTransparency = 1,
 		FontFace = chrome.FONT,
 		TextSize = 12,
@@ -927,7 +954,7 @@ local function card(s, entry)
 			return control
 		end
 
-		action("CameraSettings", entry.readOnly and -16.5 or -38.5, function(control)
+		action("CameraSettings", entry.readOnly and -16.5 or -60.5, function(control)
 			local icon = make("ImageLabel", control, "Camera", {
 				BackgroundTransparency = 1,
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -941,12 +968,13 @@ local function card(s, entry)
 			cameraDialog(s, c)
 		end)
 		if not entry.readOnly then
-			action("PoseOptions", -16.5, icons.gear, function()
+			action("PoseOptions", -38.5, icons.gear, function()
 				contextDialog(s, c)
 			end)
 		end
 	end
 
+	deleteButton(s, c)
 	theme.applyTree(root)
 	task.defer(function()
 		if c.disposed or s.closing then

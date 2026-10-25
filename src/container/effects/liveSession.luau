@@ -698,7 +698,7 @@ refresh = function()
 		end
 
 		row.LayoutOrder = i
-		row.Joined.Text = person.peer:GetAttribute("Exporting") and "Exporting module…"
+		row.Joined.Text = person.peer:GetAttribute("Exporting") and "Exporting module..."
 			or "Joined"
 		row.Avatar.Ring.Color = person.color
 		row.Follow.Visible = person.id ~= (actor and actor.Name)

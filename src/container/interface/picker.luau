@@ -593,7 +593,7 @@ local function buildPicker()
 
 		positionBox = field("StopPosition", "Position %", 10)
 		alphaBox = field("StopOpacity", "Opacity %", 107)
-		rotLabel.Text = "Angle °"
+		rotLabel.Text = "Angle deg"
 		rotLabel.Position = UDim2.fromOffset(204, 218)
 		rotLabel.Size = UDim2.fromOffset(86, 18)
 		rotBox.Parent.Position = UDim2.fromOffset(204, 240)

@@ -121,7 +121,7 @@ local function importButton(template, kind, image)
 	icon.Parent = button
 	local label = Instance.new("TextLabel")
 	label.Name = "Name"
-	label.Text = kind .. "…"
+	label.Text = kind .. "..."
 	label.Position = UDim2.fromOffset(29, 0)
 	label.Size = UDim2.new(1, -35, 1, 0)
 	label.BackgroundTransparency = 1
@@ -420,7 +420,7 @@ function AnimationList:refresh()
 		if not row.toggle then
 			local toggle = Instance.new("TextButton")
 			toggle.Name = "VariantsToggle"
-			toggle.Text = "▾"
+			toggle.Text = "v"
 			toggle.BackgroundTransparency = 1
 			toggle.AutoButtonColor = true
 			toggle.AnchorPoint = Vector2.new(1, 0)
@@ -745,7 +745,7 @@ function AnimationList:setRigs(rigs)
 		layout.Parent = frame
 		local header = Instance.new("TextButton")
 		header.Name = "RigHeader"
-		header.Text = "▾ " .. rig.Name
+		header.Text = "v " .. rig.Name
 		header.TextXAlignment = Enum.TextXAlignment.Left
 		header.FontFace = self.template:FindFirstChild("Name").FontFace
 		header.TextSize = 13
@@ -769,7 +769,7 @@ function AnimationList:setRigs(rigs)
 		table.insert(self.sections, section)
 		header.MouseButton1Click:Connect(function()
 			content.Visible = not content.Visible
-			header.Text = (content.Visible and "▾ " or "▸ ") .. rig.Name
+			header.Text = (content.Visible and "v " or "> ") .. rig.Name
 		end)
 		local hint = Instance.new("TextLabel")
 		hint.Name = "PreviewHint"

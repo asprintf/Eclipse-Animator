@@ -414,7 +414,7 @@ function grid.toggleSettings()
 	row("Width / depth", { "width", "depth" }, 102)
 	row("Spacing (studs)", { "spacing" }, 134)
 	row("Direction (degrees)", { "direction" }, 166)
-	row("Opacity (0–1)", { "opacity" }, 198)
+	row("Opacity (0-1)", { "opacity" }, 198)
 	row("Color (hex)", { "color" }, 230)
 	tool.button(
 		view.frame,

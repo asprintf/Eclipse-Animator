@@ -9,7 +9,7 @@ local graphCurves = require("graphCurves")
 local http = game:GetService("HttpService")
 local targetValue = {}
 targetValue.COLOR = Color3.fromRGB(184, 142, 239)
-local objects = setmetatable({}, { __mode = "v" })
+local objects = setmetatable({}, { __mode = "kv" })
 local lastWorld = {}
 local live = setmetatable({}, { __mode = "k" })
 
@@ -288,7 +288,6 @@ function targetValue.reference(object, owner)
 		original:SetAttribute("EclipseCameraTargetId", id)
 	end
 
-	objects[id] = object
 	local rigId, steps
 	for _, rig in owner and { owner } or state.getAllRigs() do
 		if object == rig or object:IsDescendantOf(rig) then
@@ -303,7 +302,7 @@ function targetValue.reference(object, owner)
 		end
 	end
 
-	return {
+	local link = {
 		id = id,
 		rigId = rigId,
 		path = steps,
@@ -311,6 +310,8 @@ function targetValue.reference(object, owner)
 		rest = object:IsA("Bone") and object.TransformedWorldCFrame or object.CFrame,
 		label = object.Name,
 	}
+	objects[link] = object
+	return link
 end
 
 local misses = {}
@@ -339,7 +340,7 @@ function targetValue.resolve(link)
 		return
 	end
 
-	local object = link.id and objects[link.id]
+	local object = objects[link]
 	if object and object:IsDescendantOf(workspace) and tagged(object, link) then
 		return require("rigPreview").localOf(object)
 	end
@@ -378,7 +379,7 @@ function targetValue.resolve(link)
 
 	object = object or fallback or scene
 	if object and link.id then
-		objects[link.id] = object
+		objects[link] = object
 	end
 
 	return object and require("rigPreview").localOf(object)
@@ -386,14 +387,18 @@ end
 
 function targetValue.retargetKey(key, rig, sequence)
 	local authored = sequence:GetAttribute("EclipseAuthoredRigId")
-	if not authored or authored == rig:GetAttribute("EclipseTrackId") then
+	if not authored then
 		return
 	end
 	for _, field in { "CamTargetParent", "CamAttachTarget" } do
 		local link = key[field]
 		if type(link) == "table" and not link.world and link.rigId == authored and link.path then
 			local object = walk(rig, link.path)
-			if object and (object:IsA("BasePart") or object:IsA("Bone")) then
+			if
+				object
+				and (object:IsA("BasePart") or object:IsA("Bone"))
+				and (authored ~= rig:GetAttribute("EclipseTrackId") or targetValue.resolve(link) ~= object)
+			then
 				key[field] = targetValue.reference(object, rig)
 			end
 		end

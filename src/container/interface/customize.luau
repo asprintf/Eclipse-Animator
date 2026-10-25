@@ -1480,7 +1480,7 @@ rebuildPresets = function()
 	header("Eclipse Presets")
 	for _, p in ipairs(themeConfig.builtinPresets) do
 		order += 1
-		presetRow(order, p.name, true, p.desc .. " • Click to apply", function(progress)
+		presetRow(order, p.name, true, p.desc .. " . Click to apply", function(progress)
 			theme.load(p.data, p.name, progress)
 			customize._rebuildCards()
 		end, nil, nil)
@@ -1498,8 +1498,8 @@ rebuildPresets = function()
 	header("Your Presets")
 	for i, slot in ipairs(userPresets) do
 		order += 1
-		local tip = slot.data and "Click to apply • Double-click to rename"
-			or "Empty • Press the save icon to store the current theme"
+		local tip = slot.data and "Click to apply . Double-click to rename"
+			or "Empty . Press the save icon to store the current theme"
 		presetRow(order, slot.name, slot.data ~= nil, tip, function(progress)
 			if slot.data then
 				theme.load(slot.data, slot.name, progress)

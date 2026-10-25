@@ -295,4 +295,18 @@ function limbControls.getMotor(rig, bone, motor)
 	return proxy
 end
 
+function limbControls.captureEdit(proxy)
+	local chain = proxyChains[proxy]
+	if not chain or chain.kind ~= "Torso" or proxy.ControlKind == "fk" then
+		return nil
+	end
+
+	local state = limbIk.state(chain)
+	return state and { chain = chain, kind = proxy.ControlKind, root = state.root, target = state.target }
+end
+
+function limbControls.applyEdit(edit, value)
+	limbIk.setDisplayControl(edit.chain, edit.kind, value, edit)
+end
+
 return limbControls

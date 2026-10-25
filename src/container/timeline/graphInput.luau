@@ -207,6 +207,10 @@ return function(Timeline)
 				end
 			end
 
+			frameDelta = self:PreviewKeyframeEventDrag(frameDelta)
+			if frameDelta == nil then
+				return
+			end
 			keyframeDrag.dragCurrentFrame = info.OriginalFrame + frameDelta
 			if self.PreviewCompactKeyframeDrag and self:PreviewCompactKeyframeDrag(frameDelta) then
 				return
@@ -261,6 +265,10 @@ return function(Timeline)
 			end
 		end
 
+		frameDelta = self:PreviewKeyframeEventDrag(frameDelta)
+		if frameDelta == nil then
+			return
+		end
 		keyframeDrag.dragCurrentFrame = info.OriginalFrame + frameDelta
 		if self.PreviewCompactKeyframeDrag and self:PreviewCompactKeyframeDrag(frameDelta) then
 			return
@@ -579,6 +587,7 @@ return function(Timeline)
 					end
 
 					if keyframeDrag.draggingKeyframe then
+						history.batch(nil, function()
 						local info = keyframeDrag.draggingKeyframe
 						local finalKeyData = info.KeyData
 
@@ -1041,7 +1050,9 @@ return function(Timeline)
 							self:RefreshAllKeyframeVisuals()
 						end
 
+						self:FinishKeyframeEventDrag(info.IsRealDrag)
 						self:RefreshAllTimelineKeyframePositions()
+						end)
 					end
 				end
 			end)

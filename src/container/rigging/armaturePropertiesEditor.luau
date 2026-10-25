@@ -485,12 +485,12 @@ function editor.open()
 		local propertyLabel =
 			label(row, "Label", option.label, UDim2.fromOffset(7, 19), UDim2.new(1, -148, 0, 23))
 		propertyLabel.TextTruncate = Enum.TextTruncate.AtEnd
-		bindTip(session, row, option.owner .. " · " .. option.label)
+		bindTip(session, row, option.owner .. " . " .. option.label)
 		local keyButton = tag(
 			make("TextButton", row, "Key", {
 				Position = UDim2.new(1, -32, 0.5, -12),
 				Size = UDim2.fromOffset(24, 24),
-				Text = "◇",
+				Text = "+",
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
 				FontFace = fontFace,
@@ -509,7 +509,7 @@ function editor.open()
 
 		local function refreshKey()
 			local found = keyedAtFrame()[option.key] == true
-			local text = found and "◆" or "◇"
+			local text = found and "*" or "+"
 			if keyButton.Text ~= text then
 				keyButton.Text = text
 			end
@@ -619,7 +619,7 @@ function editor.open()
 			)
 			round(toggle, 4)
 			outline(toggle, 0.35)
-			local mark = label(toggle, "Mark", "✓", UDim2.new(), UDim2.fromScale(1, 1))
+			local mark = label(toggle, "Mark", "X", UDim2.new(), UDim2.fromScale(1, 1))
 			mark.TextSize = 18
 			mark.TextXAlignment = Enum.TextXAlignment.Center
 			mark.ZIndex = 104

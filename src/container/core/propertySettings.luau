@@ -343,7 +343,7 @@ function settings.open(rig)
 		if not ok then
 			warn("Eclipse could not open the missing item menu:", err)
 			settings.close()
-			refs.Remove(rig)
+			notification.show("ITEM SETTINGS", "Could not open this item's settings. Its keys are still kept.")
 		end
 
 		return
@@ -516,7 +516,7 @@ function settings.open(rig)
 		})
 		stroke:SetAttribute("ThemeStrk", "Strk")
 		local check =
-			tool.label(box, "Check", "✓", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
+			tool.label(box, "Check", "X", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
 		check.TextXAlignment = Enum.TextXAlignment.Center
 		check.TextSize = 14
 		if def.id == "Events" or def.id == "Faces" then
@@ -603,7 +603,7 @@ function settings.open(rig)
 		refresh()
 	end)
 	if hasProperties and not camera then
-		tool.button(frame, "AddProperties", "ADD MULTIPLE PROPERTIES…",
+		tool.button(frame, "AddProperties", "ADD MULTIPLE PROPERTIES...",
 			UDim2.new(0, 12, 1, -66), UDim2.new(1, -24, 0, 24), function()
 				settings.openBatch(rig)
 			end)
@@ -612,7 +612,7 @@ function settings.open(rig)
 		tool.button(
 			frame,
 			"AttachToPart",
-			"ATTACH TO PART…",
+			"ATTACH TO PART...",
 			UDim2.new(0, 12, 1, -96),
 			UDim2.new(1, -24, 0, 24),
 
@@ -627,7 +627,7 @@ function settings.open(rig)
 		tool.button(
 			frame,
 			"ParentTarget",
-			"PARENT AT CURRENT FRAME…",
+			"PARENT AT CURRENT FRAME...",
 			UDim2.new(0, 12, 1, -66),
 			UDim2.new(1, -24, 0, 24),
 

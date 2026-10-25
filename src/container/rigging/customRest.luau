@@ -584,7 +584,7 @@ function auto.open()
 	session = tool.new(
 		refs,
 		"EclipseAutoIK",
-		"AUTO IK Â· " .. rig.Name,
+		"AUTO IK . " .. rig.Name,
 		Vector2.new(360, 320),
 		false,
 

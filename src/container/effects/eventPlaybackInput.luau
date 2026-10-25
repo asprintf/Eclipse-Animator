@@ -264,6 +264,81 @@ return function(Timeline)
 		return false
 	end
 
+	function Timeline:CaptureKeyframeEventDrag()
+		local entries, snapshots, moving = self:GetSelectedEvents(), {}, {}
+		for _, entry in entries do
+			entry.frame = entry.event.Frame
+			snapshots[entry.track] = snapshots[entry.track] or eventsModule.snapshot(entry.track)
+			moving[entry.event] = true
+		end
+		self._keyEventDrag = #entries > 0 and {
+			entries = entries,
+			snapshots = snapshots,
+			moving = moving,
+			offset = 0,
+		} or nil
+	end
+
+	function Timeline:PreviewKeyframeEventDrag(offset)
+		local drag = self._keyEventDrag
+		if not drag then
+			return offset
+		end
+		local first, last = math.huge, -math.huge
+		for _, entry in drag.entries do
+			first, last = math.min(first, entry.frame), math.max(last, entry.frame)
+		end
+		offset = math.clamp(offset, -first, math.max(self:GetMaxFrame(), last) - last)
+		for _, entry in drag.entries do
+			for _, other in entry.track.Events do
+				if not drag.moving[other] and other.Frame == entry.frame + offset then
+					return nil
+				end
+			end
+		end
+		for track in drag.snapshots do
+			eventsModule.move(track, drag.entries, offset)
+		end
+		drag.offset = offset
+		playbackModule.disable()
+		self:RefreshEventRows()
+		return offset
+	end
+
+	function Timeline:FinishKeyframeEventDrag(commit)
+		local drag = self._keyEventDrag
+		self._keyEventDrag = nil
+		if not drag then
+			return
+		end
+		if commit and drag.offset ~= 0 then
+			for track, before in drag.snapshots do
+				eventsModule.changed(track)
+				self:RecordEventEdit(track, before, "Move events and keyframes")
+			end
+		else
+			for _, entry in drag.entries do
+				entry.event.Frame = entry.frame
+			end
+		end
+		self:RefreshEventRows()
+	end
+
+	for _, name in { "_initiateKeyframeDrag", "_initiateChannelKeyframeDrag" } do
+		local begin = Timeline[name]
+		Timeline[name] = function(self, ...)
+			begin(self, ...)
+			if state.KeyframeDrag.draggingKeyframe then
+				self:CaptureKeyframeEventDrag()
+			end
+		end
+	end
+	local cancelKeyDrag = Timeline.CancelTimelineKeyframeDrag
+	function Timeline:CancelTimelineKeyframeDrag(...)
+		self:FinishKeyframeEventDrag(false)
+		return cancelKeyDrag(self, ...)
+	end
+
 	function Timeline:MoveSelectedEvents(offset)
 		local groups, entries = {}, self:GetSelectedEvents()
 		local minimum = math.huge
@@ -435,6 +510,19 @@ return function(Timeline)
 			return
 		end
 
+		local keys = self:GetSelectedKeyframesList()
+		if #keys > 0 then
+			self:_initiateKeyframeDrag(keys[1], true)
+			return
+		end
+		for key, channels in tl.SelectedChannelKeyframes do
+			local channel = next(channels)
+			if channel then
+				self:_initiateChannelKeyframeDrag(key, channel, true)
+				return
+			end
+		end
+
 		local entries, snapshots = {}, {}
 		for _, entry in self:GetSelectedEvents() do
 			table.insert(
@@ -601,7 +689,9 @@ return function(Timeline)
 	for _, name in { "SetSelectedKeyframe", "SetSelectedKeyframes", "SetSelectedChannelKeyframe" } do
 		local original = Timeline[name]
 		Timeline[name] = function(self, ...)
-			table.clear(selected)
+			if not self._keyEventDrag then
+				table.clear(selected)
+			end
 			original(self, ...)
 			self:RefreshEventRows()
 		end
@@ -971,6 +1061,7 @@ return function(Timeline)
 	local clear = Timeline.ClearTimelineData
 
 	function Timeline:ClearTimelineData()
+		self:FinishKeyframeEventDrag(false)
 		require("eventTrackList").clear()
 		require("faces").clear()
 		editorModule.close(self)

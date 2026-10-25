@@ -132,7 +132,7 @@ local function info()
 	session.fps.Text = total > 0 and number(#frames * 1000 / total) or "0"
 	session.lastFPS, session.lastDuration = session.fps.Text, session.duration.Text
 	session.summary.Text = #frames
-		.. " images  ·  "
+		.. " images  .  "
 		.. math.floor(total / 1000)
 		.. "s "
 		.. number(total % 1000)
@@ -240,7 +240,7 @@ rebuild = function(frames)
 		)
 		label.TextXAlignment = Enum.TextXAlignment.Left
 		local remove =
-			button(card, "Remove", "×", UDim2.new(1, -28, 0, 5), UDim2.fromOffset(22, 22))
+			button(card, "Remove", "x", UDim2.new(1, -28, 0, 5), UDim2.fromOffset(22, 22))
 		remove.TextSize = 17
 		local id =
 			field(card, "AssetId", frame.image, UDim2.fromOffset(8, 40), UDim2.new(1, -86, 0, 26))
@@ -275,7 +275,7 @@ rebuild = function(frames)
 			current.uploading = true
 			upload.Interactable = false
 			uploadIcon.Visible = false
-			upload.Text = "…"
+			upload.Text = "..."
 			current.status.Text = "Choose a local image frame."
 			local asset, err = imageUpload.promptLocal()
 			current.uploading = false

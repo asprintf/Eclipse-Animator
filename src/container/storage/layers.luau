@@ -1059,9 +1059,17 @@ local function sampleTracks(timeline, time, scope)
 		key.HandleType = "Vector"
 		local ik = l.metadataBucket(raw, motor, time, "IK")
 		if ik then
-			local enabled, switches = require("limbIk").isEnabled(motor, time, ik)
-			if #switches > 0 then
-				key.IK = enabled
+			local limb = require("limbIk")
+			local chain = limb.chain(l.owner(motor), motor)
+			if chain then
+				for field, value in limb.keyStateAt(chain, time, ik) do
+					key[field] = value
+				end
+			else
+				local enabled, switches = limb.isEnabled(motor, time, ik)
+				if #switches > 0 then
+					key.IK = enabled
+				end
 			end
 		end
 		local camera = require("cameraRig")

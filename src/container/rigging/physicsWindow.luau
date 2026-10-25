@@ -911,7 +911,7 @@ function windowValue.open()
 		local token = revision
 		busy = true
 		refs.State.PhysicsSimulating = true
-		progress = "CANCEL · 0%"
+		progress = "CANCEL . 0%"
 		repaint()
 		task.spawn(function()
 			local update = 0
@@ -923,7 +923,7 @@ function windowValue.open()
 					or current == settings.last
 				then
 					progress = string.format(
-						"CANCEL · %d%%",
+						"CANCEL . %d%%",
 						math.clamp(
 							math.floor(
 								(current - settings.first)

@@ -71,7 +71,7 @@ end
 function path.smooth(points, amount)
 	assert(
 		type(amount) == "number" and amount == amount and amount >= 0 and amount <= 100,
-		"Smoothing must be 0–100"
+		"Smoothing must be 0-100"
 	)
 	if #points < 3 or amount == 0 then
 		return table.clone(points)

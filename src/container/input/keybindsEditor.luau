@@ -282,7 +282,7 @@ function editor.open()
 			s.captureBox:ReleaseFocus()
 		end
 
-		status.Text = "Saving…"
+		status.Text = "Saving..."
 		renderRows()
 		local ok, message, conflicts = shortcuts.set(id, value, replace)
 		s.saving = nil
@@ -449,7 +449,7 @@ function editor.open()
 				capture(slot.entry.Action)
 			end
 		end)
-		local clear = button(row, "Clear", "×", UDim2.new(1, -58, 0, 3), UDim2.fromOffset(24, 26))
+		local clear = button(row, "Clear", "x", UDim2.new(1, -58, 0, 3), UDim2.fromOffset(24, 26))
 		clear.Activated:Connect(function()
 			if slot.entry then
 				inputModule.setKeyCapture(nil)
@@ -506,7 +506,7 @@ function editor.open()
 			slot.row.Position = UDim2.fromOffset(2, 2 + (first + index - 2) * 35)
 			slot.row.Visible = true
 			slot.title.Text = entry.Label
-			slot.control.Text = s.captureId == entry.Action and "Press a key…"
+			slot.control.Text = s.captureId == entry.Action and "Press a key..."
 				or shortcuts.format(entry.Action)
 			s.rows[entry.Action] = slot.row
 			s.controls[entry.Action] = slot.control

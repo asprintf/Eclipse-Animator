@@ -264,8 +264,9 @@ function PreviewClip.new(rig, sequence)
 		closed = false,
 	}, PreviewClip)
 	self.anchorFrame = self.anchor and self.anchor.CFrame
-	local fps, skip = sequence:GetAttribute("FPS"), sequence:GetAttribute("SkipFrames")
-	if finite(fps) and fps >= 1 and fps <= 1000 and finite(skip) and skip >= 1 then
+	local fps = sequence:GetAttribute("FPS")
+	local skip = sequence:GetAttribute("EclipseSkipFrames") or sequence:GetAttribute("SkipFrames") or 0
+	if finite(fps) and fps >= 1 and fps <= 1000 and finite(skip) and skip >= 0 then
 		self.quantum = (math.clamp(math.floor(skip), 0, 1000) + 1) / fps
 	end
 	for name, joint in joints do

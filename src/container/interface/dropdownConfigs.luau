@@ -343,7 +343,7 @@ dropdowns.MenuItem = {
 	rows = {
 		{
 			id = "AddProperties",
-			text = "Add Properties…",
+			text = "Add Properties...",
 			icon = "rbxassetid://120810204290579",
 			iconSize = { 0.1, 0.8 },
 		},

@@ -428,10 +428,10 @@ function GraphModel.tracks(self: any, motors)
 				name = group .. " " .. string.upper(axis),
 				group = group,
 				axis = string.upper(axis),
-				unit = group == "Euler Rotation" and "\u{00B0}"
+				unit = group == "Euler Rotation" and "deg"
 					or group == "Quaternion Rotation" and ""
 					or group == "Position" and "studs"
-					or "\u{00D7}",
+					or "x",
 				keys = {},
 			}
 			local authored = compiled.channels[id]

@@ -151,10 +151,10 @@ function exporter.open()
 		local choice = cameraIndex and cameras[cameraIndex]
 		cameraText.Text = (
 			choice and (choice.Mode == "Authored" and "Camera: " .. choice.Name or choice.Name)
-			or "Select a camera\u{2026}"
-		) .. "  \u{25be}"
+			or "Select a camera..."
+		) .. "  v"
 		cameraHelp.Text = not choice and "Choose an animation camera or Outside view."
-			or choice.Mode == "Game" and "Watch with the player\u{2019}s normal game camera."
+			or choice.Mode == "Game" and "Watch with the player's normal game camera."
 			or "View through this animation camera."
 	end
 
@@ -208,11 +208,11 @@ function exporter.open()
 	refreshCamera()
 	label("FrameLabel", "End frame", 0, 264, 135, 28)
 	local last = field("EndFrame", math.max(1, timeline:GetMaxFrame()), 148, 264, 106)
-	local timing = label("Timing", raw.FPS .. " FPS \u{00B7} from frame 0", 266, 264, 212, 28)
+	local timing = label("Timing", raw.FPS .. " FPS . from frame 0", 266, 264, 212, 28)
 	timing.TextTransparency = 0.3
 	local extraButton, extraLabel = button(
 		"ExtraFiles",
-		"EXTRA FILES\u{2026}",
+		"EXTRA FILES...",
 		0,
 		302,
 		170,
@@ -235,7 +235,7 @@ function exporter.open()
 	local help = tool.label(
 		extras,
 		"Help",
-		"Optional: for event scripts that use files outside this animation. Select those objects in Studio\u{2019}s Explorer, then include them.",
+		"Optional: for event scripts that use files outside this animation. Select those objects in Studio's Explorer, then include them.",
 		UDim2.fromOffset(0, 0),
 		UDim2.fromOffset(478, 36)
 	)
@@ -285,7 +285,7 @@ function exporter.open()
 			dependencyText.Text = added == 0
 					and "Select extra objects in Workspace or ReplicatedStorage in Explorer first."
 				or (#names .. " included: " .. table.concat(names, ", "))
-			extraLabel.Text = "EXTRA FILES (" .. #dependencies .. ")  \u{25b4}"
+			extraLabel.Text = "EXTRA FILES (" .. #dependencies .. ")  ^"
 		end
 	)
 	tool.button(
@@ -300,13 +300,13 @@ function exporter.open()
 				table.clear(dependencies)
 				dependencyText.Text =
 					"No extra files. Actors and referenced modules are included automatically."
-				extraLabel.Text = "EXTRA FILES  \u{25b4}"
+				extraLabel.Text = "EXTRA FILES  ^"
 			end
 		end
 	)
 	local status = label(
 		"Status",
-		"Creates a new package in ReplicatedStorage \u{2192} EclipseCutscenes.",
+		"Creates a new package in ReplicatedStorage -> EclipseCutscenes.",
 		0,
 		340,
 		478,
@@ -358,7 +358,7 @@ function exporter.open()
 		end
 
 		window.busy = true
-		exportText.Text = "EXPORTING\u{2026}"
+		exportText.Text = "EXPORTING..."
 		if popup then
 			popup:Destroy()
 			popup = nil
@@ -468,7 +468,7 @@ function exporter.open()
 		extras.Visible = expanded
 		extraLabel.Text = "EXTRA FILES"
 			.. (#dependencies > 0 and " (" .. #dependencies .. ")" or "")
-			.. (expanded and "  \u{25b4}" or "\u{2026}")
+			.. (expanded and "  ^" or "...")
 		local height = 466 + shift + (expanded and 112 or 0)
 		local minimum = window.frame:FindFirstChildOfClass("UISizeConstraint")
 		if minimum then

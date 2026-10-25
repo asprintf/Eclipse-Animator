@@ -1059,7 +1059,7 @@ return function(Timeline)
 		end)
 		local hover = self.refs.UIHelpers and self.refs.UIHelpers.hoverDialog
 		if hover then
-			hover:latchToInstance(input, "Frames per second (1–1000)")
+			hover:latchToInstance(input, "Frames per second (1-1000)")
 		end
 	end
 end

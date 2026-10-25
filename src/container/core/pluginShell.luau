@@ -9,7 +9,12 @@ local windowFx = require("windowFx")
 
 local visibility = require("visibility")
 local state = require("state")
-local pluginShell = { ReleaseVersion = "v1.098" }
+local pluginShell = { ReleaseVersion = "v1.0981" }
+
+function pluginShell.displayVersion(source, owner)
+	local origin = string.split(tostring(source or ""), ".")[1]
+	return pluginShell.ReleaseVersion .. ((owner == true or origin == "cloud_86116556258301") and "" or "pir")
+end
 
 local attached = false
 local attachedSource, mainGui, helpersGui
@@ -85,14 +90,19 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	local token = game:GetService("HttpService"):GenerateGUID(false)
 	local edition = eclipseScript.Name:lower():find("experimental", 1, true) and "Experimental"
 		or "Animator"
-	local build = pluginShell.ReleaseVersion .. "-10-24-2026"
-	eclipseScript:SetAttribute("EclipseBuild", "v1098-cursor-restore-2026-10-24")
+	local version = pluginShell.displayVersion(
+		eclipseScript:GetFullName(),
+		require("projectData").isOwnerAccount()
+	)
+	local build = version .. "-10-24-2026"
+	eclipseScript:SetAttribute("EclipseBuild", "v1098-ascii-2026-10-24")
 	eclipseScript:SetAttribute("EclipseReleaseVersion", pluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", pluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, eclipseUi, miscUi
 	for _, gui in { eclipseUi, miscUi } do
 		gui:SetAttribute("EclipseInstance", token)
 		gui:SetAttribute("EclipseBuild", build)
+		gui:SetAttribute("EclipseVersion", version)
 		gui:SetAttribute("EclipseBuildId", eclipseScript:GetAttribute("EclipseBuild"))
 		gui:SetAttribute("EclipseSource", eclipseScript:GetFullName())
 		gui.Enabled = false
@@ -110,14 +120,14 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 	local button = launcher and launcher.buttons[1]
 		or toolbar:CreateButton(
 			"Eclipse " .. edition,
-			"Open Eclipse " .. edition .. " · " .. build,
+			"Open Eclipse " .. edition .. " . " .. build,
 			"rbxassetid://126656292244944"
 		)
 
 	local miscButton = launcher and launcher.buttons[2]
 		or toolbar:CreateButton(
 			"Rig Tools",
-			"Open " .. edition .. " Rig Tools · " .. build,
+			"Open " .. edition .. " Rig Tools . " .. build,
 			"rbxassetid://93890335549588"
 		)
 

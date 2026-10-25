@@ -478,7 +478,7 @@ function rigging.open(model)
 		})
 		box:SetAttribute("ThemeBg", "Pnl")
 		local check =
-			tool.label(box, "Check", "✓", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
+			tool.label(box, "Check", "X", UDim2.fromOffset(0, -1), UDim2.fromScale(1, 1))
 		check.TextXAlignment = Enum.TextXAlignment.Center
 		check.TextSize = 14
 		local label = tool.label(
@@ -487,7 +487,7 @@ function rigging.open(model)
 			table.concat(names, " / ")
 				.. (
 					accessories and joints[part] and " (added)"
-					or reasons and reasons[part] and " — " .. reasons[part]
+					or reasons and reasons[part] and " - " .. reasons[part]
 					or ""
 				),
 			UDim2.fromOffset(29, 0),

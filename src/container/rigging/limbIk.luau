@@ -992,7 +992,7 @@ local function writeControlWorld(chain, kind, value)
 	return true
 end
 
-function limbIk.setDisplayControl(chain, kind, value)
+function limbIk.setDisplayControl(chain, kind, value, edit)
 	local grab = grabOffset(chain, kind)
 	if grab then
 		value -= grab
@@ -1072,30 +1072,14 @@ function limbIk.setDisplayControl(chain, kind, value)
 		state.dirty = true
 		limbIk.apply(chain.entry.rig, timelineState.CurrentTime, false)
 	else
-		local display =
-			torsoSolver.controlFrame(base, chain.owner.Part1.Size.Y, state.root, state.target, kind)
-		local delta = value * display:Inverse()
-		local _, angle = delta:ToAxisAngle()
-		if math.abs(angle) > 1e-6 then
-			local root, target = delta * state.root, delta * state.target
-			writeControlWorld(chain, "spine", root)
-			writeControlWorld(chain, "upper", target)
-			state.dirty = true
-			limbIk.apply(chain.entry.rig, timelineState.CurrentTime, false)
-		else
-			limbIk.setControl(
-				chain,
-				kind,
-				torsoSolver.controlValue(
-					base,
-					chain.owner.Part1.Size.Y,
-					state.root,
-					state.target,
-					kind,
-					value
-				)
-			)
-		end
+		local reference = edit or state
+		local root, target = torsoSolver.edit(
+			base, chain.owner.Part1.Size.Y, reference.root, reference.target, kind, value
+		)
+		writeControlWorld(chain, "spine", root)
+		writeControlWorld(chain, "upper", target)
+		state.dirty = true
+		limbIk.apply(chain.entry.rig, timelineState.CurrentTime, false)
 	end
 end
 
@@ -1596,7 +1580,7 @@ function limbIk.state(chain, time, resample, worldAt)
 	if time == nil then
 		time = timelineState.CurrentTime
 		local skip = timelineState.SkipFrames or 0
-		if skip > 0 then
+		if skip >= 0 then
 			local step = skip + 1
 			time = math.floor((math.max(0, time) * timelineState.FPS + 1e-7) / step)
 				* step
@@ -1863,6 +1847,10 @@ r15Rest = function(chain)
 	end
 
 	local value = {
+		upperJoint = u,
+		lowerJoint = l,
+		upperDirection = l.Position - u.Position,
+		lowerDirection = t.Position - l.Position,
 		armLink = upper.C1:Inverse() * lowerPose,
 		armVector = lv,
 		a = uv.Magnitude,
@@ -2041,7 +2029,7 @@ local function chainRest(chain)
 	end
 
 	local value =
-		{ lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total }
+		{ lengths = lengths, shape = shape, offsets = offsets, bend = bend, reach = total, joints = joints }
 	chain._chainRest = { poses = poses, c1s = c1S, limb = chain.limb, value = value }
 	return value
 end
@@ -2074,6 +2062,12 @@ local function settle(points, lengths, count, goal)
 	end
 end
 
+local function customSegmentRotation(chain, joint, direction, solved)
+	local anchor = limbIk.anchor(chain)
+	local reference = anchor:VectorToWorldSpace(direction)
+	return solver.rotationBetween(reference, solved) * anchor.Rotation * joint.Rotation
+end
+
 local function solveChain(chain, target, pole, state, map)
 	local motors = chain.motors
 	local count = #motors
@@ -2097,7 +2091,7 @@ local function solveChain(chain, target, pole, state, map)
 	local lengths = rest.lengths
 	local distance = math.min(delta.Magnitude, rest.reach)
 	local points = table.clone(rest.shape)
-	if distance >= rest.reach - 1e-6 then
+	if rest.reach - distance < math.max(1e-5, rest.reach * 1e-5) then
 		local along = 0
 		points[1] = Vector2.zero
 		for i = 2, count do
@@ -2122,6 +2116,14 @@ local function solveChain(chain, target, pole, state, map)
 		local frame = CFrame.new(world[i])
 			* r15Basis(direction, normal:Cross(direction))
 			* rest.offsets[i]
+		if chain.custom then
+			frame = CFrame.new(world[i]) * customSegmentRotation(
+				chain,
+				rest.joints[i],
+				rest.joints[i + 1].Position - rest.joints[i].Position,
+				direction
+			)
+		end
 		motorMath.solveMotorC0ForWorldCFrame(motors[i], frame * motors[i].C1:Inverse(), map)
 	end
 
@@ -2200,6 +2202,12 @@ local function solveR15(chain, target, pole, state, map)
 		* segmentFrame(knee - origin.Position)
 		* rest.upper:Inverse()
 	local lowerFrame = CFrame.new(knee) * segmentFrame(endpoint - knee) * rest.lower:Inverse()
+	if chain.custom then
+		upperFrame = CFrame.new(origin.Position)
+			* customSegmentRotation(chain, rest.upperJoint, rest.upperDirection, knee - origin.Position)
+		lowerFrame = CFrame.new(knee)
+			* customSegmentRotation(chain, rest.lowerJoint, rest.lowerDirection, endpoint - knee)
+	end
 	motorMath.solveMotorC0ForWorldCFrame(upper, upperFrame * upper.C1:Inverse(), map)
 	motorMath.solveMotorC0ForWorldCFrame(lower, lowerFrame * lower.C1:Inverse(), map)
 	if not chain.tip then
