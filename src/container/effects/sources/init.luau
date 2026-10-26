@@ -10,6 +10,7 @@ local function source(module)
 end
 
 local sources = {
+	["Runtime/Smears"] = source(script.exportSmears),
 	["Subsystems/EventClock"] = source(script.exportEventClock),
 	["Subsystems/EventParticles"] = source(script.exportEventParticles),
 	["Subsystems/EventOrientation"] = source(script.exportEventOrientation),
@@ -35,6 +36,7 @@ local sources = {
 
 for name, libraryName in
 	{
+		SmearGeometry = "smearGeometry",
 		EclipseShake = "shake",
 		EclipseDrawing = "drawing",
 		EclipseSoundTiming = "soundTiming",

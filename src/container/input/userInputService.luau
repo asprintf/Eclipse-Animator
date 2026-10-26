@@ -25,6 +25,10 @@ local viewportFocused = true
 local focusSink
 local clipboardFocus, clipboardOwner = false, false
 local armClipboard
+
+local function clipboardActive()
+	return require("ui").isAnimatorActive() and not require("state").WorkspaceSelection
+end
 local held, connections, nativeConnections = {}, {}, {}
 local pressed, mouseEvents = {}, {}
 local dockPresses = setmetatable({}, { __mode = "k" })
@@ -1416,7 +1420,7 @@ table.insert(
 			return
 		end
 
-		if clipboardOwner and not require("ui").isAnimatorActive() then
+		if clipboardOwner and not clipboardActive() then
 			inputValue.releaseClipboard()
 		elseif clipboardFocus and not inputValue.pointerOverUI() then
 			inputValue.releaseClipboard(true)
@@ -1737,7 +1741,7 @@ function inputValue.focusClipboard()
 		or not viewportFocused
 		or capture
 		or inputValue:GetFocusedTextBox()
-		or not require("ui").isAnimatorActive()
+		or not clipboardActive()
 	then
 		return false
 	end
@@ -1752,7 +1756,7 @@ function inputValue.ownsClipboard()
 		and viewportFocused
 		and not capture
 		and not inputValue:GetFocusedTextBox()
-		and require("ui").isAnimatorActive()
+		and clipboardActive()
 end
 
 function inputValue.releaseClipboard(keepOwner)
@@ -1780,7 +1784,7 @@ armClipboard = function(held)
 		or clipboardFocus and focusSink and focusSink.Parent and focusSink:IsFocused()
 		or inputValue.isPointerHeld()
 		or inputValue:GetFocusedTextBox()
-		or not require("ui").isAnimatorActive()
+		or not clipboardActive()
 	then
 		return
 	end

@@ -389,6 +389,9 @@ function visibility.setHUDHidden(hidden)
 	end
 
 	stateModule.HUDHidden = hidden
+	if hidden then
+		inputModule.releaseClipboard()
+	end
 	if not hidden then
 		for _, c in hudConnections do
 			c:Disconnect()
@@ -511,7 +514,7 @@ function visibility.input(input, heldKeys)
 		return false
 	end
 
-	if not stateModule.PresentationHidden and not ui.isAnimatorActive() then
+	if not stateModule.PresentationHidden and not ui.isTransportActive() then
 		return false
 	end
 
@@ -567,7 +570,7 @@ function visibility.input(input, heldKeys)
 		end or camera.exitFull
 	elseif camera and camera.isFull() and shortcuts.matches("TogglePlayback", input, modifiers) then
 		action = camera.togglePlayback
-	elseif stateModule.PresentationHidden and shortcuts.matches("TogglePlayback", input, modifiers) then
+	elseif (stateModule.PresentationHidden or stateModule.HUDHidden) and shortcuts.matches("TogglePlayback", input, modifiers) then
 		action = visibility.togglePlayback
 	elseif shortcuts.matches("ToggleCameraView", input, modifiers) and camera then
 		action = camera.toggleFull

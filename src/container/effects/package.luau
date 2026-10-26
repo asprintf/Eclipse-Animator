@@ -1131,6 +1131,7 @@ function packageValue.build(refs, options, progress)
 			Effects = data.Effects,
 			EffectCameras = data.EffectCameras,
 			Afterimages = data.Afterimages,
+			Smears = data.Smears,
 			Geometry = data.Geometry,
 			Rigs = rigs,
 			Assets = assets,

@@ -299,6 +299,12 @@ dropdowns.MenuEffects = {
 			},
 		},
 		{
+			id = "AddSmearFrames",
+			text = "Smear Frame",
+			icon = "rbxthumb://type=Asset&id=91197928456248&w=150&h=150",
+			iconSize = {0.16, 0.95},
+		},
+		{
 			id = "AddAfterimage",
 			text = "Afterimage",
 			icon = "rbxassetid://89283169942440",

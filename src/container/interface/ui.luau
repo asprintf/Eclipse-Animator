@@ -231,6 +231,7 @@ local function isAnimatorActive(loading, transport)
 		and ui.EclipseGUI.Enabled == true
 		and ui.EclipseGUI:GetAttribute("EclipseConfirmationOpen") ~= true
 		and ui.AnimatorFrame ~= nil
+		and (transport or not state.HUDHidden and not ui.AnimatorFrame:GetAttribute("EclipseHUDHidden"))
 		and (
 			ui.AnimatorFrame.Visible == true
 			or state.CameraPoseMode == true

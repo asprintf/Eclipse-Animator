@@ -1472,9 +1472,8 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 			end
 
 			local length = refs and refs.c and refs.c.Parent and (
-				refs.p and refs.p.Parent
-					and (boneWorld(refs.c).Position - boneWorld(refs.p).Position).Magnitude
-					or bone:GetAttribute("EclipseBoneEnd") and (bone:GetAttribute("EndDia") or 0.1) * 10
+				bone:GetAttribute("EclipseBoneEnd") and partHandles.boneDiameter(refs.c) * 10
+					or refs.p and refs.p.Parent and (boneWorld(refs.c).Position - boneWorld(refs.p).Position).Magnitude
 			)
 			local valid = type(length) == "number" and length > 1e-4 and length < math.huge
 			bone.CanQuery = valid
@@ -1489,12 +1488,8 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 			if refs and refs.c then
 				local childCf = boneWorld(refs.c)
 				if bone:GetAttribute("EclipseBoneEnd") then
-					local dia = bone:GetAttribute("EndDia") or 0.1
+					local dia = partHandles.boneDiameter(refs.c)
 					local mag = dia * 10
-					if refs.p then
-						mag = (childCf.Position - boneWorld(refs.p).Position).Magnitude
-						dia = mag / 10
-					end
 
 					local rad = dia / 2
 					local height = dia * 5
@@ -1528,8 +1523,9 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 					local diff = childCf.Position - parentPos
 					local mag = diff.Magnitude
 					if mag > 1e-4 then
-						local dia = mag / 10
-						if math.abs((refs.mag or 0) - mag) > 1e-5 then
+						local dia = math.min(partHandles.boneDiameter(refs.c), mag * .2)
+						if math.abs((refs.mag or 0) - mag) > 1e-5 or refs.dia ~= dia then
+							refs.dia = dia
 							refs.mag = mag
 							local cs = bone:FindFirstChild("ConeSmall")
 							local cb = bone:FindFirstChild("ConeBig")
@@ -1543,7 +1539,7 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 								cb.Height = mag - dia
 							end
 
-							bone.Size = Vector3.new(0.2 * mag, 0.2 * mag, mag)
+							bone.Size = Vector3.new(2 * dia, 2 * dia, mag)
 						end
 
 						local linkCf = CFrame.new(parentPos + diff * 0.5, childCf.Position)
@@ -2844,6 +2840,25 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 		if targetRig.Parent then
 			require("nestedParts").attach(targetRig)
 			require("membership").remember(self.refs.Timeline:GetState(), targetRig)
+		end
+
+		if require("smearBinding").is(targetRig) then
+			local motor = propertiesModule.enable(targetRig, "Enabled", true, self.refs.Timeline:GetState())
+			local raw = self.refs.Timeline:GetState()
+			raw.DefaultPose[motor], raw.MotorByPart[motor.Part1], raw.ParentingDefaults[motor] = propertiesModule.encode(motor.DefaultValue), motor, true
+			trackIndexRef += 1
+			local row = self.refs.Timeline:CreateTrackRow(motor.Part1, trackIndexRef * 100, self.refs.UIHelpers.SanitizeName)
+			local item = initializeItem(rigTemplate:Clone(), "Smear", require("smearConfig").ICON, row, false, targetRig, "property")
+			item.linkedMotor, item.organizationKey, item.grandpa, item.smearTrack = motor, targetRig, item, true
+			item.disabled = motor:GetAttribute("EclipseDisabled") == true
+			item:_repaintDisable()
+			item.uiElement.Parent = rigListScroll
+			row.Parent = self.refs.KeysRoot
+			mastersByRig[targetRig] = item
+			table.insert(self._masterItems, item)
+			table.insert(createdItems, item)
+			maxDepth = math.max(maxDepth, 1)
+			return item
 		end
 
 		local outgoing, incoming = self:GetMotorGraph(targetRig)

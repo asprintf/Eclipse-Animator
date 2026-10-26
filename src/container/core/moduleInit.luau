@@ -882,6 +882,9 @@ local function boot(plugin)
 					State = state, Active = ui.isAnimatorActive,
 				})
 			end,
+			AddSmearFrames = function()
+				require("smearFrames").add()
+			end,
 			AddAfterimage = function()
 				require("afterimages").edit()
 			end,

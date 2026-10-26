@@ -234,7 +234,15 @@ function BaseItem.initialize(
 
 	local img = self.centerDiv.ImgContainer.Img
 	local hoverDialog = self.rigModule.refs.UIHelpers.hoverDialog
-	if self.itemKind == "property" or self.itemKind == "properties" then
+	if require("smearBinding").is(linkedRigInstance) then
+		img.Image = require("smearConfig").ICON
+		img.ImageColor3, img.ImageTransparency = Color3.new(1, 1, 1), 0
+		img:SetAttribute("ThemeImg", "Txt")
+		img.ImageRectOffset, img.ImageRectSize = Vector2.zero, Vector2.zero
+		img.ScaleType = Enum.ScaleType.Fit
+		img.Active, img.AutoButtonColor = false, false
+		img.AnchorPoint, img.Position, img.Size = Vector2.new(.5, .5), UDim2.fromScale(.5, .5), UDim2.fromScale(.95, .95)
+	elseif self.itemKind == "property" or self.itemKind == "properties" then
 		img.Image = self.itemKind == "properties" and self.rigModule.refs.FolderIcon
 			or "rbxassetid://137624247626747"
 		img.ImageColor3 = Color3.fromRGB(180, 215, 255)
@@ -1047,7 +1055,9 @@ function BaseItem:onNameClicked()
 	local previous = rig._keyNameClick
 	if previous and previous.item == self and now - previous.time <= 0.32 then
 		rig._keyNameClick = nil
-		if self.trackIsMaster then
+		if self.smearTrack then
+			require("smearFrames").edit(self.linkedRigInstance)
+		elseif self.trackIsMaster then
 			require("project").recordRigTrackKeys(self)
 		elseif kind == "events" then
 			local timeline = rig.refs.Timeline

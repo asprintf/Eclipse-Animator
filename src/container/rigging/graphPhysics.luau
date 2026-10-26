@@ -335,7 +335,7 @@ return function(Timeline)
 			checkpoint()
 			timelineState.DefaultPose[motor] = nativeRest[motor]
 				or (typeof(motor) == "table" and motor.DefaultC0 or motor.C0)
-			motor:SetAttribute("EclipseAnimatorDefaultC0", nativeRest[motor] or motor.C0)
+			motor:SetAttribute("EclipseAnimatorDefaultC0", timelineState.DefaultPose[motor])
 			require("rigPose").claimStamp(rig, motor)
 			timelineState.ParentingDefaults[motor] = parenting.captureDefault(motor)
 			timelineState.DefaultWorldPose[motor] =
@@ -406,7 +406,7 @@ return function(Timeline)
 			if timelineState.DefaultPose[motor] == nil then
 				timelineState.DefaultPose[motor] = nativeRest[motor]
 					or (typeof(motor) == "table" and motor.DefaultC0 or motor.C0)
-				motor:SetAttribute("EclipseAnimatorDefaultC0", nativeRest[motor] or motor.C0)
+				motor:SetAttribute("EclipseAnimatorDefaultC0", timelineState.DefaultPose[motor])
 				require("rigPose").claimStamp(owner, motor)
 				timelineState.ParentingDefaults[motor] = parenting.captureDefault(motor)
 				timelineState.DefaultWorldPose[motor] =

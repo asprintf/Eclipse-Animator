@@ -292,9 +292,11 @@ function auto.chain(rig, endpoint, motors, parents, count)
 	end
 
 	for i = 2, #members do
-		local a = members[i - 1].Part0.CFrame * members[i - 1].C0
-		local b = members[i].Part0.CFrame * members[i].C0
-		if (b.Position - a.Position).Magnitude < 0.0001 then
+		local rest = registered and endpoint:GetAttribute("EclipseAutoIKRest" .. i)
+		if typeof(rest) ~= "CFrame" then
+			rest = require("rawState").Timeline.DefaultPose[members[i]] or members[i].C0
+		end
+		if (rest.Position - members[i - 1].C1.Position).Magnitude < 0.0001 then
 			return nil, "The chain has a zero-length segment"
 		end
 	end

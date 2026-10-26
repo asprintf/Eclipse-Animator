@@ -4015,6 +4015,8 @@ function runtime.get(anchor, rig, joint)
 
 			if key == "C0" then
 				return node.c0
+			elseif key == "DefaultC0" then
+				return m.toCFrame(m.translationScaled(m.mul(node.restLocal, m.read(node.data.basis_matrix)), entry.scale))
 			elseif key == "RestC0" then
 				if not node.restFrame then
 					node.restFrame = m.toCFrame(m.translationScaled(node.restLocal, entry.scale))

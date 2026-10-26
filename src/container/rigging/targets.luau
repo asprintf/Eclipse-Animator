@@ -745,7 +745,9 @@ function targets.setChild(motor, rig, object, atFrame, worldMode)
 			refresh(rig)
 		end
 
-		if not properties.is(motor) then
+		if properties.is(motor) then
+			targetModule.watchProperty(motor, resume)
+		else
 			targetModule.watchChild(motor, resume)
 		end
 

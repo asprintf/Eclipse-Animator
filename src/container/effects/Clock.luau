@@ -11,6 +11,8 @@ local sharedCode = require("sharedCode")
 local nativeTween = game:GetService("TweenService")
 local Clock = {}
 Clock.__index = Clock
+local compiledSources, compiledOrder = {}, {}
+local compiledBytes = 0
 local previewHttp = { JSONEncode = true, JSONDecode = true, GenerateGUID = true, UrlEncode = true }
 local wait = {}
 local sleep = {}
@@ -1908,8 +1910,9 @@ function Clock:previewServices()
 end
 
 function Clock:compile(source, name)
-	local cached = self.sourceCache[source]
+	local cached = self.sourceCache[source] or compiledSources[source]
 	if cached then
+		self.sourceCache[source] = cached
 		return cached
 	end
 	local module = Instance.new("ModuleScript")
@@ -1964,6 +1967,16 @@ function Clock:compile(source, name)
 		error(result, 2)
 	end
 	self.sourceCache[source] = result
+	if #source <= 65536 then
+		while #compiledOrder >= 128 or compiledBytes + #source > 1048576 do
+			local oldest = table.remove(compiledOrder, 1)
+			compiledSources[oldest] = nil
+			compiledBytes -= #oldest
+		end
+		compiledSources[source] = result
+		table.insert(compiledOrder, source)
+		compiledBytes += #source
+	end
 	return result
 end
 

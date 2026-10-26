@@ -232,7 +232,7 @@ function data.style(value)
 	end
 
 	out.Image = out.Image:gsub("rbxassetid://", "")
-	if not out.Image:match("^%d+$") then
+	if not out.Image:match("^%d+$") or tonumber(out.Image) == 0 then
 		out.Image = ""
 	end
 

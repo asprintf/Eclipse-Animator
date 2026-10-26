@@ -162,6 +162,7 @@ function effects.resolveCamera(id)
 end
 
 function effects.validateForProject(value)
+	if value.kind == "Smear Frames" then return require("smearFrames").validate(value) end
 	if value.kind == "Afterimage" then
 		return require("afterimages").validate(value)
 	end
@@ -263,7 +264,7 @@ local function makeKey(motor, value, frame, ease)
 		Time = frame / rawModule.Timeline.FPS,
 		C0 = cf,
 		Position = cf.Position,
-		PropertyValue = properties.is(motor) and value or nil,
+		PropertyValue = if properties.is(motor) then value else nil,
 		EasingStyle = ease and (ease.style == "Custom" and "Bezier" or ease.style) or "Constant",
 		EasingDirection = ease and ease.direction or "Out",
 		BezierPoints = ease and ease.curve or nil,
@@ -628,7 +629,13 @@ function effects.prepare(isCurrent)
 end
 
 function effects.seed(model, value)
-	if value.kind == "Afterimage" then
+	if value.kind == "Smear Frames" and value.range and not value.range.whole then
+		local motor = properties.enable(model, "Enabled", true, rawModule.Timeline)
+		local range = value.range
+		rawModule.Timeline.Keyframes[motor] = {[0] = makeKey(motor, false, 0), [range.start] = makeKey(motor, true, range.start), [range.finish + 1] = makeKey(motor, false, range.finish + 1)}
+		return
+	end
+	if value.kind == "Afterimage" or value.kind == "Smear Frames" then
 		local motor = properties.enable(model, "Enabled", true, rawModule.Timeline)
 		rawModule.Timeline.Keyframes[motor] = { [0] = makeKey(motor, true, 0) }
 		return
@@ -988,6 +995,7 @@ function effects.step()
 
 	tracked = present
 	require("afterimages").step(present, active, rawModule.Timeline.CurrentTime * rawModule.Timeline.FPS)
+	require("smearFrames").step(present, active, rawModule.Timeline.CurrentTime * rawModule.Timeline.FPS)
 	for model in present do
 		if not active then
 			parkedAny = park(model) or parkedAny
@@ -1005,7 +1013,7 @@ function effects.step()
 		end
 
 		local enabled = active and organization.isEnabled(model) and objectsModule.read(model, "Enabled")
-		if objectsModule.kind(model) == "Camera Shake" or objectsModule.kind(model) == "Afterimage" then
+		if objectsModule.kind(model) == "Camera Shake" or objectsModule.kind(model) == "Afterimage" or objectsModule.kind(model) == "Smear Frames" then
 			continue
 		end
 
@@ -1143,7 +1151,9 @@ function effects.restoreObjects(save)
 end
 
 function effects.load(save)
+	require("smearEditor").close()
 	require("afterimages").clear()
+	require("smearFrames").clear()
 	generation += 1
 	if refs and refs.State.EffectsWindow then
 		refs.State.EffectsWindow.close(true)
@@ -1185,6 +1195,7 @@ function effects.setPreview() end
 
 function effects.destroy()
 	require("afterimages").destroy()
+	require("smearFrames").destroy()
 	phaseCaches = setmetatable({}, { __mode = "k" })
 	cameraModule.viewOffset = nil
 	if connection then
@@ -1211,6 +1222,7 @@ function effects.init(options)
 	effects.destroy()
 	refs = options
 	require("afterimages").init(options)
+	require("smearFrames").init(options)
 	refs.State.ScreenEffects = effects
 	cameraModule.viewOffset = function(camera, time)
 		return effects.shake(time, false, camera)

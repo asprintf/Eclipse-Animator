@@ -5,7 +5,7 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 local binding = require("binding")
 local plan = {}
 
-local function build(data, rig, geometryFrames)
+local function build(data, rig, geometryFrames, preferExact)
 	local byName, sourceByName, entries = {}, {}, {}
 	local motorByPart, restCache, visiting = {}, {}, {}
 	local descendants = require("rigTraversal").rigDescendants(rig)
@@ -212,7 +212,7 @@ local function build(data, rig, geometryFrames)
 				end
 			end
 		end
-		if (#group.targets == 1 and not repeated) or group.priority == 3 then
+		if (#group.targets == 1 and (preferExact or not repeated)) or group.priority == 3 then
 			for _, target in group.targets do
 				bind(selected, target)
 			end
@@ -221,8 +221,8 @@ local function build(data, rig, geometryFrames)
 		end
 	end
 
-	local fit, scale, errorDistance = fitPairs()
-	local tolerance = math.max(0.01, scale * 0.001, errorDistance * 4)
+	local fit, scale, errorDistance, fitTolerance = fitPairs()
+	local tolerance = math.max(fitTolerance, scale * 0.001, errorDistance * 4)
 	table.sort(deferred, function(a, b)
 		return a.name < b.name
 	end)
@@ -363,15 +363,17 @@ local function build(data, rig, geometryFrames)
 end
 
 function plan.build(data, rig)
-	local ok, result = pcall(build, data, rig, true)
-	if ok then
-		return result
+	local failure
+	for _, geometryFrames in { true, false } do
+		for _, preferExact in { true, false } do
+			local ok, result = pcall(build, data, rig, geometryFrames, preferExact)
+			if ok then
+				return result
+			end
+			failure = failure or result
+		end
 	end
-	local legacyOk, legacy = pcall(build, data, rig, false)
-	if legacyOk then
-		return legacy
-	end
-	error(result, 0)
+	error(failure, 0)
 end
 
 return plan

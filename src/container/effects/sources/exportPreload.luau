@@ -10,6 +10,12 @@ return function(require)
 		temporary = temporary or {}
 		local targets, seen, visited, fonts = {}, {}, {}, {}
 		local function add(value)
+			if type(value) == "string" then
+				local id = value:match("^rbxassetid://(%d+)$") or value:match("[?&]id=(%d+)")
+				if id and tonumber(id) == 0 then
+					return
+				end
+			end
 			if value ~= "" and not seen[value] then
 				seen[value] = true
 				table.insert(targets, value)

@@ -251,7 +251,7 @@ local function dispatch(
 			or cameraActions[binding.Action]
 				and (not graphRootState.CameraBonesHidden or repeatActions[binding.Action] or binding.Action == "JumpToStart" or gridActions[binding.Action])
 		)
-			and (not graphRootState.PresentationHidden or graphRootState.CameraPoseMode or repeatActions[binding.Action] or binding.Action == "JumpToStart")
+			and (not (graphRootState.PresentationHidden or graphRootState.HUDHidden) or graphRootState.CameraPoseMode or repeatActions[binding.Action] or binding.Action == "JumpToStart")
 			and binding.Dispatch
 			and (not repeating or repeating == binding.Action)
 			and actionCallbacks[binding.Action]

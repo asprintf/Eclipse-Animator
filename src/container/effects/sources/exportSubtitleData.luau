@@ -215,7 +215,7 @@ return function(require)
 			out.NameColor = "FFFFFF"
 		end
 		out.Image = out.Image:gsub("rbxassetid://", "")
-		if not out.Image:match("^%d+$") then
+		if not out.Image:match("^%d+$") or tonumber(out.Image) == 0 then
 			out.Image = ""
 		end
 		for index, word in type(value.Words) == "table" and value.Words or {} do

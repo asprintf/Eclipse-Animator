@@ -447,7 +447,7 @@ local function buildPicker()
 	doneBtn:SetAttribute("ThemeTxt", "Txt")
 
 	local gradRow = { stopA, stopB, rotLabel, rotBox.Parent }
-	if options.solid then
+	if options.solid and not options.drawing then
 		flatBtn.Visible = false
 		gradBtn.Visible = false
 		for _, child in picker:GetChildren() do

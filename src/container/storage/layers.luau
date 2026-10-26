@@ -712,6 +712,11 @@ function l.prepareRecord(timeline, motor, c0, options)
 				* referenceWorld:Inverse()
 				* world
 				* motor.C1
+		else
+			local baseLocal, _, _, localPose = l.worldReference(timeline, motor, time)
+			if localPose then
+				desired = baseLocal * localPose:Inverse() * desired
+			end
 		end
 	end
 
@@ -832,48 +837,30 @@ function l.worldReference(timeline, motor, time)
 
 	local data = l.ensure(timeline:GetState())
 	local base = data.layers[1]
-	local p, n = bounds(base.keys[motor], time)
+	local raw = timeline:GetState()
 	local baseLocal = sample(timeline, base, motor, time)
 	local master = require("masterControl").worldDelta(motor, function(m, t)
 		return sample(timeline, base, m, t)
 	end, time)
-	if master then
-		local raw = timeline:GetState()
-		local evaluator = evaluation and evaluation.worldReference
-		if not evaluator then
-			evaluator = require("parenting").newEvaluator(
-				{},
-				base.keys,
-				raw.DefaultPose,
-				raw.DefaultWorldPose,
-				raw.ParentingDefaults,
-
-				function(m, t)
-					return sample(timeline, base, m, t)
-				end
-			)
-			if evaluation then
-				evaluation.worldReference = evaluator
+	local evaluator = evaluation and evaluation.worldReference
+	if not evaluator then
+		evaluator = require("parenting").newEvaluator(
+			{},
+			base.keys,
+			raw.DefaultPose,
+			raw.DefaultWorldPose,
+			raw.ParentingDefaults,
+			function(m, t)
+				return sample(timeline, base, m, t)
 			end
+		)
+		if evaluation then
+			evaluation.worldReference = evaluator
 		end
-
-		return baseLocal, evaluator.worldAt(motor, time), master
 	end
 
-	local world = p and p.WorldCFrame
-		or n and n.WorldCFrame
-		or motor.Part0.CFrame * baseLocal * motor.C1:Inverse()
-	if p and n and p ~= n and p.WorldCFrame and n.WorldCFrame then
-		world = interp.cframe(
-			base.keys[motor],
-			p,
-			n,
-			math.clamp((time - p.Time) / (n.Time - p.Time), 0, 1),
-			"WorldCFrame"
-		) or world
-	end
-
-	return baseLocal, world
+	local localPose = if evaluator.childAt(motor, time) then baseLocal else evaluator.localAt(motor, time)
+	return baseLocal, evaluator.worldAt(motor, time), master, localPose
 end
 
 function l.dominant(raw, motor, time)
@@ -1104,14 +1091,21 @@ local function sampleTracks(timeline, time, scope)
 				key.Channels[id] = { Value = value }
 			end
 
+			local baseLocal, baseWorld, master, localPose = l.worldReference(timeline, motor, time)
 			if key.Parented == false then
-				local baseLocal, baseWorld, master = l.worldReference(timeline, motor, time)
 				key.WorldCFrame = baseWorld
 					* motor.C1
 					* baseLocal:Inverse()
 					* cf
 					* motor.C1:Inverse()
 				key.MasterWorld = master
+			elseif localPose then
+				key.C0 = localPose * baseLocal:Inverse() * cf
+				key.Position = key.C0.Position
+				key.Rotation = key.C0.Rotation
+				for id, value in timeline:DecomposeC0(key.C0) do
+					key.Channels[id] = { Value = value }
+				end
 			end
 		end
 

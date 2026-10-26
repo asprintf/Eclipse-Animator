@@ -1167,6 +1167,14 @@ return {
 		Dispatch = true,
 	},
 	{
+		Action = "AddSmearFrames",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "Smear Frame",
+		Dispatch = true,
+	},
+	{
 		Action = "AddAfterimage",
 		Key = false,
 		Modifiers = {},

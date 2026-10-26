@@ -52,8 +52,11 @@ return function(Timeline)
 		) / timelineState.FPS
 	end
 
-	function Timeline:GetPoseTime(time)
+	function Timeline:GetPoseTime(time, continuous)
 		local skip = timelineState.SkipFrames or 0
+		if continuous and skip <= 0 then
+			return math.max(0, time)
+		end
 		local step = math.max(0, skip) + 1
 		return math.floor((math.max(0, time) * timelineState.FPS + 1e-7) / step)
 			* step

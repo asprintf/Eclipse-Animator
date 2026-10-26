@@ -9,7 +9,7 @@ local windowFx = require("windowFx")
 
 local visibility = require("visibility")
 local state = require("state")
-local pluginShell = { ReleaseVersion = "v1.0981" }
+local pluginShell = { ReleaseVersion = "v1.0982" }
 
 function pluginShell.displayVersion(source, owner)
 	local origin = string.split(tostring(source or ""), ".")[1]
@@ -94,8 +94,10 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 		eclipseScript:GetFullName(),
 		require("projectData").isOwnerAccount()
 	)
-	local build = version .. "-10-24-2026"
-	eclipseScript:SetAttribute("EclipseBuild", "v1098-ascii-2026-10-24")
+	local build = version .. "-10-25-2026"
+	if not eclipseScript:GetAttribute("EclipseBuild") then
+		eclipseScript:SetAttribute("EclipseBuild", "v10982-smear-bridge-2026-10-26")
+	end
 	eclipseScript:SetAttribute("EclipseReleaseVersion", pluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", pluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, eclipseUi, miscUi
@@ -302,6 +304,9 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 		end
 
 		state.WorkspaceSelection = enabled
+		if enabled then
+			require("userInputService").releaseClipboard()
+		end
 		if state.Axis then
 			state.Axis:ClearAxis()
 			if not enabled and state.Axis:GetSelectedBone() then

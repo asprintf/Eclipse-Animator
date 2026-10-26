@@ -162,7 +162,7 @@ function focusValue.step(dt)
 		or not camera.Parent
 		or not current.owns()
 		or camera.CameraType ~= Enum.CameraType.Scriptable
-		or camera.CFrame ~= current.appliedFrame or camera.Focus ~= current.appliedFocus
+		or camera.CFrame ~= current.appliedFrame
 		or (current.allowed and not current.allowed())
 	then
 		focusValue.cancel()

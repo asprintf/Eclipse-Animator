@@ -1073,7 +1073,7 @@ return function(Timeline)
 	)
 		local timelineState = evaluationState or timelineState
 		local layers = module("layers")
-		if not bucketOverride and layers.has(timelineState) then
+		if not bucketOverride and not timelineState._LayerContext and layers.has(timelineState) then
 			return layers.c0(self, motor, time, loopEndTime)
 		end
 
@@ -1155,7 +1155,7 @@ return function(Timeline)
 
 	function Timeline:EvaluateMotorScale(motor, time, bucketOverride, loopEndTime)
 		local layers = module("layers")
-		if not bucketOverride and layers.has(timelineState) then
+		if not bucketOverride and not timelineState._LayerContext and layers.has(timelineState) then
 			return layers.scale(self, motor, time, loopEndTime)
 		end
 
@@ -1696,7 +1696,7 @@ return function(Timeline)
 	end
 
 	function Timeline:ApplyPoseAtTime(rig, time, options)
-		time = self:GetPoseTime(time)
+		time = self:GetPoseTime(time, options and options.ContinuousSample)
 		return require("poseCache").withPose(function()
 			return self:_ApplyPoseAtTimeCached(rig, time, options)
 		end)

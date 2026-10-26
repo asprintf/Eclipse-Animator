@@ -114,7 +114,34 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 	local events = options.schedule(settings, bodies)
 	simulation.validate(bodies, settings)
 	assert(not runService:IsRunning(), "stop the Studio playtest before simulating")
-	local folder = Instance.new("Folder")
+	local folder
+	local sceneParts = {}
+	local function trackScene(object)
+		if object:IsA("BasePart") and not (folder and object:IsDescendantOf(folder)) then
+			sceneParts[object] = true
+		end
+	end
+	if not step then
+		for _, object in workspace:GetDescendants() do trackScene(object) end
+	end
+	local function protectScene()
+		if step or not workspace.FallHeightEnabled then return end
+		local height = workspace.FallenPartsDestroyHeight
+		for object in sceneParts do
+			if not object:IsDescendantOf(workspace) then
+				sceneParts[object] = nil
+			elseif not object.Anchored and object.Position.Y <= height then
+				error(
+					"Simulation stopped to protect " .. object:GetFullName()
+						.. ". This unanchored part is below the Workspace fall limit. Move it above the limit or anchor it before simulating; Studio can delete it even when it is not selected.",
+					0
+				)
+			end
+		end
+	end
+	protectScene()
+	folder = Instance.new("Folder")
+	local added = not step and workspace.DescendantAdded:Connect(trackScene)
 
 	folder.Name = "EclipsePhysicsPreview"
 	require("recovery").mark(folder)
@@ -449,6 +476,7 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				checkpoint(frame)
 				liveParts()
 				probe.AssemblyLinearVelocity = Vector3.yAxis * 50
+				protectScene()
 				workspace:StepPhysics(warmStep, { probe })
 			until probe.Position ~= origin or os.clock() >= deadline
 
@@ -877,6 +905,7 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				if step then
 					step(dt, stepParts)
 				else
+					protectScene()
 					workspace:StepPhysics(dt, stepParts)
 				end
 
@@ -1061,6 +1090,7 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 
 		return poses
 	end, debug.traceback)
+	if added then added:Disconnect() end
 	folder:Destroy()
 
 	for _, part in parts do

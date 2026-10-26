@@ -182,11 +182,12 @@ function bindingValue.fit(pairs)
 		size = math.max(size, (pair.target.Position - targetCenter).Magnitude)
 	end
 
+	local tolerance = math.max(0.01, size * 0.025)
 	assert(
-		maximum <= math.max(0.01, size * 0.025),
+		maximum <= tolerance,
 		"The exported rest skeleton does not match the selected rig"
 	)
-	return frame, scale, maximum
+	return frame, scale, maximum, tolerance
 end
 
 function bindingValue.followers(data)

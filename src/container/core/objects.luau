@@ -39,6 +39,9 @@ function objects.kind(model)
 end
 
 function objects.catalog(model)
+	if objects.kind(model) == "Smear Frames" then
+		return {{id = "Enabled", label = "Enabled", kind = "boolean"}}
+	end
 	if objects.kind(model) == "Afterimage" then
 		return require("afterimageConfig").catalog()
 	end
@@ -210,6 +213,7 @@ local function safePart(part)
 end
 
 function objects.build(value, camera, aspect)
+	if value.kind == "Smear Frames" then return require("smearFrames").build(value) end
 	if value.kind == "Afterimage" then
 		return require("afterimages").build(value)
 	end
@@ -479,6 +483,7 @@ function objects.followRatio(model)
 end
 
 function objects.paint(model, visible, time)
+	if objects.kind(model) == "Smear Frames" then return end
 	if objects.kind(model) == "Afterimage" then
 		return
 	end

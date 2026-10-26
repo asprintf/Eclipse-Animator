@@ -12,6 +12,7 @@ return function(require)
 	local projection = require("../Helpers/CameraProjection")
 	local geometryModule = require("./Geometry")
 	local Afterimages = require("./Afterimages")
+	local Smears = require("./Smears")
 	local preload = require("./Preload")
 	local paths = require("../Helpers/EmitData")
 	local soundTiming = require("../Shared/EclipseSoundTiming")
@@ -291,12 +292,13 @@ return function(require)
 		if self.afterimages then
 			self.afterimages:step(self.Frame)
 		end
+		if self.smears then self.smears:step(self.Frame) end
 		if self.letterbox then
 			self.letterbox(frame, self.options.Interpolate ~= false, self.camera, self.projection)
 		end
 		for _, entry in self.effects do
 			local object = entry.object
-			if effects.kind(object) == "Camera Shake" or effects.kind(object) == "Afterimage" then
+			if effects.kind(object) == "Camera Shake" or effects.kind(object) == "Afterimage" or effects.kind(object) == "Smear Frames" then
 				continue
 			end
 			local visible = effects.read(object, "Enabled") ~= false
@@ -652,6 +654,7 @@ return function(require)
 				effects.kind(object) ~= "Letterbox"
 				and effects.kind(object) ~= "Camera Shake"
 				and effects.kind(object) ~= "Afterimage"
+				and effects.kind(object) ~= "Smear Frames"
 			then
 				entry.overlay = effects.overlay(object, self.gui)
 			end
@@ -731,6 +734,11 @@ return function(require)
 				self.afterimages:prepare(self.package, data.Afterimages, self.objects, current)
 			end
 		end
+		if data.Smears and #data.Smears.Effects > 0 then
+			current()
+			if self.smears then self.smears:bind(self.objects)
+			else self.smears = Smears.new(data.Smears, self.objects) end
+		end
 		self.letterbox = letterbox.new(data, self.objects, sample)
 		self.loopWait = nil
 		self.Time, self.Frame = 0, 0
@@ -738,6 +746,10 @@ return function(require)
 		self:_visuals(0)
 	end
 	function Player:_release(keepAudio)
+		if self.smears then
+			if keepAudio then self.smears:hide()
+			else self.smears:destroy(); self.smears = nil end
+		end
 		if self.afterimages then
 			if keepAudio then
 				self.afterimages:hide()

@@ -1063,9 +1063,6 @@ local function buildKeyframeSequenceUnlayered(
 			end
 			local last = ticks * stride / perFrame
 			if maxUserFrame - last > 1e-6 then
-				if last > 0 and (maxUserFrame - last) / timelineState.FPS < spacing.MIN_KEY_GAP then
-					frameSet[last] = nil
-				end
 				frameSet[maxUserFrame] = true
 			end
 
@@ -1138,12 +1135,12 @@ local function buildKeyframeSequenceUnlayered(
 			armatureRuntime.withSampling(rig, function()
 				local function sample(frame)
 					checkpoint()
-					local time = state.Timeline:GetPoseTime(state.Timeline:FrameToTime(frame))
+					local time = state.Timeline:GetPoseTime(state.Timeline:FrameToTime(frame), nativeExport)
 					if not direct then
 						state.Timeline:ApplyPoseAtTime(
 							rig,
 							time,
-							{ OnlyRig = true, SkipControls = true }
+							{ OnlyRig = true, SkipControls = true, ContinuousSample = nativeExport }
 						)
 					end
 
@@ -1234,21 +1231,8 @@ local function buildKeyframeSequenceUnlayered(
 							or (expected.ZVector - middle.ZVector).Magnitude > basisTolerance
 					end
 
-					local function curved(previous, current, following)
-						local bend = 0.125 / reduction.PROBE_FACTOR
-						return (previous.Position - current.Position * 2 + following.Position).Magnitude
-									* inversePoseScale
-									* bend
-								> positionTolerance
-							or (previous.XVector - current.XVector * 2 + following.XVector).Magnitude * bend > basisTolerance
-							or (previous.YVector - current.YVector * 2 + following.YVector).Magnitude * bend > basisTolerance
-							or (previous.ZVector - current.ZVector * 2 + following.ZVector).Magnitude
-									* bend
-								> basisTolerance
-					end
-
 					local function refine(first, last, depth)
-						if depth >= reduction.PROBE_DEPTH then
+						if depth >= reduction.PROBE_DEPTH or stepEasing[first] then
 							return
 						end
 
@@ -1269,26 +1253,8 @@ local function buildKeyframeSequenceUnlayered(
 						end
 					end
 
-					local probed = {}
-					local function probe(first, last)
-						if not probed[first] and frameSet[first] and frameSet[last] then
-							probed[first] = true
-							refine(first, last, 0)
-						end
-					end
-
-					for _, frame in sampleFrames do
-						if frame % 1 ~= 0 or not frameSet[frame - 1] or not frameSet[frame + 1] then
-							continue
-						end
-
-						for _, samples in motorSampleC0 do
-							if curved(samples[frame - 1], samples[frame], samples[frame + 1]) then
-								probe(frame - 1, frame)
-								probe(frame, frame + 1)
-								break
-							end
-						end
+					for i = 2, #sampleFrames do
+						refine(sampleFrames[i - 1], sampleFrames[i], 0)
 					end
 
 					table.clear(sampleFrames)
@@ -2119,9 +2085,6 @@ local function exportAnimationForRig(rig)
 
 	keyframeSequence:SetAttribute("EclipseExportProjectId", exportProjectId)
 	local isCamera = cameraRig.isRig(rig)
-	if not isCamera then
-		require("animation").enforceKeySpacing(keyframeSequence)
-	end
 
 	local nativeSequence = keyframeSequence
 	if isCamera then

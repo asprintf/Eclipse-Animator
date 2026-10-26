@@ -142,7 +142,7 @@ local function trash(session, item)
 			button,
 			settings and "Item settings"
 				or item.trackIsMaster and "Remove camera"
-				or "Remove folder"
+				or item.smearTrack and "Remove smear" or "Remove folder"
 		)
 	end
 
@@ -163,7 +163,7 @@ function hierarchy.requestRemove(rig, item)
 		return false
 	end
 
-	local callback = item.trackIsMaster and rig.refs.RequestRemoveRig
+	local callback = (item.trackIsMaster or item.smearTrack) and rig.refs.RequestRemoveRig
 		or item.itemKind == "folder" and rig.refs.RequestDeleteFolder
 	if not callback then
 		return false
@@ -1390,6 +1390,13 @@ function hierarchy.build(rig, baseItem, saved)
 					entries,
 					require("state").getAllRigs()
 				)
+			end
+		end
+
+		for _, entry in natural do
+			if require("smearBinding").is(entry.key) then
+				local target = require("smearBinding").resolve(entry.key, require("state").getAllRigs())
+				if target and entries[target] then entry.parent, entry.dynamic = target, true end
 			end
 		end
 

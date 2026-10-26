@@ -1970,7 +1970,10 @@ return function(Timeline)
 					end
 
 					lastClickTime, lastClickKey, selectionAtFirstClick = 0, nil, nil
-					keyframeMenu.open(userInputService:GetMouseLocation())
+					local owner = type(keyData.Motor) == "table" and keyData.Motor.Rig
+					if require("smearBinding").is(owner) then
+						require("smearFrames").edit(owner, keyData.Frame)
+					else keyframeMenu.open(userInputService:GetMouseLocation()) end
 					return
 				end
 
