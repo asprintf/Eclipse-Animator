@@ -266,7 +266,7 @@ function dock.setDocked(value)
 
 			widget = created
 			widget.Title = "Eclipse Animator - Timeline | "
-				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0982")
+				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0983")
 			widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			widget:BindToClose(function()
 				if busy then

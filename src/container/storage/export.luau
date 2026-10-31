@@ -50,6 +50,39 @@ local exportResults = require("exportResults")
 local export = {}
 
 local populateProjectsList
+local saveProgress
+
+local function saveStep(value)
+	if saveProgress then
+		saveProgress.stage = value
+	end
+end
+
+local function saveFailure(message)
+	local committed = saveProgress and saveProgress.committed
+	local reason = notification.message(message):match("[^\n]+") or "Unknown error"
+	local stage = saveProgress and saveProgress.stage or "Saving animation"
+	warn("[Eclipse save] " .. stage .. ": " .. tostring(message))
+	if committed and committed.Parent then
+		notification.show(
+			"SAVED - FOLLOW-UP FAILED",
+			"Saved to " .. committed:GetFullName() .. ".\n"
+				.. stage .. ": " .. reason
+				.. "\nSave the Studio place to keep this copy. Keep the animation open; the follow-up did not finish.",
+			nil,
+			"saveFailure"
+		)
+	else
+		state.currentProjectSaved = false
+		notification.show(
+			"ANIMATION NOT SAVED",
+			stage .. ": " .. reason
+				.. "\nYour edits are still open. Existing saves were not replaced. Keep Eclipse open and retry after resolving this error. Saving the Studio place alone does not save these pending edits.",
+			nil,
+			"saveFailure"
+		)
+	end
+end
 
 local function getSavesFolder(create)
 	return require("root").get(savesFolderName, create)
@@ -2409,23 +2442,39 @@ end
 
 rawProjectSequence = function(rig, parent)
 	local sequence = Instance.new("KeyframeSequence")
-	sequence.Parent = parent
 	sequence.Name = "Animation"
-	poseSpace.markCanonical(sequence, rig)
-	sequence:SetAttribute("EclipseBuild", diagnostics.build())
-	sequence.Loop = state.Timeline:IsLooping()
-	local raw = state.Timeline:GetState()
-	state.Timeline:WriteProjectSettings(sequence)
-	sequence:SetAttribute("EclipseRawRecovery", true)
-	require("layerStorage").write(sequence, rig, raw)
-	keyframeStorage.write(sequence, rig, raw, true)
-	pivotSpace.write(sequence, rig)
-	masterControl.write(sequence, rig)
-	propertiesModule.write(sequence, rig, raw)
-	armatureAnimation.write(sequence, rig, raw)
-	animationEvents.export(rig, sequence, raw.FPS)
-	animationEvents.writeSubtitles(sequence)
-	trackOrganization.writeForRig(sequence, rig)
+	local stage = "settings"
+	local ok, message = xpcall(function()
+		poseSpace.markCanonical(sequence, rig)
+		sequence:SetAttribute("EclipseBuild", diagnostics.build())
+		sequence.Loop = state.Timeline:IsLooping()
+		local raw = state.Timeline:GetState()
+		state.Timeline:WriteProjectSettings(sequence)
+		sequence:SetAttribute("EclipseRawRecovery", true)
+		stage = "animation layers"
+		require("layerStorage").write(sequence, rig, raw)
+		stage = "keyframes"
+		keyframeStorage.write(sequence, rig, raw, true)
+		stage = "pivots"
+		pivotSpace.write(sequence, rig)
+		stage = "master control"
+		masterControl.write(sequence, rig)
+		stage = "properties"
+		propertiesModule.write(sequence, rig, raw)
+		stage = "armature animation"
+		armatureAnimation.write(sequence, rig, raw)
+		stage = "events and faces"
+		animationEvents.export(rig, sequence, raw.FPS)
+		stage = "subtitles"
+		animationEvents.writeSubtitles(sequence)
+		stage = "track organization"
+		trackOrganization.writeForRig(sequence, rig)
+		sequence.Parent = parent
+	end, debug.traceback)
+	if not ok then
+		sequence:Destroy()
+		error('Rig "' .. rig.Name .. '" / ' .. stage .. ": " .. tostring(message), 0)
+	end
 	return sequence
 end
 
@@ -2721,7 +2770,7 @@ local function carryMissingRigs(rigsFolder, order)
 		end
 
 		local entry = missingRigEntry(rig)
-		if entry and #propertiesModule.list(rig, true, true) == 0 then
+		if entry and #rig:GetChildren() == 0 and #propertiesModule.list(rig, true, true) == 0 then
 			carry(entry)
 			continue
 		end
@@ -3110,7 +3159,8 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 			backup.Parent = require("root").get("EclipseAnimator_Backups", true)
 		end
 
-		local committed = batch.commit(previous, sequence, animSaves)
+		saveStep("Committing the animation")
+		local committed = batch.commit(previous, sequence, animSaves, nil, true)
 		sequence = nil
 		committed.Name = name
 		return committed
@@ -3129,20 +3179,21 @@ local function saveAnimationUnlocked(rawOnly, saveAsName)
 			return saveAnimationUnlocked(true, saveAsName)
 		end
 
-		state.currentProjectSaved = false
-		notification.show(
-			"SAVE NEEDS ATTENTION",
-			"Your animation is still open; the previous save is untouched. "
-				.. tostring(result):gsub("^.-:%d+: ", ""):match("[^\n]+")
-		)
+		saveFailure(result)
 		return nil
 	end
 
+	if saveProgress then
+		saveProgress.committed = result
+	end
+	notification.clearCategory("saveFailure")
+	saveStep("Updating the saved animation")
 	state.currentProjectSave = nil
 	state.currentProjectSequence = result
 	state.exportSequences[rig] = result
-	markRenameApplied(result)
 	state.currentProjectSaved = true
+	markRenameApplied(result)
+	require("history").protectSavedAnimations()
 	if backup then
 		local recent = {}
 		for _, item in backup.Parent:GetChildren() do
@@ -3325,6 +3376,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 	local savesFolder = getSavesFolder(true)
 	local rigs = presentRigs()
 	local carriedNames = {}
+	local backups
 
 	local function checkRigs()
 		local current = presentRigs()
@@ -3371,6 +3423,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 	local openedSequence
 	local ok, message = xpcall(function()
 		checkRigs()
+		saveStep("Writing project settings")
 		local counts = authoredCounts(state.Timeline:GetState(), rigs)
 		save:SetAttribute("EclipseSave", true)
 		if
@@ -3402,6 +3455,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		rigsFolder.Name = "Rigs"
 		rigsFolder.Parent = save
 		for rigIndex, rig in ipairs(rigs) do
+			saveStep('Writing rig "' .. rig.Name .. '"')
 			local sequence = rawProjectSequence(rig)
 			if sequence then
 				if rawOnly ~= true and not autoSaving and cameraRig.isRig(rig) then
@@ -3434,9 +3488,20 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 			end
 		end
 
+		saveStep("Preserving missing rig tracks")
 		carriedNames = carryMissingRigs(rigsFolder, #rigs)
+		saveStep("Preparing the previous-save backup")
+		if currentSave then
+			backups = assert(require("root").get("EclipseAnimator_Backups", true), "Backup folder is unavailable")
+			protectPreviousSave(currentSave, save)
+		end
 		checkRigs()
+		saveStep("Committing the project")
 		save.Parent = savesFolder
+		if currentSave then
+			currentSave:SetAttribute("EclipseBackupTime", DateTime.now().UnixTimestampMillis)
+			currentSave.Parent = backups
+		end
 	end, debug.traceback)
 
 	if not ok then
@@ -3451,29 +3516,28 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 			return saveProjectUnlocked(true, saveAsName, forceProject)
 		end
 
-		state.currentProjectSaved = false
-		notification.show(
-			"SAVE NEEDS ATTENTION",
-			"Your animation is still open; the previous save is untouched. "
-				.. tostring(message):gsub("^.-:%d+: ", ""):match("[^\n]+")
-		)
+		saveFailure(message)
 		return
 	end
 
+	if saveProgress then
+		saveProgress.committed = save
+	end
+	state.currentProjectSave = save
+	state.ProjectLoadFailure = nil
+	state.currentProjectSaved = true
+	notification.clearCategory("saveFailure")
 	if saveAsName and openedSequence then
 		state.currentProjectSequence = openedSequence
 	end
 
+	saveStep("Updating backup history")
 	if currentSave then
-		local backups = require("root").get("EclipseAnimator_Backups", true)
-		protectPreviousSave(currentSave, save)
-		currentSave:SetAttribute("EclipseBackupTime", DateTime.now().UnixTimestampMillis)
-		currentSave.Parent = backups
-		checkpoint()
 		trimBackups(backups, projectId)
 		checkpoint()
 	end
 
+	saveStep("Refreshing saved events and the timeline")
 	animationEvents.saved(rigs, savedSequences, save:FindFirstChild("EclipseSubtitles"))
 	if state.Timeline.RegroupKeyframes then
 		local regrouped, err = pcall(state.Timeline.RegroupKeyframes, state.Timeline)
@@ -3484,9 +3548,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		checkpoint()
 	end
 
-	state.currentProjectSave = save
-	state.ProjectLoadFailure = nil
-	state.currentProjectSaved = true
+	saveStep("Refreshing the project list")
 	project.setProjectName(projectName)
 	for _, rig in state.getAllRigs() do
 		local source = require("rigPreview").original(rig)
@@ -3555,9 +3617,18 @@ local function saveProject(rawOnly, saveAsName, forceProject)
 		return nil
 	end
 
-	return runProjectWork(function()
-		return saveProjectUnlocked(rawOnly, saveAsName, forceProject)
-	end)
+	saveProgress = { stage = "Preparing the animation" }
+	local ok, result = xpcall(function()
+		return runProjectWork(function()
+			return saveProjectUnlocked(rawOnly, saveAsName, forceProject)
+		end)
+	end, debug.traceback)
+	if not ok then
+		saveFailure(result)
+	end
+	local committed = saveProgress.committed
+	saveProgress = nil
+	return if ok then result else nil, committed
 end
 
 function export.saveLiveProject(rawOnly)
@@ -3580,10 +3651,7 @@ local function saveAndCloseProject()
 	savingAndClosing = false
 	if not ok then
 		warn(save)
-		notification.show(
-			"SAVE NEEDS ATTENTION",
-			"Your project is still open. Save it successfully before closing."
-		)
+		saveFailure(save)
 		return false
 	end
 
@@ -3629,7 +3697,7 @@ local function saveProjectAs(name)
 	end
 
 	local restoreDocument = animationEvents.forkDocument()
-	local ok, save = pcall(saveProject, nil, name)
+	local ok, save, committed = pcall(saveProject, nil, name)
 	if
 		ok
 		and save
@@ -3638,13 +3706,12 @@ local function saveProjectAs(name)
 		return save
 	end
 
-	restoreDocument()
+	if not committed then
+		restoreDocument()
+	end
 	if not ok then
 		warn(save)
-		notification.show(
-			"SAVE NEEDS ATTENTION",
-			"The copy wasn't saved. Your project is still open. See Output for the error."
-		)
+		saveFailure(save)
 	end
 
 	return nil

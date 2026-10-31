@@ -410,6 +410,7 @@ function tool.new(refs, name, title, size, dockable, onClose, options)
 					return
 				end
 
+				require("userInputService").attachSurface(widget)
 				self.widget = widget
 				widget.Title = title
 				widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling

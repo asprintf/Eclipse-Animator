@@ -22,6 +22,22 @@ local function registeredOwner(object)
 	end
 end
 
+function membership.jointOwner(motor)
+	if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") or not motor.Part1 then
+		return nil
+	end
+
+	local rigs = main.getProjectRigs()
+	local parent = motor.Parent
+	while parent do
+		if parent:IsA("Model") and table.find(rigs, parent) and motor.Part1:IsDescendantOf(parent) then
+			return parent
+		end
+
+		parent = parent.Parent
+	end
+end
+
 local function foreign(key, rig)
 	local owner
 	if typeof(key) == "table" then
@@ -29,7 +45,7 @@ local function foreign(key, rig)
 	elseif typeof(key) == "Instance" then
 		owner = properties.owner(key)
 		if not owner and key:IsA("Motor6D") then
-			owner = registeredOwner(key.Part1)
+			owner = membership.jointOwner(key) or registeredOwner(key.Part1)
 		end
 
 		owner = owner or registeredOwner(key)

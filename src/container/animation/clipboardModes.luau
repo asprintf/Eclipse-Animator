@@ -256,6 +256,7 @@ local function describe(motor, rig, raw)
 		parentName = motor.Part0 and motor.Part0.Name,
 		control = k == "control" and part:GetAttribute("EclipseR6Control") or nil,
 		ownerName = k == "control" and motor.Owner.Part1.Name or nil,
+		ownerPath = k == "control" and paths.motor(motor.Owner, rig) or nil,
 		space = k == "control" and part:GetAttribute("EclipseIKControlSpace") or nil,
 		rest = raw.DefaultPose[motor] or (typeof(motor) == "table" and motor.DefaultC0) or motor.C0,
 		origin = homePivot(rig),
@@ -461,8 +462,32 @@ function modes.forPaste(clip, selectedTarget)
 		local result = {}
 		for _, entry in clip do
 			local rig = entry.transfer and entry.transfer.rig or sourceRig(entry.motor)
-			if table.find(rigs, rig) and rig.Parent and entry.motor.Parent then
-				table.insert(result, entry)
+			if table.find(rigs, rig) and rig.Parent then
+				if entry.motor.Parent then
+					table.insert(result, entry)
+				elseif entry.transfer and entry.transfer.kind == "control" then
+					local replacement, ambiguous
+					local seen = {}
+					for _, motor in raw.MotorByPart or {} do
+						if not seen[motor] and motor.Parent and sourceRig(motor) == rig then
+							seen[motor] = true
+							local info = describe(motor, rig, raw)
+							if matches(entry.transfer, info, true)
+								and entry.transfer.ownerPath == info.ownerPath then
+								if replacement then
+									ambiguous = true
+									break
+								end
+								replacement = motor
+							end
+						end
+					end
+					if replacement and not ambiguous then
+						local copy = table.clone(entry)
+						copy.motor, copy.part = replacement, replacement.Part1
+						table.insert(result, copy)
+					end
+				end
 			end
 		end
 

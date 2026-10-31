@@ -89,7 +89,7 @@ function auto.limbEndpoint(selected, motors)
 		end
 	end
 	if not endpoint then
-		return selected
+		return (selected == upper or selected == lower) and lower or selected
 	end
 	if selected == upper or selected == lower or selected == endpoint then
 		return endpoint
@@ -247,6 +247,13 @@ function auto.chain(rig, endpoint, motors, parents, count)
 		lower, upper = nil, nil
 	end
 
+	local side, name = limbName(endpoint)
+	local parentSide, parentName
+	if lower then
+		parentSide, parentName = limbName(lower)
+	end
+	local paired = side and side == parentSide and name:sub(1, 5) == "lower"
+		and parentName == "upper" .. name:sub(6)
 	local three = upper and upper ~= lower and upper ~= endpoint
 	local members
 	if type(wanted) == "number" then
@@ -267,6 +274,8 @@ function auto.chain(rig, endpoint, motors, parents, count)
 		end
 	elseif joints == 2 then
 		members = lower and { lower, endpoint }
+	elseif not registered and lower and paired then
+		members = { lower, endpoint }
 	elseif three and (registered or not isBranch(parentOf(lower), motors, parents)) then
 		members = { upper, lower, endpoint }
 	elseif not registered then

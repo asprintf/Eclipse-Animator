@@ -12,7 +12,7 @@ function bound.apply(rig, pivot)
 	local cached = drivers[rig]
 	if not cached or cached.root ~= root or cached.revision ~= revision then
 		local driver
-		for _, joint in root:GetJoints() do
+		for _, joint in require("rigTraversal").joints(root) do
 			if
 				joint:IsA("Motor6D")
 				and joint.Part1 == root

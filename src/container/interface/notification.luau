@@ -136,6 +136,18 @@ function notification.remove(notif)
 	end)
 end
 
+function notification.clearCategory(category)
+	for _, notice in table.clone(active) do
+		if notice:GetAttribute("EclipseNoticeCategory") == category then
+			local slot = notice.Parent
+			notice:Destroy()
+			if slot and slot.Parent and slot.Name == "NotificationSlot" then
+				slot:Destroy()
+			end
+		end
+	end
+end
+
 local noticePreferences = {
 	["AXIS SPACE"] = "NotifyAxisSpace",
 	["RIG ADDED"] = "NotifyRigAdded",
@@ -187,9 +199,26 @@ function notification.show(header, description, duration, category)
 		return
 	end
 
+	local persistent = category == "saveFailure" or category == "recoveryFailure"
+	if persistent then
+		for _, notice in active do
+			if notice.Parent and not closing[notice] and notice:GetAttribute("EclipseNoticeCategory") == category then
+				local content = notice.Content.Information.Container.VerticalContent
+				content.Header.Header.Text = notification.message(header)
+				content.Description.Text = notification.message(description)
+				notice.Parent.Parent = host()
+				return notice
+			end
+		end
+	end
+
 	local notif = notificationFrame:Clone()
+	notif:SetAttribute("EclipseNoticeCategory", category)
 	local offset = Vector2.new(0.5, 0.5) - notif.AnchorPoint
 	local size = notif.Size
+	if persistent then
+		size = UDim2.new(0, 300, 0, size.Y.Offset)
+	end
 	notif.Position += UDim2.new(
 		size.X.Scale * offset.X,
 		size.X.Offset * offset.X,
@@ -207,6 +236,9 @@ function notification.show(header, description, duration, category)
 	information.Header.Size = UDim2.new(1, 0, 0, heading.TextSize)
 	information.Header.Header.Text = notification.message(header)
 	information.Description.Text = notification.message(description)
+	if persistent then
+		information.Description.TextSize = 14
+	end
 	notif.Visible = true
 
 	local slot = Instance.new("Frame")
@@ -267,6 +299,9 @@ function notification.show(header, description, duration, category)
 			and duration < math.huge
 			and duration
 		or behavior.NotificationDuration
+	if persistent then
+		return notif
+	end
 	task.delay(
 		math.min(
 			lifetime,

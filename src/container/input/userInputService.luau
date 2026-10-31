@@ -1488,7 +1488,8 @@ end
 function inputValue.isGuiPointCompatible(gui)
 	local dock = gui and gui:FindFirstAncestorWhichIsA("DockWidgetPluginGui")
 	if dock then
-		return dock == widget and inputValue.pointerInWidget()
+		return (dock == widget and inputValue.pointerInWidget())
+			or (surfaces[dock] ~= nil and dock.Enabled)
 	end
 
 	return not inputValue.pointerInWidget()
@@ -1733,9 +1734,6 @@ end
 function inputValue.focusClipboard()
 	 
 	 
-	if widget and widget.Enabled and focused then
-		return false
-	end
 	if
 		not alive()
 		or not viewportFocused
@@ -1773,9 +1771,6 @@ function inputValue.releaseClipboard(keepOwner)
 end
 
 armClipboard = function(held)
-	if widget and widget.Enabled and focused then
-		return
-	end
 	if
 		not alive()
 		or held and not clipboardModifierDown()
@@ -2073,6 +2068,7 @@ function inputValue.attachSurface(root, regions)
 		return false
 	end
 
+	if surfaces[root] then return true end
 	surfaces[root] = regions or {}
 	local owned, watched = {}, {}
 	local pruneAt = 2048

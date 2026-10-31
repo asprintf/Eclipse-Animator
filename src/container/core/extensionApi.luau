@@ -56,6 +56,8 @@ local changeLimit = 256
 local pending = {}
 local pendingOrder = {}
 local batch = nil
+local refreshDepth = 0
+local refreshPending = false
 
 local function owner(motor)
 	return tracks.is(motor) and motor.Rig or layers.owner(motor)
@@ -119,6 +121,11 @@ local function easing(value)
 end
 
 local function refresh()
+	if refreshDepth > 0 then
+		refreshPending = true
+		return
+	end
+	refreshPending = false
 	local state = refs.State
 	for _, rig in state.getAllRigs() do
 		state.Timeline:ApplyPoseAtTime(
@@ -676,9 +683,11 @@ local function perform(action, request)
 			typeof(steps) == "table" and #steps > 0 and #steps <= 1000,
 			"Actions must be a list of 1 to 1000 { Action = string, Request = table } steps"
 		)
-		local entries, results = captured(function()
+		refreshDepth += 1
+		local completed, entries, results = pcall(captured, function()
 			local out = {}
-			for index, step in steps do
+			local function runStep(index)
+				local step = steps[index]
 				assert(
 					typeof(step) == "table" and edits[step.Action] and step.Action ~= "Batch",
 					"Batch step "
@@ -703,8 +712,33 @@ local function perform(action, request)
 				end
 				out[index] = value
 			end
+			local index = 1
+			local function addsObject(step)
+				return typeof(step) == "table" and (step.Action == "Add" or step.Action == "AddObject")
+			end
+			while index <= #steps do
+				if addsObject(steps[index]) then
+					-- Rebuild before the next edit so newly added tracks can be resolved.
+					require("project").batchStructure(function()
+						repeat
+							runStep(index)
+							index += 1
+						until not addsObject(steps[index])
+					end)
+				else
+					runStep(index)
+					index += 1
+				end
+			end
 			return out
 		end)
+		refreshDepth -= 1
+		if refreshPending then
+			refresh()
+		end
+		if not completed then
+			error(entries, 0)
+		end
 		history.commitGroup(name, entries)
 		return { Name = name, Results = results }
 	end

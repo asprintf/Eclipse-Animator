@@ -9,7 +9,7 @@ local windowFx = require("windowFx")
 
 local visibility = require("visibility")
 local state = require("state")
-local pluginShell = { ReleaseVersion = "v1.0982" }
+local pluginShell = { ReleaseVersion = "v1.0983" }
 
 function pluginShell.displayVersion(source, owner)
 	local origin = string.split(tostring(source or ""), ".")[1]

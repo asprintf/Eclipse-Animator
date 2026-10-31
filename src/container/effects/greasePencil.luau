@@ -368,7 +368,6 @@ end
 function pencil.cancelStroke()
 	if drawingEditor then
 		drawingEditor:cancel()
-		drawingEditor.mode = "Select"
 		drawingEditor:refresh()
 	end
 

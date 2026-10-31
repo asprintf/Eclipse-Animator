@@ -225,7 +225,9 @@ function about.open()
 			end
 		end
 
-		finish({ { rank = "Developers", members = { "riftkuro" } } })
+		finish({
+			{ rank = "Developers", members = { "riftkuro" } },
+		})
 	end
 
 	retry.Activated:Connect(refresh)

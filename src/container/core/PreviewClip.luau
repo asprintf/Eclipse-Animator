@@ -266,17 +266,22 @@ function PreviewClip.new(rig, sequence)
 	self.anchorFrame = self.anchor and self.anchor.CFrame
 	local fps = sequence:GetAttribute("FPS")
 	local skip = sequence:GetAttribute("EclipseSkipFrames") or sequence:GetAttribute("SkipFrames") or 0
-	if finite(fps) and fps >= 1 and fps <= 1000 and finite(skip) and skip >= 0 then
+	if finite(fps) and fps >= 1 and fps <= 1000 and finite(skip) and skip > 0 then
 		self.quantum = (math.clamp(math.floor(skip), 0, 1000) + 1) / fps
 	end
 	for name, joint in joints do
 		if joint:IsA("Motor6D") and joint.Part1 then self.byPart[joint.Part1] = joint end
 		local channel = channels[name]
 		if channel then
+			local rest = joint:IsA("Motor6D") and joint.C0 or joint.CFrame * joint.Transform
+			local savedRest = joint:GetAttribute("EclipseAnimatorDefaultC0")
+			if joint:IsA("Motor6D") and typeof(savedRest) == "CFrame" then
+				rest = savedRest
+			end
 			table.insert(self.bindings, {
 				joint = joint,
 				channel = channel,
-				rest = joint:IsA("Motor6D") and joint.C0 or joint.CFrame * joint.Transform,
+				rest = rest,
 				sampler = samplers[name],
 				detached = detached[name] == true,
 			})

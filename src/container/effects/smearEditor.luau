@@ -121,6 +121,7 @@ function editor.open(refs, explicit, keyFrame)
 	label(styles, "Label", "Style", 0, 20, 88)
 	local choices = tool.make("Frame", styles, "Choices", {Position = UDim2.fromOffset(90, 0), Size = UDim2.fromOffset(230, 68), BorderSizePixel = 0})
 	choices:SetAttribute("ThemeBg", "Pnl")
+	choices:SetAttribute("EclipseTabBar", true)
 	tool.make("UICorner", choices, "Corner", {CornerRadius = UDim.new(0, 5)})
 	local border = tool.make("UIStroke", choices, "Outline", {Transparency = .35, Thickness = 1})
 	border:SetAttribute("ThemeStrk", "Strk")
@@ -173,6 +174,7 @@ function editor.open(refs, explicit, keyFrame)
 		table.insert(current.connections, input.WindowFocusReleased:Connect(function() if dragging then dragging = false; commit() end end))
 	end
 	local colors = tool.make("Frame", body, "Colors", {BackgroundTransparency = 1, Size = UDim2.fromOffset(320, 28)})
+	colors:SetAttribute("EclipseTabBar", true)
 	label(colors, "Label", "Color", 0, 0, 88)
 	local colorButtons = {}
 	for index, name in {"Bone", "Custom"} do

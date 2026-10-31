@@ -127,7 +127,7 @@ local function ownerRig(part)
 	end
 
 	local limb = false
-	for _, joint in part:GetJoints() do
+	for _, joint in require("rigTraversal").joints(part) do
 		if joint:IsA("Motor6D") then
 			if joint.Part1 == part and joint:GetAttribute("EclipseAddedObject") then
 				return nil

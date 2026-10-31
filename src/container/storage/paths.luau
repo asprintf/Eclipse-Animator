@@ -102,6 +102,36 @@ function paths.motor(motor, rig, liveIdentity)
 	return nil
 end
 
+function paths.identity(path)
+	if type(path) ~= "string" then
+		return path
+	end
+	local linked = path:sub(1, 6) == "joint:"
+	if not linked and path:sub(1, 1) ~= "[" then
+		return path
+	end
+	local ok, steps = pcall(http.JSONDecode, http, linked and path:sub(7) or path)
+	if not ok or type(steps) ~= "table" then
+		return path
+	end
+	local normalized = {}
+	for _, step in ipairs(steps) do
+		if type(step) ~= "table" then
+			return path
+		end
+		if linked then
+			if step.link then
+				table.insert(normalized, { "link", step.link })
+			else
+				table.insert(normalized, { "child", step.name, step.class, step.index })
+			end
+		else
+			table.insert(normalized, { step[1], step[2], step[3] })
+		end
+	end
+	return (linked and "joint:" or "") .. http:JSONEncode(normalized)
+end
+
 function paths.excluded(object, root)
 	while object and object ~= root do
 		if

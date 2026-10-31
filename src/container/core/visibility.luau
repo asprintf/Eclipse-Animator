@@ -16,7 +16,6 @@ local boneRoots = {}
 local playbackAllowed = false
 local ownGui = {}
 
-local dispatching = false
 local keyLatch = {}
 local native = game:GetService("UserInputService")
 local handled = setmetatable({}, { __mode = "k" })
@@ -163,7 +162,7 @@ function visibility.watch(root, gui)
 	roots[root] = true
 	if not gui and root:GetAttribute("EclipseAnimator_BonesFolder") == true then
 		boneRoots[root] = true
-		require("handles").setPlaybackHidden(root, true)
+		require("handles").setPlaybackHidden(root, true, "presentation")
 		return
 	end
 
@@ -197,7 +196,7 @@ function visibility.isPlaybackActive()
 	end
 	local ui = require("ui")
 	if not stateModule.PresentationHidden then
-		return ui.isAnimatorActive()
+		return ui.isTransportActive()
 	end
 
 	return playbackAllowed
@@ -252,7 +251,7 @@ local function restoreHidden()
 	table.clear(ledger)
 	table.clear(roots)
 	for root in boneRoots do
-		require("handles").setPlaybackHidden(root, false)
+		require("handles").setPlaybackHidden(root, false, "presentation")
 	end
 
 	table.clear(boneRoots)
@@ -607,13 +606,7 @@ function visibility.input(input, heldKeys)
 	task.defer(function()
 		handled[input] = nil
 	end)
-	if not dispatching then
-		dispatching = true
-		task.defer(function()
-			dispatching = false
-		end)
-		action()
-	end
+	action()
 
 	return true
 end

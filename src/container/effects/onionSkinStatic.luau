@@ -58,7 +58,9 @@ end
 
 local function stripPartChildren(clone)
 	for _, child in ipairs(clone:GetChildren()) do
-		if child:IsA("DataModelMesh") then
+		if child:IsA("Bone") then
+			stripPartChildren(child)
+		elseif child:IsA("DataModelMesh") then
 			if child:IsA("FileMesh") then
 				pcall(function()
 					child.TextureId = ""
@@ -76,6 +78,17 @@ local function stripPartChildren(clone)
 			end)
 		else
 			child:Destroy()
+		end
+	end
+end
+
+local function copyBones(source, parent)
+	for _, child in source:GetChildren() do
+		if child:IsA("Bone") then
+			local bone = Instance.fromExisting(child)
+			bone.Transform = child.Transform
+			bone.Parent = parent
+			copyBones(child, bone)
 		end
 	end
 end
@@ -98,6 +111,10 @@ local function buildGhost(part, parent)
 	end
 
 	stripPartChildren(clone)
+	for _, child in clone:GetChildren() do
+		if child:IsA("Bone") then child:Destroy() end
+	end
+	copyBones(part, clone)
 	pcall(function()
 		clone.Size = clone.Size * ghostSizeScale
 	end)

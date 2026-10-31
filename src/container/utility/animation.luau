@@ -465,6 +465,27 @@ function animation.apply(data, rig, timeline, sanitize, refreshStructure, option
 		end
 	end
 
+	local identities = {}
+	for id, motor in motors do
+		local identity = paths.identity(id)
+		local previous = identities[identity]
+		identities[identity] = previous == nil and motor or previous == motor and motor or false
+	end
+	local function alias(id)
+		if id and not motors[id] then
+			local match = identities[paths.identity(id)]
+			if match then
+				motors[id] = match
+			end
+		end
+	end
+	for _, track in data.tracks do
+		alias(track.id)
+		if track.control then
+			alias(track.control.owner)
+		end
+	end
+
 	local r15 = r15Source(data) and r15Motors(rig)
 	local poseRatio = r15 and r15ScaleRatio(data, rig, r15) or 1
 	if r15 then

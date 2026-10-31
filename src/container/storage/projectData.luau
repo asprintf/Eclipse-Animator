@@ -11,6 +11,7 @@ local http = game:GetService("HttpService")
 local encoding = game:GetService("EncodingService")
 local prefix = "EclipseSettingV1:"
 local observed, blocked, writing = {}, {}, {}
+local decodedSettings = {}
 local storeWriting = false
 local sessionHost
 local sessionScope = "Legacy"
@@ -165,6 +166,7 @@ end
 
 local function setPlugin(p: Plugin, host, scope, storageIdentity, releaseVersion)
 	if pluginRef ~= p then
+		table.clear(decodedSettings)
 		table.clear(observed)
 		table.clear(blocked)
 		table.clear(writing)
@@ -175,6 +177,7 @@ local function setPlugin(p: Plugin, host, scope, storageIdentity, releaseVersion
 	end)
 	ownerAccount = identified and userId == ownerUserId
 	local official = tostring(storageIdentity or ""):match("^cloud_(%d+)%.") == "86116556258301"
+	local previousVersion = settingsVersion
 	settingsVersion = not official
 			and releaseVersion
 			and (ownerAccount and ownerSettingsNamespace or tostring(releaseVersion):gsub(
@@ -182,6 +185,11 @@ local function setPlugin(p: Plugin, host, scope, storageIdentity, releaseVersion
 				"_"
 			))
 		or nil
+	if previousVersion ~= settingsVersion then
+		table.clear(decodedSettings)
+		table.clear(observed)
+		table.clear(blocked)
+	end
 	pluginRef = p
 	sessionHost = host or game:GetService("CoreGui")
 	legacySessionScope = scope or "Legacy"
@@ -198,6 +206,9 @@ end
 local function getSetting(key: string): any
 	if pluginRef then
 		assert(not writing[key], "This setting is being saved. Retry shortly.")
+		if backupKeys[key] and decodedSettings[key] and not blocked[key] then
+			return copy(decodedSettings[key].value)
+		end
 		local ok, value, raw = pcall(function()
 			local stored = readRaw(key)
 			assert(
@@ -212,6 +223,9 @@ local function getSetting(key: string): any
 		end
 
 		observed[key] = { raw = copy(raw) }
+		if backupKeys[key] and value ~= nil then
+			decodedSettings[key] = { value = copy(value) }
+		end
 		blocked[key] = nil
 
 		if unsafe(raw) then
@@ -228,8 +242,8 @@ local function setSetting(key: string, value: any, update)
 	if pluginRef then
 		assert(not key:find('[\\\n\r"%.]'), "Unsafe Studio setting key")
 		assert(
-			update or not blocked[key],
-			"The saved setting could not be read. Reopen Eclipse before changing it."
+			update or not blocked[key] or observed[key] ~= nil,
+			"The saved setting could not be read. Retry opening this window before changing it."
 		)
 		assert(not writing[key], "This setting is already being saved. Retry shortly.")
 		local encoded = packSetting(value)
@@ -289,6 +303,7 @@ local function setSetting(key: string, value: any, update)
 				pluginRef:SetSetting(storageKey(backup .. key), nil)
 			end
 		end)
+		decodedSettings[key] = nil
 		writing[key] = nil
 		storeWriting = false
 		if ok then

@@ -2307,8 +2307,8 @@ function View:_constrainWindow(position, dimensions, dragScale)
 
 	local size = dimensions or self.frame.Size
 	local width, height =
-		math.min(size.X.Offset, math.max(100, available.X - 16)),
-		math.min(size.Y.Offset, math.max(100, available.Y - 16))
+		math.min(size.X.Offset, math.max(1, available.X - 16)),
+		math.min(size.Y.Offset, math.max(1, available.Y - 16))
 	local pos = position or self.frame.Position
 	local x = math.clamp(
 		pos.X.Scale * available.X + pos.X.Offset,

@@ -4,6 +4,13 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 
 local tree = {}
 
+function tree.joints(part)
+	if part:IsDescendantOf(workspace) or part:FindFirstAncestorWhichIsA("WorldModel") then
+		return part:GetJoints()
+	end
+	return {}
+end
+
 function tree.descendants(root, budget)
 	local result, stack, excluded = {}, {}, {}
 	if root then
@@ -133,7 +140,7 @@ local function outsideDriver(rig, motor)
 	if not a or not b or not a:IsDescendantOf(rig) or b:IsDescendantOf(rig) then
 		return false
 	end
-	for _, other in b:GetJoints() do
+	for _, other in tree.joints(b) do
 		if
 			other ~= motor
 			and other:IsA("Motor6D")
@@ -301,7 +308,7 @@ function tree.passiveMotors(rig, objects)
 				for _, part in { object.Part0, object.Part1 } do
 					watch(part, "Parent")
 					if not part:IsDescendantOf(rig) then
-						for _, driver in part:GetJoints() do
+						for _, driver in tree.joints(part) do
 							if driver ~= object and driver:IsA("Motor6D") then
 								watch(driver, "Part0")
 								watch(driver, "Part1")

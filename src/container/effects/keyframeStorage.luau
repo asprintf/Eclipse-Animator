@@ -340,7 +340,7 @@ local function incomingJoints(part)
 			table.insert(joints, joint)
 		end
 	end
-	for _, joint in part:GetJoints() do
+	for _, joint in require("rigTraversal").joints(part) do
 		add(joint)
 	end
 	local model = part:FindFirstAncestorOfClass("Model")
@@ -699,9 +699,6 @@ function storage.write(sequence, rig, state, fullArchive, prepared)
 
 		tracks = table.clone(tracks)
 		for _, track in kept do
-			local part = type(track.path) == "table" and resolve(rig, track.path) or nil
-			local motor = part and state.MotorByPart[part]
-			local live = motor and next(state.Keyframes[motor] or {}) ~= nil
 			local index = present[storage.trackKey(track)]
 			if track.partial and not index and type(track.path) == "table" then
 				index = track.jointPath
@@ -724,10 +721,6 @@ function storage.write(sequence, rig, state, fullArchive, prepared)
 				end
 
 				tracks[index] = target
-				continue
-			end
-
-			if live then
 				continue
 			end
 
@@ -1007,25 +1000,25 @@ local function matchingEntry(save, entry)
 	end
 
 	local id = entry:GetAttribute("RigId")
-	if typeof(id) == "string" then
-		for _, other in rigs:GetChildren() do
-			if other:GetAttribute("RigId") == id then
-				return other
-			end
-		end
-	end
-
+	local exact, legacy = {}, {}
 	for _, other in rigs:GetChildren() do
-		if
-			other.Name == entry.Name
+		local otherId = other:GetAttribute("RigId")
+		if typeof(id) == "string" and id ~= "" and otherId == id then
+			table.insert(exact, other)
+		elseif
+			(typeof(id) ~= "string" or id == "" or typeof(otherId) ~= "string" or otherId == "")
+			and other.Name == entry.Name
 			and other:GetAttribute("RigName") == entry:GetAttribute("RigName")
 			and other:GetAttribute("RigClass") == entry:GetAttribute("RigClass")
 		then
-			return other
+			table.insert(legacy, other)
 		end
 	end
 
-	return nil
+	if #exact > 0 then
+		return #exact == 1 and exact[1] or nil
+	end
+	return #legacy == 1 and legacy[1] or nil
 end
 
 function storage.fallbackSaves(save)
@@ -1093,17 +1086,23 @@ function storage.fallbackArchive(sequence, rig, budget, layered, allowExports)
 
 	local animSaves = allowExports and rig and rig:FindFirstChild("AnimSaves")
 	local id = save and save:GetAttribute("EclipseProjectId")
+	local exactExports, legacyExports = {}, {}
 	for _, animation in animSaves and animSaves:GetChildren() or {} do
 		checkpoint()
-		local source = animation:IsA("KeyframeSequence") and animation:FindFirstChild(nameValue)
-		if
-			source
-			and animation ~= sequence
-			and (
-				id and animation:GetAttribute("EclipseProjectId") == id
-				or save and animation.Name == save.Name
-			)
-		then
+		if animation ~= sequence and animation:IsA("KeyframeSequence") and animation:FindFirstChild(nameValue) then
+			local projectId = animation:GetAttribute("EclipseProjectId")
+			if id and projectId == id then
+				table.insert(exactExports, animation)
+			elseif save and not projectId and animation.Name == save.Name then
+				table.insert(legacyExports, animation)
+			end
+		end
+	end
+	local exports = #exactExports > 0 and exactExports or (#legacyExports == 1 and legacyExports or {})
+	for _, animation in exports do
+		checkpoint()
+		local source = animation:FindFirstChild(nameValue)
+		if source then
 			local ok, data = pcall(readArchive, source, budget, layered)
 			if ok and not data.salvaged and #data.tracks > 0 then
 				return data,

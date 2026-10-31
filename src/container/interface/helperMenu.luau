@@ -243,7 +243,7 @@ local function placeModel(model, waypointName)
 	if
 		rigRoot
 		and rigRoot:IsDescendantOf(model)
-		and (rigRoot.Name == "HumanoidRootPart" or #rigRoot:GetJoints() > 0)
+		and (rigRoot.Name == "HumanoidRootPart" or #require("rigTraversal").joints(rigRoot) > 0)
 	then
 		rigRoot.Anchored = true
 	end

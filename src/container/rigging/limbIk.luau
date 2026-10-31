@@ -27,6 +27,9 @@ local anchorPoseAttributes = {
 }
 
 local function valid(entry)
+	if entry.dirty then
+		return false
+	end
 	for _, chain in entry.chains do
 		for i, motor in chain.motors do
 			local edge = chain.topology and chain.topology[i]
@@ -278,6 +281,51 @@ function limbIk.getRig(rig)
 		end
 	end
 
+	entry.connections = {}
+	local watched = {}
+	local function dirty()
+		entry.dirty = true
+	end
+	local function connect(signal, callback)
+		table.insert(entry.connections, signal:Connect(callback))
+	end
+	local function watch(object)
+		if watched[object] or r6Controls.isControl(object) then
+			return
+		end
+		if not (object:IsA("Motor6D") or object:IsA("Bone") or object:IsA("BasePart")) then
+			return
+		end
+		watched[object] = true
+		connect(object:GetPropertyChangedSignal("Name"), dirty)
+		connect(object:GetPropertyChangedSignal("Parent"), dirty)
+		if object:IsA("Motor6D") then
+			connect(object:GetPropertyChangedSignal("Part0"), dirty)
+			connect(object:GetPropertyChangedSignal("Part1"), dirty)
+		end
+		if object:IsA("Motor6D") or object:IsA("Bone") then
+			for _, attribute in { "EclipseAutoIK", "EclipseAutoIKJoints", "EclipseLimbIKPointA", "EclipseLimbIKPointB" } do
+				connect(object:GetAttributeChangedSignal(attribute), dirty)
+			end
+		end
+	end
+	for _, object in rigTraversal.rigDescendants(rig) do
+		watch(object)
+	end
+	connect(rig.DescendantAdded, function(object)
+		watch(object)
+		if watched[object] then
+			dirty()
+		end
+	end)
+	connect(rig.DescendantRemoving, function(object)
+		if watched[object] then
+			dirty()
+		end
+	end)
+	connect(rig.Destroying, function()
+		limbIk.invalidate(rig)
+	end)
 	cache[rig] = entry
 	return entry
 end
@@ -1580,7 +1628,7 @@ function limbIk.state(chain, time, resample, worldAt)
 	if time == nil then
 		time = timelineState.CurrentTime
 		local skip = timelineState.SkipFrames or 0
-		if skip >= 0 then
+		if skip > 0 or not timelineState.Playing then
 			local step = skip + 1
 			time = math.floor((math.max(0, time) * timelineState.FPS + 1e-7) / step)
 				* step
@@ -3163,6 +3211,9 @@ end
 function limbIk.invalidate(rig)
 	local entry = cache[rig]
 	if entry then
+		for _, connection in entry.connections or {} do
+			connection:Disconnect()
+		end
 		for _, chain in entry.chains do
 			live[chain.owner] = nil
 			for _, motor in chain.motors do

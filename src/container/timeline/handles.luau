@@ -28,6 +28,7 @@ local function applyDepth(object)
 	end
 
 	if object.Name == "PartHandle" then
+		object.Shading = Enum.AdornShading.AlwaysOnTop
 		object.AlwaysOnTop = true
 		return
 	end
@@ -46,7 +47,7 @@ local function applyDepth(object)
 		or preferences.get("BoneXRay") ~= false
 	object.AlwaysOnTop = xray and saved.top
 	if saved.shading then
-		object.Shading = xray and saved.shading or Enum.AdornShading.Default
+		object.Shading = xray and saved.top and Enum.AdornShading.AlwaysOnTop or Enum.AdornShading.Default
 	end
 end
 
@@ -96,53 +97,72 @@ end
 
 local hiddenFolders = setmetatable({}, { __mode = "k" })
 
-function handles.setPlaybackHidden(folder, hidden)
+function handles.setPlaybackHidden(folder, hidden, reason)
 	if not folder then
 		return
 	end
 
+	reason = reason or "axis"
 	local entry = hiddenFolders[folder]
 	if hidden then
 		if entry then
+			entry.reasons[reason] = true
 			return
 		end
 
-		entry = { values = setmetatable({}, { __mode = "k" }) }
+		entry = { values = {}, connections = {}, reasons = { [reason] = true } }
 		hiddenFolders[folder] = entry
 		folder:SetAttribute("EclipsePlaybackHidden", true)
 
 		local function conceal(object)
+			if entry.values[object] or not object:IsDescendantOf(folder) then
+				return
+			end
+			local mask
 			if object:IsA("BasePart") then
-				entry.values[object] = { Transparency = object.Transparency }
-				object.Transparency = 1
+				mask = { LocalTransparencyModifier = 1, CanQuery = false }
 			elseif object:IsA("HandleAdornment") then
-				entry.values[object] = { Visible = object.Visible }
-				object.Visible = false
+				mask = { Visible = false }
+			else
+				return
+			end
+			local saved = {}
+			entry.values[object] = saved
+			for property, value in mask do
+				saved[property] = object[property]
+				local function enforce()
+					if hiddenFolders[folder] == entry and object:IsDescendantOf(folder) and object[property] ~= value then
+						object[property] = value
+					end
+				end
+				table.insert(entry.connections, object:GetPropertyChangedSignal(property):Connect(enforce))
+				enforce()
 			end
 		end
 
 		for _, object in folder:GetDescendants() do
 			conceal(object)
 		end
-
-		entry.added = folder.DescendantAdded:Connect(conceal)
-		entry.destroying = folder.Destroying:Connect(function()
-			entry.added:Disconnect()
-			entry.destroying:Disconnect()
+		table.insert(entry.connections, folder.DescendantAdded:Connect(conceal))
+		table.insert(entry.connections, folder.Destroying:Connect(function()
 			hiddenFolders[folder] = nil
-		end)
+			for _, connection in entry.connections do connection:Disconnect() end
+			table.clear(entry.values)
+		end))
 	elseif entry then
+		entry.reasons[reason] = nil
+		if next(entry.reasons) then
+			return
+		end
 		hiddenFolders[folder] = nil
-		entry.added:Disconnect()
-		entry.destroying:Disconnect()
+		for _, connection in entry.connections do connection:Disconnect() end
 		folder:SetAttribute("EclipsePlaybackHidden", nil)
 		for object, properties in entry.values do
 			if object:IsDescendantOf(folder) then
-				for name, value in properties do
-					object[name] = value
-				end
+				for name, value in properties do object[name] = value end
 			end
 		end
+		table.clear(entry.values)
 	end
 end
 

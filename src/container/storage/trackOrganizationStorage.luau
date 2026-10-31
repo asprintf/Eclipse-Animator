@@ -246,6 +246,25 @@ function storage.claimIdentity(object)
 	return object:GetAttribute(idValue)
 end
 
+local function writePath(entry, name, value)
+	local previous = entry:FindFirstChild(name)
+	if previous and previous:IsA("StringValue") then
+		previous:Destroy()
+	end
+	if #value <= 50 then
+		entry:SetAttribute(name, value)
+	else
+		local stored = Instance.new("StringValue")
+		stored.Name, stored.Value, stored.Parent = name, value, entry
+		entry:SetAttribute(name, nil)
+	end
+end
+
+local function readPath(entry, name)
+	local stored = entry:FindFirstChild(name)
+	return stored and stored:IsA("StringValue") and stored.Value or entry:GetAttribute(name)
+end
+
 local function reference(parent, name, value)
 	local result = Instance.new("ObjectValue")
 	result.Name, result.Value, result.Parent = name, require("rigPreview").original(value), parent
@@ -458,12 +477,12 @@ function storage.writeRig(entry, rig, order)
 	entry:SetAttribute("Order", order)
 	local path = pathFrom(workspace, rig)
 	if path then
-		entry:SetAttribute("RigPath", httpService:JSONEncode(path))
+		writePath(entry, "RigPath", httpService:JSONEncode(path))
 	end
 
 	local gamePath = pathFrom(game, rig)
 	if gamePath then
-		entry:SetAttribute("RigGamePath", httpService:JSONEncode(gamePath))
+		writePath(entry, "RigGamePath", httpService:JSONEncode(gamePath))
 	end
 end
 
@@ -561,7 +580,7 @@ function storage.resolveRigs(folder, scope)
 		end
 
 		if (not rig or not rig.Parent) and scope == workspace then
-			local found = follow(game, entry:GetAttribute("RigGamePath"))
+			local found = follow(game, readPath(entry, "RigGamePath"))
 			if
 				found
 				and found.ClassName == entry:GetAttribute("RigClass")
@@ -626,7 +645,7 @@ function storage.resolveRigs(folder, scope)
 			if #byId == 1 then
 				rig = byId[1]
 			else
-				local atPath = follow(scope, entry:GetAttribute("RigPath"))
+				local atPath = follow(scope, readPath(entry, "RigPath"))
 				if
 					atPath
 					and table.find(#byId > 0 and byId or byName, atPath)
@@ -726,7 +745,7 @@ local function writeReference(entry, name, key, context)
 	entry:SetAttribute(name .. "RigName", rig.Name)
 	local path = context.indexes[rig].paths[key]
 	if path then
-		entry:SetAttribute(name .. "Path", httpService:JSONEncode(path))
+		writePath(entry, name .. "Path", httpService:JSONEncode(path))
 	end
 end
 
@@ -952,7 +971,7 @@ local function readReference(entry, name, context)
 		return exact
 	end
 
-	local found = follow(rig, entry:GetAttribute(name .. "Path"))
+	local found = follow(rig, readPath(entry, name .. "Path"))
 	if not found or not context.indexes[rig].members[found] then
 		return nil
 	end

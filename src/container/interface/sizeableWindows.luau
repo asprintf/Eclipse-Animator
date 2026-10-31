@@ -185,7 +185,7 @@ local function attach(options: {
 
 		local sz = frame.Size
 		local pos = frame.Position
-		data.setSetting(settingKey, {
+		local ok, issue = pcall(data.setSetting, settingKey, {
 			sizeScaleX = sz.X.Scale,
 			sizeOffsetX = sz.X.Offset,
 			sizeScaleY = sz.Y.Scale,
@@ -195,6 +195,9 @@ local function attach(options: {
 			positionScaleY = pos.Y.Scale,
 			positionOffsetY = pos.Y.Offset,
 		})
+		if not ok then
+			warn("[Eclipse Window] Layout was not saved: " .. tostring(issue))
+		end
 	end
 
 	local function loadState()
@@ -202,7 +205,11 @@ local function attach(options: {
 			return
 		end
 
-		local saved = data.getSetting(settingKey)
+		local ok, saved = pcall(data.getSetting, settingKey)
+		if not ok then
+			warn("[Eclipse Window] Using the default layout: " .. tostring(saved))
+			return
+		end
 		if type(saved) ~= "table" then
 			return
 		end

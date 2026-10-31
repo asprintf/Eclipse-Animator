@@ -230,6 +230,12 @@ local function dispatch(
 				or shortcuts.matches("OpenKeyframeMenu", input)
 				or shortcuts.matches("SetPositionGizmo", input)
 				or shortcuts.matches("SetRotationGizmo", input)
+				or (
+					require("ui").isViewportActive()
+					and graphRootState.Axis
+					and graphRootState.Axis:GetSelectedBone()
+					and (shortcuts.matches("StartBlenderRotate", input) or shortcuts.matches("ToggleBlenderGrab", input))
+				)
 				or shortcuts.matches("ReverseKeys", input)
 				or shortcuts.matches("ReversePaste", input)
 				or shortcuts.matches("CopyKeyframes", input)

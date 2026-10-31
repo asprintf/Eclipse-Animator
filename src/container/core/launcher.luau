@@ -27,6 +27,7 @@ function launcherValue.start(plugin, eclipseScript)
 	)
 	local connections = {}
 	local failureGui
+	local stopped = false
 
 	local function showFailure()
 		warn("[Eclipse startup] " .. tostring(launcher.problem))
@@ -61,6 +62,39 @@ function launcherValue.start(plugin, eclipseScript)
 		failureGui.Parent = game:GetService("CoreGui")
 	end
 
+	local function initialize()
+		if stopped then
+			return
+		end
+
+		local boot
+		local ok, issue = xpcall(function()
+			boot = require(eclipseScript.container.requireModule)("boot")
+			boot.start(plugin, eclipseScript, launcher)
+		end, debug.traceback)
+		launcher.starting = false
+
+		if stopped then
+			if boot and boot.shutdown then
+				pcall(boot.shutdown)
+			end
+			return
+		end
+
+		if not ok then
+			launcher.problem = tostring(issue)
+			showFailure()
+			return
+		end
+
+		launcher.ready = true
+		local open = launcher.pending and launcher.handlers[launcher.pending]
+		launcher.pending = nil
+		if open then
+			open()
+		end
+	end
+
 	for index, button in launcher.buttons do
 		button.ClickableWhenViewportHidden = true
 		table.insert(
@@ -70,12 +104,20 @@ function launcherValue.start(plugin, eclipseScript)
 					showFailure()
 				elseif not launcher.ready then
 					launcher.pending = index
+					if not launcher.starting then
+						launcher.starting = true
+						task.defer(initialize)
+					end
 				end
 			end)
 		)
 	end
 
 	local function cleanupLauncher()
+		if stopped then
+			return
+		end
+		stopped = true
 		for _, connection in connections do
 			connection:Disconnect()
 		end
@@ -88,25 +130,6 @@ function launcherValue.start(plugin, eclipseScript)
 	table.insert(connections, plugin.Unloading:Connect(cleanupLauncher))
 	table.insert(connections, eclipseScript.Destroying:Connect(cleanupLauncher))
 
-	local ok, issue = xpcall(function()
-		require(eclipseScript.container.requireModule)("boot").start(plugin, eclipseScript, launcher)
-	end, debug.traceback)
-
-	if not ok then
-		launcher.problem = tostring(issue)
-		warn("[Eclipse startup] " .. launcher.problem)
-		if launcher.pending then
-			showFailure()
-		end
-		return
-	end
-
-	launcher.ready = true
-	local open = launcher.pending and launcher.handlers[launcher.pending]
-
-	if open then
-		open()
-	end
 end
 
 return launcherValue

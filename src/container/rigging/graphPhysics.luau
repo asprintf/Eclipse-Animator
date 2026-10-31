@@ -358,6 +358,15 @@ return function(Timeline)
 	end
 
 	function Timeline:CaptureDefaultPoseAdditive(root, preserveCurrent)
+		local tracked = root and (timelineState.DefaultSize[root] ~= nil or timelineState.DefaultPose[root] ~= nil)
+		if root and not tracked then
+			for _, object in rigTraversal.rigDescendants(root) do
+				if timelineState.DefaultSize[object] ~= nil or timelineState.DefaultPose[object] ~= nil then
+					tracked = true
+					break
+				end
+			end
+		end
 		local nativeRest, nativeSizes = require("armatureRuntime").nativeRestPose(root)
 		for motor, rest in nativeRest do
 			if timelineState.DefaultPose[motor] == nil then
@@ -371,7 +380,7 @@ return function(Timeline)
 			require("rigPose").captureHome(root)
 			if preserveCurrent then
 				properties.captureDefaults(root)
-			else
+			elseif not tracked then
 				properties.restoreDefaults(root)
 			end
 		end

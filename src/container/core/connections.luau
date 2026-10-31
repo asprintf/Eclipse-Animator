@@ -77,7 +77,7 @@ function connectionsValue.updateTransformVisibility(forceShow)
 		and ui.EclipseGUI.Enabled
 		and not state.LoadingProject
 		and not state.PresentationHidden
-		and ui.isAnimatorActive()
+		and ui.isViewportActive()
 		and (not userInputService.isWindowFocused or userInputService.isWindowFocused())
 	then
 		local axis = state.Axis
@@ -356,7 +356,7 @@ function connectionsValue.stepRecording()
 
 	local stoppedPlayback = wasPlaying and not timeline.Playing
 	wasPlaying = timeline.Playing
-	if not state.currentRig or not ui.isAnimatorActive() then
+	if not state.currentRig or not ui.isViewportActive() then
 		for rig in recordingInventories do
 			clearInventory(rig)
 		end
@@ -639,7 +639,7 @@ local function attach()
 	end)
 
 	local function refreshVisibleSelection()
-		if ui.EclipseGUI.Enabled and not ui.isAnimatorActive() then
+		if ui.EclipseGUI.Enabled and not ui.isViewportActive() then
 			project.updateUI()
 		end
 	end
@@ -699,7 +699,7 @@ local function attach()
 			return
 		end
 
-		if #selected == 1 and ui.isAnimatorActive() then
+		if #selected == 1 and ui.isViewportActive() then
 			local display = require("cameraDisplay")
 			local target = display.targetProxy(selected[1])
 			if target and display.selectTarget(target) then
@@ -710,7 +710,7 @@ local function attach()
 			end
 		end
 
-		if ui.isAnimatorActive() and state.currentRig then
+		if ui.isViewportActive() and state.currentRig then
 			if
 				#selected > 0
 				and workspace.CurrentCamera
@@ -866,7 +866,7 @@ local function attach()
 		end
 
 		if
-			ui.isAnimatorActive()
+			ui.isViewportActive()
 			and state.Axis
 			and (
 				state.Axis:IsHoldingAxis()
@@ -945,7 +945,7 @@ local function attach()
 			return
 		end
 
-		if not ui.isAnimatorActive() then
+		if not ui.isViewportActive() then
 			return
 		end
 
@@ -1194,7 +1194,7 @@ local function attach()
 			return
 		end
 
-		if not ui.isAnimatorActive() then
+		if not ui.isViewportActive() then
 			return
 		end
 
@@ -1258,7 +1258,7 @@ local function attach()
 				end
 			elseif
 				not cancelClick
-				and ui.isAnimatorActive()
+				and ui.isViewportActive()
 				and not userInputService.pointerOverUI()
 			then
 				selectViewportClick()
@@ -1368,7 +1368,7 @@ local function attach()
 			return
 		end
 
-		if not ui.isAnimatorActive() then
+		if not ui.isViewportActive() then
 			return
 		end
 
@@ -1417,7 +1417,7 @@ local function attach()
 	end)
 
 	connect(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
-		if state.currentRig and ui.isAnimatorActive() then
+		if state.currentRig and ui.isViewportActive() then
 			task.defer(function()
 				state.Axis:InvalidateAxisCache()
 				state.Axis:SetCurrentRig(state.currentRig)

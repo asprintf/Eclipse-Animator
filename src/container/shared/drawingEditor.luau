@@ -375,6 +375,7 @@ function editor.new(deps)
 							start = hit,
 							last = point,
 							original = picked,
+							strokes = drawing.copy(current(layer, false).strokes),
 							points = drawing.copy(picked.points),
 							at = frame(),
 							state = raw(),
@@ -384,7 +385,7 @@ function editor.new(deps)
 					end
 
 					self:status(
-						"Stroke selected. Drag to move; change the brush, then Apply to stroke."
+						"Drag to move this drawing. Brush edits apply to the selected stroke."
 					)
 				end
 
@@ -449,7 +450,8 @@ function editor.new(deps)
 		end
 
 		if p.kind == "Move" then
-			local delta = hit - p.start
+			p.delta = hit - p.start
+			local delta = p.delta
 			if p.original.style.space == "Camera" then
 				delta = p.view:VectorToObjectSpace(delta)
 			end
@@ -502,6 +504,18 @@ function editor.new(deps)
 		style.reveal = 0
 		style.fadeIn = 0
 		style.fadeOut = 0
+		local strokes = { { id = "preview", points = p.points, style = style } }
+		if p.kind == "Move" then
+			strokes = drawing.copy(p.strokes)
+			for _, stroke in strokes do
+				local delta = p.delta or Vector3.zero
+				if stroke.style.space == "Camera" then
+					delta = p.view:VectorToObjectSpace(delta)
+				end
+				for i, point in stroke.points do stroke.points[i] = point + delta end
+				stroke.style.reveal, stroke.style.fadeIn, stroke.style.fadeOut = 0, 0, 0
+			end
+		end
 		self.preview:step({
 			layers = {
 				{
@@ -512,7 +526,7 @@ function editor.new(deps)
 						{
 							frame = 0,
 							duration = 1,
-							strokes = { { id = "preview", points = p.points, style = style } },
+							strokes = strokes,
 						},
 					},
 				},
@@ -544,20 +558,21 @@ function editor.new(deps)
 
 		self:run(function()
 			self:commit(
-				p.kind == "Move" and "Move drawing stroke" or "Draw Grease Pencil stroke",
+				p.kind == "Move" and "Move drawing" or "Draw Grease Pencil stroke",
 				function(doc)
 					local layer = ensure(doc)
 					if p.kind == "Move" then
 						local key = current(layer, false)
 						assert(key, "Drawing changed while dragging")
-						for _, s in key.strokes do
-							if s.id == p.original.id then
-								s.points = p.points
-								return
-							end
+						assert(#key.strokes == #p.strokes, "Drawing changed while dragging")
+						for i, s in key.strokes do
+							local original = p.strokes[i]
+							assert(s.id == original.id, "Drawing changed while dragging")
+							local delta = p.delta or Vector3.zero
+							if s.style.space == "Camera" then delta = p.view:VectorToObjectSpace(delta) end
+							for n, point in original.points do s.points[n] = point + delta end
 						end
-
-						error("Stroke changed while dragging")
+						return
 					end
 
 					local points = self.shape == "Brush" and path.smooth(p.points, self.smoothing)

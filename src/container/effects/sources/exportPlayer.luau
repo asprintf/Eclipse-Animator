@@ -217,7 +217,7 @@ return function(require)
 	function Player:_pose(frame)
 		local displayFrame = frame
 		local skip = self.data.SkipFrames or 0
-		if type(skip) == "number" and skip >= 0 and skip <= 120 and skip % 1 == 0 then
+		if type(skip) == "number" and skip > 0 and skip <= 120 and skip % 1 == 0 then
 			frame = math.floor((math.max(0, frame) + 1e-7) / (skip + 1)) * (skip + 1)
 		end
 		self:_clearShake()

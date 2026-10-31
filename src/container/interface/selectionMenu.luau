@@ -85,6 +85,10 @@ return function(Timeline)
 			self._viewportLayoutConnection:Disconnect()
 		end
 
+		for _, connections in self._keyViewportWatches or {} do
+			for _, connection in connections do connection:Disconnect() end
+		end
+		self._keyViewportWatches = nil
 		self._viewportLayoutConnection = nil
 		self._viewportLayoutPane = nil
 		self._keyViewport = nil
@@ -240,21 +244,36 @@ return function(Timeline)
 		}
 		self._keyViewport = view
 
+		local watches = self._keyViewportWatches or {}
+		self._keyViewportWatches = watches
+		local wanted = {}
+		local function watch(node)
+			wanted[node] = true
+			if watches[node] then return end
+			local function changed()
+				self:InvalidateKeyframeViewportLayout()
+			end
+			local connections = { node.AncestryChanged:Connect(changed) }
+			if node:IsA("GuiObject") then
+				table.insert(connections, node:GetPropertyChangedSignal("Visible"):Connect(changed))
+			end
+			watches[node] = connections
+		end
 		local function visibleRow(row)
-			if not row or not row.Parent then
+			if not row then
 				return false
 			end
 
-			local node = row
+			local node, visible = row, true
 			while node and node ~= pane do
+				watch(node)
 				if node:IsA("GuiObject") and not node.Visible then
-					return false
+					visible = false
 				end
-
 				node = node.Parent
 			end
 
-			if node ~= pane then
+			if not visible or node ~= pane then
 				return false
 			end
 
@@ -348,6 +367,12 @@ return function(Timeline)
 						view.groups[key][lane] = "@dense:" .. lane .. ":" .. bin
 					end
 				end
+			end
+		end
+		for node, connections in watches do
+			if not wanted[node] then
+				for _, connection in connections do connection:Disconnect() end
+				watches[node] = nil
 			end
 		end
 	end

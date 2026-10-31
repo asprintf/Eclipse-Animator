@@ -1835,12 +1835,17 @@ function recovery.checkpoint()
 		session.status = "Last place copy: "
 			.. DateTime.fromUnixTimestampMillis(result.time):FormatLocalTime("HH:mm:ss", "en-us")
 		session.warned = false
+		require("notification").clearCategory("recoveryFailure")
 	else
-		session.status = "Recovery needs attention. Save Eclipse and the Studio place."
-		if not session.stopped and not session.warned then
+		local reason = require("notification").message(result):match("[^\n]+") or "Unknown error"
+		session.status = "Automatic recovery copy failed: " .. reason
+			.. "\nExisting recovery copies were kept. Use Save in Eclipse, then save the Studio place. Automatic recovery will retry."
+		if not session.stopped then
+			if not session.warned then
+				warn("[Eclipse recovery] " .. tostring(result))
+			end
 			session.warned = true
-			warn("[Eclipse recovery] " .. tostring(result))
-			require("notification").show("AUTOSAVE NEEDS ATTENTION", session.status)
+			require("notification").show("RECOVERY COPY NOT SAVED", session.status, nil, "recoveryFailure")
 		end
 	end
 

@@ -113,6 +113,7 @@ local armSelection = {}
 local shortcutRoutes =
 	{ undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
 local armed = false
+local armingStudio = false
 local armPending = false
 local armForce = false
 local armEchoes = 0
@@ -329,6 +330,14 @@ local function armStudio()
 		return false
 	end
 
+	local selectionBefore = selection:Get()
+	table.clear(armSelection)
+	armSelectionCount = 0
+	for _, object in selectionBefore do
+		armSelection[object] = true
+		armSelectionCount += 1
+	end
+
 	local current = selection:GetAttribute(sentinel)
 	local base = if current == 1 or current == 2 then 3 else 1
 	clearStudioStack()
@@ -337,14 +346,28 @@ local function armStudio()
 	changeHistoryService:SetWaypoint(sentinel)
 	selection:SetAttribute(sentinel, base + 1)
 	changeHistoryService:SetWaypoint(sentinel)
+	local undoName = studioTop()
+	if undoName ~= sentinel then
+		armed, armEchoes = false, 0
+		armRetryAt = os.clock() + armRetry
+		markStudioBase()
+		return false
+	end
+
 	armEchoes += 1
 	armEchoAt = os.clock()
-	changeHistoryService:Undo()
-	table.clear(armSelection)
-	armSelectionCount = 0
-	for _, object in selection:Get() do
-		armSelection[object] = true
-		armSelectionCount += 1
+	armingStudio = true
+	local ok, issue = pcall(function()
+		changeHistoryService:Undo()
+		if not sameSelection() then
+			selection:Set(selectionBefore)
+		end
+	end)
+	armingStudio = false
+	if not ok then
+		armed, armEchoes = false, 0
+		armRetryAt = os.clock() + armRetry
+		error(issue, 0)
 	end
 
 	markStudioBase()
@@ -1129,6 +1152,10 @@ function history.shortcut(direction)
 end
 
 function history.nativeEcho()
+	if armingStudio then
+		return true
+	end
+
 	if not armed and armEchoes == 0 then
 		return false
 	end

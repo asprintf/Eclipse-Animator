@@ -127,7 +127,7 @@ local function register()
 			return
 		end
 
-		if ui.isAnimatorActive() and state.Axis:GetSelectedBone() then
+		if ui.isViewportActive() and state.Axis:GetSelectedBone() then
 			local selectedBone = state.Axis:GetSelectedBone()
 			local selectedPart = selectedBone
 					and state.Rig:GetPartFromBone(state.currentRig, selectedBone)
@@ -177,7 +177,7 @@ local function register()
 		end
 
 		if
-			not ui.isAnimatorActive()
+			not ui.isViewportActive()
 			or not state.currentRig
 			or not state.Axis
 			or not state.Timeline
@@ -193,7 +193,7 @@ local function register()
 			return
 		end
 
-		if ui.isAnimatorActive() and state.Axis:GetSelectedBone() then
+		if ui.isViewportActive() and state.Axis:GetSelectedBone() then
 			local selectedBone = state.Axis:GetSelectedBone()
 			local selectedPart = selectedBone
 					and state.Rig:GetPartFromBone(state.currentRig, selectedBone)
@@ -232,7 +232,7 @@ local function register()
 			state.ScaleGizmo.disable()
 		end
 
-		if not ui.isAnimatorActive() then
+		if not ui.isViewportActive() then
 			return
 		end
 
@@ -248,7 +248,7 @@ local function register()
 	end
 
 	local function actionSetGizmoMode(mode)
-		if not ui.isAnimatorActive() or require("blenderEdit").blocked() then
+		if not ui.isViewportActive() or require("blenderEdit").blocked() then
 			return
 		end
 
@@ -277,7 +277,7 @@ local function register()
 	end
 
 	local function actionToggleAxisSpace()
-		if not ui.isAnimatorActive() then
+		if not ui.isViewportActive() then
 			return
 		end
 
@@ -357,7 +357,7 @@ local function register()
 			then
 				state.Timeline:StartBlenderKeyframeScale()
 			end
-		elseif ui.isAnimatorActive() and state.ScaleGizmo then
+		elseif ui.isViewportActive() and state.ScaleGizmo then
 			state.ScaleGizmo.start()
 		end
 	end

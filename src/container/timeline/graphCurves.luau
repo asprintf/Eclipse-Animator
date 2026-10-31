@@ -710,6 +710,11 @@ local function keyHandles(channel, index, _smooth)
 		if not following then following = { time = 2 * time - previous.time, point = { Value = 2 * value - previous.point.Value } } end
 	end
 	local leftTime, rightTime = bezierModule.lengths(previous and previous.time, time, following and following.time, mode)
+	if _smooth and (mode == "Automatic" or mode == "AutoClamped" or mode == "Vector") then
+		local before = previous and time - previous.time or following and following.time - time or 1
+		local after = following and following.time - time or before
+		leftTime, rightTime = before / 3, after / 3
+	end
 	local leftValue, rightValue = bezierModule.handles(previous and previous.point.Value, value, following and following.point.Value,
 		previous and previous.time, time, following and following.time, leftTime, rightTime, mode)
 	local left, right = { time = time - leftTime, value = leftValue }, { time = time + rightTime, value = rightValue }
@@ -753,48 +758,95 @@ local function smoothingEnabled(channel)
 end
 
 local function smoothChannel(channel, checkpoint)
-	local handles = table.create(#channel)
+	local count = #channel
+	local handles, kinds, locks, limits = {}, {}, {}, {}
 	local cycle = cycleOf(channel)
-	local first, last = channel[1], channel[#channel]
-	local duration = last.time - first.time
-	local offset = cycle == "Offset" and last.point.Value - first.point.Value or 0
-	for index, row in ipairs(channel) do
-		if checkpoint and index % 256 == 0 then
-			checkpoint()
-		end
-		local left, right, locked, kind = keyHandles(channel, index, true)
-		if not locked and (kind == "auto" or kind == "clamped") then
-			local before, after = channel[index - 1], channel[index + 1]
-			if cycle and duration > 0 and #channel > 2 then
-				if not before then
-					local neighbor = channel[#channel - 1]
-					before = { time = neighbor.time - duration, point = { Value = neighbor.point.Value - offset } }
-				end
-				if not after then
-					local neighbor = channel[2]
-					after = { time = neighbor.time + duration, point = { Value = neighbor.point.Value + offset } }
-				end
+	local duration = channel[count].time - channel[1].time
+	local offset = cycle == "Offset" and channel[count].point.Value - channel[1].point.Value or 0
+	for i, row in ipairs(channel) do
+		if checkpoint and i % 256 == 0 then checkpoint() end
+		local left, right, locked, kind = keyHandles(channel, i, true)
+		handles[i], kinds[i], locks[i] = { left.time, left.value, right.time, right.value }, kind, locked
+		if kind == "clamped" then
+			local previous, following = channel[i - 1], channel[i + 1]
+			local beforeTime, beforeValue = previous and previous.time, previous and previous.point.Value
+			local afterTime, afterValue = following and following.time, following and following.point.Value
+			if cycle then
+				if not previous then beforeTime, beforeValue = channel[count - 1].time - duration, channel[count - 1].point.Value - offset end
+				if not following then afterTime, afterValue = channel[2].time + duration, channel[2].point.Value + offset end
 			end
-			if before and after then
-				local previousSpan, nextSpan = row.time - before.time, after.time - row.time
-				if previousSpan > 0 and nextSpan > 0 then
-					local incoming = (row.point.Value - before.point.Value) / previousSpan
-					local outgoing = (after.point.Value - row.point.Value) / nextSpan
-					local slope = (incoming * nextSpan + outgoing * previousSpan) / (previousSpan + nextSpan)
-					if kind == "clamped" then
-						if incoming * outgoing <= 0 then
-							slope = 0
-						else
-							local a, b = 2 * nextSpan + previousSpan, nextSpan + 2 * previousSpan
-							slope = (a + b) / (a / incoming + b / outgoing)
-						end
-					end
-					left.value = row.point.Value - slope * (row.time - left.time)
-					right.value = row.point.Value + slope * (right.time - row.time)
-				end
+			local incoming = beforeTime and (row.point.Value - beforeValue) / (row.time - beforeTime)
+			local outgoing = afterTime and (afterValue - row.point.Value) / (afterTime - row.time)
+			local sign = incoming or outgoing or 0
+			local bound = 3 * math.min(math.abs(incoming or outgoing or 0), math.abs(outgoing or incoming or 0))
+			limits[i] = locked and { 0, 0 } or sign >= 0 and { 0, bound } or { -bound, 0 }
+		end
+	end
+	local function automaticIndex(i)
+		return not locks[i] and (kinds[i] == "auto" or kinds[i] == "clamped")
+	end
+	local function apply(i, slope, incoming, outgoing)
+		local row, h = channel[i], handles[i]
+		if incoming then h[2] = row.point.Value - slope * (row.time - h[1]) end
+		if outgoing then h[4] = row.point.Value + slope * (h[3] - row.time) end
+	end
+	local periodicCount = count - 1
+	local start = 1
+	local uninterrupted = cycle and periodicCount >= 2
+	if uninterrupted then
+		for i = 1, periodicCount do
+			if not automaticIndex(i) then start, uninterrupted = i, false; break end
+		end
+	end
+	if uninterrupted then
+		local times, values, bounds = {}, {}, {}
+		for i = 1, periodicCount do
+			times[i], values[i], bounds[i] = channel[i].time, channel[i].point.Value, limits[i]
+		end
+		local slopes = bezierModule.smoothSlopes(times, values, bounds, nil, nil, duration, offset, checkpoint)
+		for i = 1, periodicCount do apply(i, slopes[i], true, true) end
+		apply(count, slopes[1], true, true)
+		return handles
+	end
+	local sequence = {}
+	for step = 0, count - 1 do
+		local index = cycle and (start + step - 1) % periodicCount + 1 or step + 1
+		local turn = cycle and math.floor((start + step - 1) / periodicCount) or 0
+		table.insert(sequence, { index = index, time = channel[index].time + turn * duration, value = channel[index].point.Value + turn * offset })
+	end
+	local function boundarySlope(i, incoming, endpoint)
+		if locks[i] and kinds[i] ~= "fixed" then return 0 end
+		if kinds[i] == "vector" or endpoint and automaticIndex(i) then return nil end
+		local row, h = channel[i], handles[i]
+		local span = incoming and row.time - h[1] or h[3] - row.time
+		local slope = span > 0 and (incoming and row.point.Value - h[2] or h[4] - row.point.Value) / span or 0
+		return kinds[i] == "fixed" and { slope = slope, span = span } or slope
+	end
+	local beginning = 1
+	for ending = 2, #sequence do
+		local last = sequence[ending].index
+		if ending < #sequence and automaticIndex(last) then continue end
+		local times, values, bounds = {}, {}, {}
+		local hasAutomatic = false
+		for j = beginning, ending do
+			local row = sequence[j]
+			local i = j - beginning + 1
+			times[i], values[i], bounds[i] = row.time, row.value, limits[row.index]
+			hasAutomatic = hasAutomatic or kinds[row.index] == "auto" or kinds[row.index] == "clamped"
+		end
+		if hasAutomatic then
+			local first = sequence[beginning].index
+			local slopes = bezierModule.smoothSlopes(times, values, bounds,
+				boundarySlope(first, false, beginning == 1 and not cycle),
+				boundarySlope(last, true, ending == #sequence and not cycle), nil, 0, checkpoint)
+			for j = beginning, ending do
+				local i = sequence[j].index
+				local both = kinds[i] == "auto" or kinds[i] == "clamped"
+				apply(i, slopes[j - beginning + 1], both or j > beginning, both or j < ending)
+				if cycle and i == 1 then apply(count, slopes[j - beginning + 1], both or j > beginning, both or j < ending) end
 			end
 		end
-		handles[index] = { left.time, left.value, right.time, right.value }
+		beginning = ending
 	end
 	return handles
 end

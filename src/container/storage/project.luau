@@ -2710,7 +2710,7 @@ local function recordKeyframesForMotors(motorList, descriptionPrefix, manipulati
 		return 0
 	end
 
-	if not stateModule.Timeline or not ui.isAnimatorActive() then
+	if not stateModule.Timeline or not ui.isViewportActive() then
 		return 0
 	end
 
@@ -2933,7 +2933,7 @@ function project.captureLiveRecording(finishing)
 	if
 		not timeline
 		or not manipulating
-		or not ui.isAnimatorActive()
+		or not ui.isViewportActive()
 		or not stateModule.currentRig
 		or timeline.Exporting
 		or stateModule.LoadingProject
@@ -3216,7 +3216,7 @@ local function recordPartialKeyframesForChannels(targets, descriptionPrefix)
 		return 0
 	end
 
-	if not stateModule.Timeline or not ui.isAnimatorActive() then
+	if not stateModule.Timeline or not ui.isViewportActive() then
 		return 0
 	end
 
@@ -3621,23 +3621,25 @@ local function appendIkManipulationEntries(list)
 	end
 
 	require("poseMirror").append(list)
-	limbIk.appendManipulation(stateModule.currentRig, list)
-	for _, chainBone in ipairs(boneIk.gatherChainBones(stateModule.currentRig)) do
-		local adapter = boneMotor.get(chainBone)
-		local exists = false
-		for _, e in ipairs(list) do
-			if e.motor == adapter then
-				exists = true
-				break
+	for _, rig in stateModule.getAllRigs() do
+		limbIk.appendManipulation(rig, list)
+		for _, chainBone in ipairs(boneIk.gatherChainBones(rig)) do
+			local adapter = boneMotor.get(chainBone)
+			local exists = false
+			for _, e in ipairs(list) do
+				if e.motor == adapter then
+					exists = true
+					break
+				end
 			end
-		end
 
-		if not exists then
-			table.insert(list, {
-				part = chainBone,
-				motor = adapter,
-				startC0 = adapter.C0,
-			})
+			if not exists then
+				table.insert(list, {
+					part = chainBone,
+					motor = adapter,
+					startC0 = adapter.C0,
+				})
+			end
 		end
 	end
 end
@@ -3753,7 +3755,7 @@ local function finalizeCurrentManipulation()
 		})
 	end
 
-	local canRecord = ui.isAnimatorActive()
+	local canRecord = ui.isViewportActive()
 		and stateModule.currentRig
 		and stateModule.Timeline
 		and timeline

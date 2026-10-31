@@ -244,5 +244,9 @@ ui.isAnimatorActive = isAnimatorActive
 ui.isTransportActive = function()
 	return isAnimatorActive(false, true)
 end
+ui.isViewportActive = function()
+	local state = require("state")
+	return isAnimatorActive(false, true) and (not state.PresentationHidden or state.CameraPoseMode == true)
+end
 
 return ui

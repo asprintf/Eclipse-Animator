@@ -28,13 +28,15 @@ function batch.run(rigs, exportRig)
 	return results
 end
 
-function batch.commit(previous, candidate, parent, nativeOnly)
+function batch.commit(previous, candidate, parent, nativeOnly, deferHistory)
 	if not nativeOnly then
 		candidate:SetAttribute("EclipseAnimationModified", DateTime.now().UnixTimestampMillis)
 	end
 	if not previous or previous.Parent ~= parent then
 		candidate.Parent = parent
-		require("history").protectSavedAnimations()
+		if not deferHistory then
+			require("history").protectSavedAnimations()
+		end
 		return candidate
 	end
 
@@ -101,7 +103,9 @@ function batch.commit(previous, candidate, parent, nativeOnly)
 	end
 
 	candidate:Destroy()
-	require("history").protectSavedAnimations()
+	if not deferHistory then
+		require("history").protectSavedAnimations()
+	end
 	return previous
 end
 

@@ -107,6 +107,11 @@ local function availableTracks(rig, raw)
 	local paths = require("paths")
 	local motors, collided = {}, {}
 	for motor in require("motors").collect(rig, raw, true) do
+		local owner = require("membership").jointOwner(motor)
+		if owner and owner ~= rig then
+			continue
+		end
+
 		local id = paths.motor(motor, rig)
 		if not id then
 			local own = typeof(motor) == "Instance" and paths.of(motor, rig)

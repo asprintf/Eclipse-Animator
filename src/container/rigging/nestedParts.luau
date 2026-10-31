@@ -68,7 +68,7 @@ function nestedParts.attach(rig)
 		joint(object)
 	end
 	for _, part in parts do
-		for _, object in part:GetJoints() do
+		for _, object in require("rigTraversal").joints(part) do
 			joint(object)
 		end
 	end

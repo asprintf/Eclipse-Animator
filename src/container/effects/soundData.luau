@@ -17,6 +17,9 @@ end
 
 function data.asset(value)
 	local text = tostring(value or ""):match("^%s*(.-)%s*$")
+	if text:match("^rbxasset://[^%s]+$") then
+		return text
+	end
 	local id = text:match("^rbxassetid://(%d+)$")
 		or text:match("^(%d+)$")
 		or text:match("^https?://www%.roblox%.com/library/(%d+)")

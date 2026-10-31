@@ -79,6 +79,11 @@ function l.owner(motor)
 		return motor.Rig
 	end
 
+	local jointOwner = require("membership").jointOwner(motor)
+	if jointOwner then
+		return jointOwner
+	end
+
 	local object = motor.Part1 or motor.Parent
 	if typeof(object) == "Instance" and object:GetAttribute("EclipseNavigationOrigin") then
 		return main.currentRig

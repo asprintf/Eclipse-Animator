@@ -883,7 +883,7 @@ function sliders.init(options)
 		end
 	end)
 	connect(game:GetService("UserInputService").WindowFocusReleased, function()
-		sliders.finish(true)
+		sliders.finish(false)
 	end)
 	connect(options.Plugin.Unloading, destroy)
 	connect(options.ScreenGui.Destroying, destroy)

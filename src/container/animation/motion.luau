@@ -266,6 +266,15 @@ function motion.placePopup(window, anchor, side)
 	local factor = window:FindFirstChildOfClass("UIScale")
 	local size = window.AbsoluteSize / math.max(factor and factor.Scale or 1, 0.001)
 	local scale = motion.scale(window)
+	if window:GetAttribute("EclipseDropdown") then
+		local height = require("dropdownBuilder").fit(
+			window, math.max(1, (area.Y - 8) / scale),
+			scale * math.max(factor and factor.Scale or 1, 0.001)
+		)
+		if height then
+			size = Vector2.new(size.X, height * scale)
+		end
+	end
 	local gap = 3 * scale
 	local x, y = p.X + a.X + gap, p.Y
 	if side == "below" then

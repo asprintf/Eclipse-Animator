@@ -2066,7 +2066,10 @@ function axisValue:RefreshBoneFade()
 
 	fadeContexts = {}
 	for _, bonesFolder in ipairs(folders) do
-		require("handles").setPlaybackHidden(bonesFolder, false)
+		require("handles").setPlaybackHidden(bonesFolder, markersHidden)
+		if markersHidden then
+			continue
+		end
 		for _, bone in ipairs(bonesFolder:GetChildren()) do
 			if bone:IsA("BasePart") then
 				local target = 1
@@ -2085,7 +2088,6 @@ function axisValue:RefreshBoneFade()
 			end
 		end
 
-		require("handles").setPlaybackHidden(bonesFolder, markersHidden)
 	end
 
 	fadeContexts = nil

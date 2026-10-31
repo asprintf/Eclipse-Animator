@@ -800,7 +800,7 @@ function tracksValue.inheritedTransform(rig)
 	if root then
 		local tree = require("rigTraversal")
 		local passive = tree.passiveMotors(rig)
-		for _, joint in root:GetJoints() do
+		for _, joint in require("rigTraversal").joints(root) do
 			if not joint:IsA("Motor6D") or not joint.Enabled then
 				continue
 			end
@@ -1092,11 +1092,22 @@ function tracksValue.setValue(motor, value)
 		rig.Size = size
 		rig.TextureID = texture
 	elseif (rig:IsA("Model") and rig.Parent ~= game) and id == "Scale" then
-		if math.abs(rig:GetScale() - value) > 1e-7 then
+		local previousScale = rig:GetScale()
+		if math.abs(previousScale - value) > 1e-7 then
+			local transforms = {}
+			for _, child in rig:GetDescendants() do
+				if child:IsA("Bone") then
+					transforms[child] = child.Transform
+				end
+			end
 			if EventDependencies.isPosing() then
 				EventDependencies.poseModel(rig, "scale", value)
 			else
 				rig:ScaleTo(value)
+			end
+			local ratio = value / previousScale
+			for bone, transform in transforms do
+				write(bone, "Transform", transform.Rotation + transform.Position * ratio)
 			end
 		end
 	elseif (rig:IsA("Model") and rig.Parent ~= game) and id == "CFrame" then

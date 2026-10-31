@@ -1011,7 +1011,7 @@ return function(Timeline)
 
 	function Timeline:GetLastKeyframeFrame(playback)
 		local playable = playback == true
-		local key, event = lastFrame(self), eventsModule.lastFrame(playable, playable)
+		local key, event = lastFrame(self), eventsModule.lastFrame(playable, false)
 		if playable then
 			local span = playableEventSpan()
 			if span then

@@ -560,7 +560,7 @@ local function boot(plugin)
 		ScreenGui = ui.EclipseGUI,
 		AnimatorFrame = ui.AnimatorFrame,
 		State = state,
-		Active = ui.isAnimatorActive,
+		Active = ui.isViewportActive,
 	})
 	initModule("cameraPreview", {
 		PlaybackOwnsRefresh = true,
@@ -568,7 +568,7 @@ local function boot(plugin)
 		ScreenGui = ui.EclipseGUI,
 		AnimatorFrame = ui.AnimatorFrame,
 		State = state,
-		Active = ui.isAnimatorActive,
+		Active = ui.isViewportActive,
 	})
 	initModule(
 		"movementGrid",
@@ -581,7 +581,7 @@ local function boot(plugin)
 	initModule("cameraControls", {
 		ScreenGui = ui.EclipseGUI,
 		State = state,
-		Active = ui.isAnimatorActive,
+		Active = ui.isViewportActive,
 		TrackContainer = ui.TrackContainer,
 	})
 	initModule("imagePreviewer", {

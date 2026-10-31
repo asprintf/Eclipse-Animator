@@ -279,7 +279,7 @@ end
 
 local function rigidNeighbors(part)
 	local result = {}
-	for _, joint in part:GetJoints() do
+	for _, joint in require("rigTraversal").joints(part) do
 		local a, b
 		if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
 			a, b = joint.Part0, joint.Part1

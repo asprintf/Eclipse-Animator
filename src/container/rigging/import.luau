@@ -6,7 +6,6 @@ local data = require("projectData")
 local ui = require("ui")
 local tool = require("tool")
 local notification = require("notification")
-local provider = game:GetService("KeyframeSequenceProvider")
 local marketplace = game:GetService("MarketplaceService")
 local selectionService = game:GetService("Selection")
 local import = {}
@@ -89,58 +88,69 @@ function import.load(id, emote)
 	id = import.assetId(id)
 	local sequence
 	local failures = {}
+	local pending, seen = {id}, {[id] = true}
+	local curveFound = false
 	local function editable(value)
-		return typeof(value) == "Instance"
-			and value:IsA("KeyframeSequence")
-			and #value:GetKeyframes() > 0
+		return typeof(value) == "Instance" and value:IsA("KeyframeSequence") and #value:GetKeyframes() > 0
 	end
-
-	 
-	 
-	local inserted, container = pcall(function()
-		return game:GetService("InsertService"):LoadAsset(id)
-	end)
-	if inserted and typeof(container) == "Instance" then
-		if editable(container) then
-			sequence = container
-		else
-			for _, object in container:GetDescendants() do
-				if editable(object) then
-					sequence = object
-					sequence.Parent = nil
-					break
+	local function inspect(value)
+		if editable(value) then
+			sequence = value
+			sequence.Parent = nil
+		elseif value:IsA("Animation") then
+			local valid, target = pcall(import.assetId, value.AnimationId)
+			if valid and not seen[target] and #pending < 16 then
+				seen[target] = true
+				table.insert(pending, target)
+			end
+		elseif value:IsA("CurveAnimation") then
+			curveFound = true
+		end
+	end
+	local cursor = 1
+	while not sequence and cursor <= #pending do
+		local candidate = pending[cursor]
+		cursor += 1
+		local inserted, container = pcall(function()
+			return game:GetService("InsertService"):LoadAsset(candidate)
+		end)
+		if inserted and typeof(container) == "Instance" then
+			inspect(container)
+			if not sequence then
+				for _, object in container:GetDescendants() do
+					inspect(object)
+					if sequence then break end
 				end
 			end
-			container:Destroy()
+			if container ~= sequence then container:Destroy() end
+		elseif not inserted then
+			table.insert(failures, tostring(container))
 		end
-	elseif not inserted then
-		table.insert(failures, tostring(container))
+		if not sequence and not (emote and cursor <= #pending and candidate == id) then
+			for _, name in {"AnimationClipProvider", "KeyframeSequenceProvider"} do
+				local fetched, result = pcall(function()
+					local service = game:GetService(name)
+					if name == "AnimationClipProvider" then return service:GetAnimationClipAsync("rbxassetid://" .. candidate) end
+					return service:GetKeyframeSequenceAsync("rbxassetid://" .. candidate)
+				end)
+				if fetched and typeof(result) == "Instance" then
+					inspect(result)
+					if result ~= sequence then result:Destroy() end
+				elseif not fetched then
+					table.insert(failures, tostring(result))
+				end
+				if sequence then break end
+			end
+		end
 	end
-
 	if not sequence then
-		local fetched, result =
-			pcall(provider.GetKeyframeSequenceAsync, provider, "rbxassetid://" .. id)
-		if fetched and editable(result) then
-			sequence = result
-		elseif fetched and typeof(result) == "Instance" then
-			result:Destroy()
-		elseif not fetched then
-			table.insert(failures, tostring(result))
-		end
+		for _, issue in failures do warn("[Eclipse] Animation import: " .. issue) end
+		error(curveFound
+			and "This asset contains curve animation data, but Roblox did not return an editable KeyframeSequence. The animation has not been changed."
+			or "Roblox did not return an editable animation. Check the asset ID and animation access, or insert its KeyframeSequence in Studio and import it from Explorer.", 0)
 	end
-
-	if not sequence then
-		for _, issue in failures do
-			warn("[Eclipse] Animation import: " .. issue)
-		end
-		error(
-			"Roblox did not return an editable animation through either loader. Check access to the animation, or insert its KeyframeSequence in Studio and import it from Explorer.",
-			0
-		)
-	end
-
 	local found, info = pcall(marketplace.GetProductInfoAsync, marketplace, id)
-	sequence.Name = found and type(info) == "table" and info.Name or sequence.Name
+	sequence.Name = found and type(info) == "table" and type(info.Name) == "string" and info.Name or sequence.Name
 	return sequence
 end
 

@@ -574,6 +574,7 @@ function dropdown.build(template, name, config)
 
 	local frame = template:Clone()
 	frame.Name = name
+	frame:SetAttribute("EclipseDropdown", true)
 	frame.Visible = false
 	if config.width then
 		frame.Size = UDim2.new(0, config.width, 0, 0)
@@ -636,6 +637,54 @@ function dropdown.build(template, name, config)
 	end
 
 	return frame
+end
+
+function dropdown.fit(frame, maximum, scale)
+	local content = frame:FindFirstChild("Content")
+	local layout = content and content:FindFirstChildOfClass("UIListLayout")
+	if not layout then
+		return nil
+	end
+	local padding = content:FindFirstChildOfClass("UIPadding")
+	local inset = padding and padding.PaddingTop.Offset + padding.PaddingBottom.Offset or 0
+	local natural = layout.AbsoluteContentSize.Y / scale + inset
+	if natural <= 0 then
+		return nil
+	end
+	if not content:IsA("ScrollingFrame") and natural > maximum then
+		local scroll = Instance.new("ScrollingFrame")
+		scroll.Name = content.Name
+		scroll.BackgroundTransparency = 1
+		scroll.BorderSizePixel = 0
+		scroll.AnchorPoint = content.AnchorPoint
+		scroll.Position = content.Position
+		scroll.Size = content.Size
+		scroll.ZIndex = content.ZIndex
+		scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+		scroll.ScrollBarThickness = 4
+		scroll.ScrollBarImageColor3 = Color3.fromRGB(170, 155, 195)
+		scroll.CanvasSize = UDim2.new()
+		scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		for _, child in content:GetChildren() do
+			child.Parent = scroll
+		end
+		content:Destroy()
+		scroll.Parent = frame
+		content = scroll
+	end
+	if content:IsA("ScrollingFrame") then
+		local height = math.max(1, math.min(natural, maximum))
+		frame.AutomaticSize = Enum.AutomaticSize.None
+		frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, height)
+		content.AutomaticSize = Enum.AutomaticSize.None
+		content.Size = UDim2.new(1, -8, 1, 0)
+		content.ScrollingEnabled = natural > maximum
+		if not content.ScrollingEnabled then
+			content.CanvasPosition = Vector2.zero
+		end
+		return height
+	end
+	return natural
 end
 
 return dropdown
