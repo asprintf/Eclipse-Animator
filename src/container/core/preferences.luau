@@ -111,6 +111,7 @@ local defaultsValue = table.freeze({
 	UsePreviousEasing = false,
 	VFXScrubberPreview = true,
 	VFXPausePreview = true,
+	EclipseFX = false,
 	ShowTrackSearch = false,
 	ShowFKIK = true,
 	ShowHeadStabilizer = true,

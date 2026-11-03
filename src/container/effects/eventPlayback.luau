@@ -309,6 +309,11 @@ function playback.prepare(timeline, time, posedRig, posedTime, isCurrent)
 end
 
 local function process(timeline, first, last, inclusive)
+	local state = require("state")
+	local effects = state.EclipseFXKeys
+	if state.Timeline == timeline and effects and effects.advance then
+		playback.didFire = effects.advance(first, last, inclusive) > 0 or playback.didFire
+	end
 	if not preferences.get("VFXPausePreview") then
 		realtime.queue(timeline, first, last, inclusive)
 	end

@@ -757,6 +757,14 @@ dropdowns.MenuSettings = {
 			icon = "rbxassetid://81917993465495",
 			iconSize = { 0.094, 0.583 },
 		},
+		{
+			id = "EclipseEffects",
+			text = "Eclipse Effects",
+			icon = "rbxassetid://97682995973876",
+			iconSize = { 0.12, 0.75 },
+			checkable = true,
+			keepOpen = true,
+		},
 		"divider",
 		{
 			id = "Keybinds",

@@ -206,6 +206,10 @@ function mainMenu.updateSelection(ui, selected, count)
 	button.Active = selected ~= nil
 	button.AutoButtonColor = selected ~= nil
 	button.Title.Text = count > 1 and "NEW PROJECT" or "NEW ANIMATION"
+	local blank = ui.BlankProjectCreator_BTN
+	if blank then
+		blank.Title.Text = selected and "NEW PROJECT" or "NEW BLANK PROJECT"
+	end
 	windowFx.setRestingProperty(button.Title, "TextTransparency", selected and 0 or 0.6)
 	windowFx.setRestingProperty(button, "BackgroundTransparency", selected and 0 or 0.5)
 	windowFx.setRestingProperty(

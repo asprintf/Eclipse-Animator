@@ -45,6 +45,7 @@ function selection.items(camera, first, last)
 			and kind ~= "properties"
 			and kind ~= "armature"
 			and kind ~= "cameraattach"
+			and kind ~= "cameraparts"
 		then
 			local motor = item:fetchMotor()
 			local position

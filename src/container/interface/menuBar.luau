@@ -156,6 +156,17 @@ local function effectsSubmenu(button, rowId)
 	menu.Visible = true
 end
 
+local function keepsOpen(rowId)
+	for _, cfg in pairs(dropdownConfigs) do
+		local row = typeof(cfg) == "table" and cfg.rowsById and cfg.rowsById[rowId]
+		if row and row.keepOpen then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function wireRow(button, rowId)
 	local activeTween = nil
 	local activeHalftoneTween = nil
@@ -237,6 +248,22 @@ local function wireRow(button, rowId)
 	button.MouseButton1Click:Connect(function()
 		if submenus[rowId] then
 			effectsSubmenu(button, rowId)
+			return
+		end
+
+		if rowId and keepsOpen(rowId) then
+			tweenBg(hoverColor, 0)
+			tweenHalftone(0.8, Color3.fromRGB(255, 255, 255))
+			local action = rowActions[rowId]
+			if action then
+				pcall(action)
+			end
+
+			local checked = rowChecks[rowId]
+			if check and checked then
+				check.Visible = checked() == true
+			end
+
 			return
 		end
 

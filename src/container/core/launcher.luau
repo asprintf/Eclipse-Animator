@@ -91,7 +91,7 @@ function launcherValue.start(plugin, eclipseScript)
 		local open = launcher.pending and launcher.handlers[launcher.pending]
 		launcher.pending = nil
 		if open then
-			open()
+			open(true)
 		end
 	end
 
@@ -108,6 +108,9 @@ function launcherValue.start(plugin, eclipseScript)
 						launcher.starting = true
 						task.defer(initialize)
 					end
+				else
+					local handler = launcher.handlers[index]
+					if handler then handler() end
 				end
 			end)
 		)
@@ -129,6 +132,9 @@ function launcherValue.start(plugin, eclipseScript)
 
 	table.insert(connections, plugin.Unloading:Connect(cleanupLauncher))
 	table.insert(connections, eclipseScript.Destroying:Connect(cleanupLauncher))
+
+	launcher.starting = true
+	task.defer(initialize)
 
 end
 

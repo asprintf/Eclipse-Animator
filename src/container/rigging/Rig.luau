@@ -3202,6 +3202,14 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 			local attach =
 				addLeafItem(attachment.Part1, masterItem, 1, "cameraattach", "AttachToPart")
 			attach.centerDiv.Title.Text = "ATTACHTOPART"
+			local partsItem = addLeafItem(
+				require("cameraParts").register(targetRig).Part1,
+				masterItem,
+				1,
+				"cameraparts",
+				"AttachPart"
+			)
+			partsItem.centerDiv.Title.Text = "ATTACHPART"
 			addLeafItem(targetRig.FovPart, masterItem, 1, "camerafov", "FOV")
 			local transform =
 				addLeafItem(targetRig.CamPart, masterItem, 1, "cameracframe", "CFrame")

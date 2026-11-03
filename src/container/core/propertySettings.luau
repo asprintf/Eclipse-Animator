@@ -703,6 +703,7 @@ end
 function settings.init(options)
 	refs = options
 	require("targets").init(options)
+	require("cameraParts").init(options)
 	options.State.PropertySettings = settings
 	options.ScreenGui.Destroying:Once(settings.close)
 	options.Plugin.Unloading:Once(settings.close)

@@ -253,6 +253,10 @@ function editShortcuts.init(plugin)
 
 		guardStudioDelete(input)
 
+		if state.EclipseFXKeys and state.EclipseFXKeys.claims(input) then
+			return
+		end
+
 		if
 			shortcuts.matches("SelectAll", input)
 			or input.KeyCode == Enum.KeyCode.A and isStudioSelectAll()
@@ -266,7 +270,12 @@ function editShortcuts.init(plugin)
 	table.insert(
 		connections,
 		userInputService.SelectAllRequested:Connect(function()
-			if syncOwnership() then
+			if state.EclipseFXKeys and state.EclipseFXKeys.hasFocus() then
+				state.EclipseFXKeys.selectAll()
+				if syncOwnership() then
+					restoreSelection()
+				end
+			elseif syncOwnership() then
 				handled = false
 				selectAll()
 				restoreSelection()
@@ -293,7 +302,9 @@ function editShortcuts.init(plugin)
 		game:GetService("RunService").Heartbeat:Connect(function()
 			local active = syncOwnership()
 			keysSelected = active and timelineKeysSelected()
-			local down = active and (shortcuts.isDown("SelectAll") or isStudioSelectAll())
+			local down = active
+				and not (state.EclipseFXKeys and state.EclipseFXKeys.hasFocus())
+				and (shortcuts.isDown("SelectAll") or isStudioSelectAll())
 			if down and not chordWasDown then
 				selectAll()
 				restoreSelection()
@@ -316,7 +327,12 @@ function editShortcuts.init(plugin)
 		table.insert(
 			connections,
 			action.Triggered:Connect(function()
-				if syncOwnership() and canSelectKeys() then
+				if state.EclipseFXKeys and state.EclipseFXKeys.hasFocus() then
+					state.EclipseFXKeys.selectAll()
+					if syncOwnership() then
+						restoreSelection()
+					end
+				elseif syncOwnership() and canSelectKeys() then
 					handled = false
 					selectAll()
 					restoreSelection()
@@ -347,7 +363,9 @@ function editShortcuts.init(plugin)
 						handled = false
 					end
 					chordWasDown = true
-					selectAll()
+					if not (state.EclipseFXKeys and state.EclipseFXKeys.hasFocus()) then
+						selectAll()
+					end
 				end
 
 				restoreSelection()

@@ -110,7 +110,7 @@ function window.open(kind)
 	local id = kind:gsub(" ", "")
 	local letter = kind == "Letterbox"
 	local width = letter and 480 or 360
-	local height = letter and 504 or 380
+	local height = letter and 504 or kind == "Screen Cover" and 470 or 380
 	local minimumSize = letter and Vector2.new(320, 260) or Vector2.new(width, height)
 	local item = {
 		draft = model.defaults(
@@ -125,6 +125,8 @@ function window.open(kind)
 	v.heightScale = 1
 	v.depth = 1.2
 	v.images = table.clone(objects.images)
+	v.cover = "Solid"
+	local thumbnails = {}
 	if letter then
 		v.fadeIn = 0
 		v.fadeOut = 0
@@ -341,6 +343,42 @@ function window.open(kind)
 			y += 57
 		end
 
+		if kind == "Screen Cover" then
+			section("COVER")
+			local covers = require("screenCovers")
+			local columns = 4
+			local tileW = (w - 8 * (columns - 1)) / columns
+			table.clear(thumbnails)
+			for i, cover in covers.list do
+				local x = (i - 1) % columns * (tileW + 8)
+				local row = y + math.floor((i - 1) / columns) * 86
+				local b, t = button(body, "Cover" .. i, cover.label, x, row, tileW, 78, function()
+					local wasSprite = covers.isSprite(v.cover)
+					v.cover = cover.id
+					v.name = covers.isSprite(cover.id) and cover.label or kind
+					if covers.isSprite(cover.id) and not wasSprite then
+						v.color = { 1, 1, 1 }
+						v.fadeIn, v.fadeOut = 0, 0
+						v.duration = math.max(1, math.round(raw.Timeline.FPS * 0.6))
+					elseif not covers.isSprite(cover.id) and wasSprite then
+						local base = model.defaults(kind, v.start, raw.Timeline.FPS)
+						v.color, v.fadeIn, v.fadeOut, v.duration = base.color, base.fadeIn, base.fadeOut, base.duration
+					end
+
+					render()
+				end, v.cover == cover.id)
+				t.Position = UDim2.new(0, 0, 1, -20)
+				t.Size = UDim2.new(1, 0, 0, 19)
+				t.TextSize = 10
+				t.TextWrapped = false
+				t.TextTruncate = Enum.TextTruncate.AtEnd
+				b.ClipsDescendants = true
+				table.insert(thumbnails, covers.thumbnail(b, cover, UDim2.new(0.5, 0, 0, 30), UDim2.new(1, -12, 0, 48)))
+			end
+
+			y += math.ceil(#covers.list / columns) * 86 + 4
+		end
+
 		section("APPEARANCE")
 		local half = (w - 12) / 2
 		local color = Color3.new(table.unpack(v.color))
@@ -506,6 +544,15 @@ function window.open(kind)
 		end
 	)
 	table.insert(tool.connections, scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(render))
+	table.insert(
+		tool.connections,
+		game:GetService("RunService").Heartbeat:Connect(function()
+			local clock = os.clock()
+			for _, thumbnail in thumbnails do
+				thumbnail:step(clock)
+			end
+		end)
+	)
 	render()
 	centered(frame)
 	return frame

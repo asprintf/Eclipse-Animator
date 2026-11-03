@@ -261,6 +261,12 @@ function BaseItem.initialize(
 		img.ImageColor3 = boneImgColor
 		img.Active = false
 		img.AutoButtonColor = false
+	elseif self.itemKind == "cameraparts" then
+		img.Image = "rbxassetid://104487897747120"
+		img.ImageColor3 = Color3.fromRGB(255, 208, 61)
+		img:SetAttribute("ThemeImg", nil)
+		img.Active, img.AutoButtonColor = false, false
+		img.ScaleType = Enum.ScaleType.Fit
 	elseif self.itemKind == "camtarget" then
 		img.Image = "rbxassetid://104487897747120"
 		img.ImageColor3 = Color3.fromRGB(184, 142, 239)
@@ -1257,6 +1263,7 @@ function BaseItem:fetchBone()
 		self.itemKind == "properties"
 		or self.itemKind == "folder"
 		or self.itemKind == "cameraattach"
+		or self.itemKind == "cameraparts"
 	then
 		return nil
 	end
@@ -1326,6 +1333,7 @@ function BaseItem:selectBone()
 		self.itemKind ~= "property"
 		and self.itemKind ~= "properties"
 		and self.itemKind ~= "cameraattach"
+		and self.itemKind ~= "cameraparts"
 		and not self:fetchBone()
 	then
 		return
@@ -1669,6 +1677,7 @@ end
 function BaseItem:toggleTransformChannels(force, preservePreference)
 	if
 		self.itemKind == "cameraattach"
+		or self.itemKind == "cameraparts"
 		or self.itemKind == "camtarget"
 		or self.itemKind == "camerafov"
 		or self.itemKind == "cameracframe"

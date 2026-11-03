@@ -1801,6 +1801,10 @@ return function(Timeline)
 				return
 			end
 
+			if graphRootState.EclipseFXKeys and graphRootState.EclipseFXKeys.claims(input) then
+				return
+			end
+
 			if mainState.PathEasingEditor and mainState.PathEasingEditor.hasFocus() then
 				return
 			end
@@ -3081,6 +3085,10 @@ return function(Timeline)
 
 		userInputService.InputBegan:Connect(function(input, gameProcessed)
 			if graphRootState.GraphEditor and graphRootState.GraphEditor.hasFocus() then
+				return
+			end
+
+			if graphRootState.EclipseFXKeys and graphRootState.EclipseFXKeys.claims(input) then
 				return
 			end
 

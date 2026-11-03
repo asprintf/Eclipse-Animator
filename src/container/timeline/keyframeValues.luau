@@ -378,6 +378,7 @@ function values.build(template, parent, selection)
 	local properties
 	local trackRow, trackField, enableRow, enableButton
 	local attachmentPanel, attachmentLabel, attachmentButton
+	local partsPanel
 
 	function session.refresh()
 		local keys = selection()
@@ -387,6 +388,21 @@ function values.build(template, parent, selection)
 				attachment = false
 				break
 			end
+		end
+
+		local partsKeys = attachment and partsPanel ~= nil and partsPanel.accepts(keys)
+		if partsPanel then
+			partsPanel.frame.Visible = partsKeys
+		end
+		if partsKeys then
+			for _, child in content:GetChildren() do
+				if child:IsA("GuiObject") then
+					child.Visible = child == partsPanel.frame
+				end
+			end
+
+			frame.Size = UDim2.fromOffset(178, partsPanel:refresh(keys))
+			return
 		end
 
 		attachmentPanel.Visible = attachment
@@ -413,7 +429,7 @@ function values.build(template, parent, selection)
 		local typed = properties and properties.refresh()
 		for _, child in content:GetChildren() do
 			if child:IsA("GuiObject") and child.Name ~= "PropertyValues" then
-				child.Visible = not typed and child ~= attachmentPanel
+				child.Visible = not typed and child ~= attachmentPanel and not (partsPanel and child == partsPanel.frame)
 			end
 		end
 
@@ -733,6 +749,7 @@ function values.build(template, parent, selection)
 		end
 	end
 
+	partsPanel = require("cameraParts").keyPanel(content, frame.ZIndex + 3, selection)
 	properties = propertyValues.build(frame, selection)
 	theme.applyTree(frame)
 	return session

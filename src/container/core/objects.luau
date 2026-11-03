@@ -27,6 +27,7 @@ local defaults = {
 	Gradient = false,
 	Color2 = Color3.new(1, 1, 1),
 	GradientRotation = 90,
+	Progress = 0,
 }
 local cache = setmetatable({}, { __mode = "k" })
 
@@ -66,6 +67,10 @@ function objects.catalog(model)
 		for _, id in { "Size", "Position", "Rotation" } do
 			table.insert(result, { id = id, label = id, kind = typeof(defaults[id]) })
 		end
+	end
+
+	if objects.kind(model) == "Screen Cover" and (model:GetAttribute("EffectCoverImage") or model:GetAttribute("EffectCoverSequence")) then
+		table.insert(result, { id = "Progress", label = "Progress", kind = "number" })
 	end
 
 	for _, id in { "Gradient", "Color2", "GradientRotation" } do
@@ -233,6 +238,10 @@ function objects.build(value, camera, aspect)
 	objects.write(model, "GradientRotation", value.gradientRotation or 90)
 	if value.kind == "Camera Shake" then
 		model:SetAttribute("EffectCameraId", value.cameraId)
+	end
+
+	if value.kind == "Screen Cover" then
+		require("screenCovers").apply(model, value.cover)
 	end
 
 	if value.kind ~= "Letterbox" then
@@ -774,6 +783,8 @@ function objects.overlay(model, parent)
 	return frame
 end
 
+local coverSequences = {}
+
 function objects.paintOverlay(model, frame, visible)
 	local color = objects.read(model, "Color")
 	local gradient = frame:FindFirstChild("EffectGradient")
@@ -795,8 +806,66 @@ function objects.paintOverlay(model, frame, visible)
 	if objects.kind(model) == "Impact Frames" then
 		objects.paintImpact(frame, objects.read(model, "Image") or "", color, transparency)
 	elseif objects.kind(model) == "Screen Cover" then
-		frame.BackgroundColor3 = color
-		frame.BackgroundTransparency = transparency
+		local image = model:GetAttribute("EffectCoverImage")
+		local sequence = model:GetAttribute("EffectCoverSequence")
+		local sprite = frame:FindFirstChild("CoverSprite")
+		if type(sequence) == "string" and sequence ~= "" then
+			frame.BackgroundTransparency = 1
+			if not sprite then
+				sprite = Instance.new("ImageLabel")
+				sprite.Name = "CoverSprite"
+				sprite.BackgroundTransparency = 1
+				sprite.BorderSizePixel = 0
+				sprite.Active = false
+				sprite.Interactable = false
+				sprite.Parent = frame
+			end
+			local ids = coverSequences[sequence]
+			if not ids then
+				ids = string.split(sequence, ",")
+				coverSequences[sequence] = ids
+				task.spawn(function()
+					pcall(function()
+						game:GetService("ContentProvider"):PreloadAsync(ids)
+					end)
+				end)
+			end
+			local progress = math.clamp(tonumber(objects.read(model, "Progress")) or 0, 0, 1)
+			sprite.Image = ids[math.clamp(math.floor(progress * #ids), 0, #ids - 1) + 1]
+			sprite.AnchorPoint = Vector2.new(0.5, 0.5)
+			sprite.Position = UDim2.fromScale(0.5, 0.5)
+			sprite.Size = UDim2.fromScale(1, 1)
+			sprite.ImageColor3 = color
+			sprite.ImageTransparency = transparency
+		elseif type(image) == "string" and image ~= "" then
+			frame.BackgroundTransparency = 1
+			if not sprite then
+				sprite = Instance.new("ImageLabel")
+				sprite.Name = "CoverSprite"
+				sprite.BackgroundTransparency = 1
+				sprite.BorderSizePixel = 0
+				sprite.Active = false
+				sprite.Interactable = false
+				sprite.Parent = frame
+			end
+			local columns = math.max(1, model:GetAttribute("EffectCoverColumns") or 4)
+			local rows = math.max(1, model:GetAttribute("EffectCoverRows") or 4)
+			local count = math.clamp(model:GetAttribute("EffectCoverFrames") or columns * rows, 1, columns * rows)
+			local progress = math.clamp(tonumber(objects.read(model, "Progress")) or 0, 0, 1)
+			local index = math.clamp(math.floor(progress * count), 0, count - 1)
+			sprite.Image = image
+			sprite.AnchorPoint = Vector2.new(0.5, 0.5)
+			sprite.Size = UDim2.fromScale(columns, rows)
+			sprite.Position = UDim2.fromScale(columns / 2 - index % columns, rows / 2 - math.floor(index / columns))
+			sprite.ImageColor3 = color
+			sprite.ImageTransparency = transparency
+		else
+			if sprite then
+				sprite:Destroy()
+			end
+			frame.BackgroundColor3 = color
+			frame.BackgroundTransparency = transparency
+		end
 	else
 		for i = 1, 4 do
 			local tile = frame["Tile" .. i]

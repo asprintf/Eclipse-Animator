@@ -6,6 +6,7 @@ local motion = require("motion")
 local userInputService = require("userInputService")
 local httpService = game:GetService("HttpService")
 local eventsModule = require("events")
+local fxKeys = require("fxKeys")
 local playbackModule = require("eventPlayback")
 local editorModule = require("editor")
 local icons = require("eventIcons")
@@ -977,6 +978,7 @@ return function(Timeline)
 
 	function Timeline:HasAnyKeyframes()
 		return hasKeys(self)
+			or fxKeys.lastFrame() ~= nil
 			or eventsModule.lastFrame(false) ~= nil
 			or tl.GreaseDrawings and #tl.GreaseDrawings.layers > 0
 			or false
@@ -1012,6 +1014,8 @@ return function(Timeline)
 	function Timeline:GetLastKeyframeFrame(playback)
 		local playable = playback == true
 		local key, event = lastFrame(self), eventsModule.lastFrame(playable, false)
+		local effect = fxKeys.lastFrame()
+		if effect then key = math.max(key or 0, effect) end
 		if playable then
 			local span = playableEventSpan()
 			if span then
@@ -1035,6 +1039,12 @@ return function(Timeline)
 		local result, included = allFrames(self), {}
 		for _, frame in result do
 			included[frame] = true
+		end
+		for _, key in fxKeys.list() do
+			if not included[key.Frame] then
+				table.insert(result, key.Frame)
+				included[key.Frame] = true
+			end
 		end
 
 		for _, track in eventsModule.all() do

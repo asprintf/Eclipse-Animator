@@ -189,6 +189,9 @@ function effects.validateForProject(value)
 	end
 
 	v.gradientRotation = value.gradientRotation or 90
+	if v.kind == "Screen Cover" then
+		v.cover = require("screenCovers").validate(value.cover)
+	end
 	assert(modelModule.finite(v.gradientRotation), "Enter a valid gradient angle")
 	if v.kind == "Impact Frames" then
 		v.frames = effects.validateImpactFrames(value.frames)
@@ -704,6 +707,9 @@ function effects.seed(model, value)
 			end
 		elseif value.kind == "Impact Frames" and definition.id == "Transparency" then
 			keys[0] = makeKey(motor, 0, 0)
+		elseif definition.id == "Progress" then
+			keys[value.start] = makeKey(motor, 0, value.start, { style = "Linear", direction = "Out" })
+			keys[value.start + value.duration] = makeKey(motor, 1, value.start + value.duration)
 		elseif definition.id == "Transparency" and not solid then
 			local start, finish = value.start, value.start + value.duration
 			local level = 1 - value.opacity

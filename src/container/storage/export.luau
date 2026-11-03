@@ -1924,6 +1924,7 @@ local function buildKeyframeSequenceUnlayered(
 
 	animationEvents.export(rig, keyframeSequence, timelineState.FPS)
 	animationEvents.writeSubtitles(keyframeSequence)
+	require("fxKeys").write(keyframeSequence)
 	trackOrganization.writeForRig(keyframeSequence, rig)
 	if importedArmature then
 		armatureAnimation.write(keyframeSequence, rig, timelineState)
@@ -2467,6 +2468,7 @@ rawProjectSequence = function(rig, parent)
 		animationEvents.export(rig, sequence, raw.FPS)
 		stage = "subtitles"
 		animationEvents.writeSubtitles(sequence)
+		require("fxKeys").write(sequence)
 		stage = "track organization"
 		trackOrganization.writeForRig(sequence, rig)
 		sequence.Parent = parent
@@ -3439,6 +3441,7 @@ local function saveProjectUnlocked(rawOnly, saveAsName, forceProject)
 		save:SetAttribute("Loop", state.Timeline:IsLooping())
 		trackOrganization.write(save, rigs)
 		animationEvents.writeSubtitles(save)
+		require("fxKeys").write(save)
 		if state.GreasePencil then
 			state.GreasePencil.write(save)
 		end
@@ -4703,6 +4706,7 @@ function export.buildProjectArchive()
 		local rigs = presentRigs()
 		trackOrganization.write(archive, rigs)
 		animationEvents.writeSubtitles(archive)
+		require("fxKeys").write(archive)
 		if state.GreasePencil then
 			state.GreasePencil.write(archive)
 		end

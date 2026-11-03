@@ -1601,6 +1601,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	clearRetainedData()
 	stateModule.Timeline:LoadProjectSettings(keyframeSequence, settings)
 	animationEvents.loadSubtitles(settings or keyframeSequence)
+	require("fxKeys").load(settings or keyframeSequence)
 	if stateModule.currentProjectSave then
 		restoreProjectPlacement(rig, keyframeSequence)
 	end
@@ -3370,6 +3371,7 @@ local function recordTimelineSelection(allTracks, masterItem)
 				or kind == "faces"
 				or kind == "subtitles"
 				or kind == "cameraattach"
+				or kind == "cameraparts"
 			then
 				return
 			end
@@ -3456,6 +3458,7 @@ local function recordTimelineSelection(allTracks, masterItem)
 		elseif
 			inScope
 			and kind ~= "cameraattach"
+			and kind ~= "cameraparts"
 			and kind ~= "events"
 			and kind ~= "faces"
 			and kind ~= "subtitles"
@@ -3947,6 +3950,7 @@ local function openEmptyProject(save)
 	stateModule.currentProjectSaved = save ~= nil
 	stateModule.Timeline:LoadProjectSettings(nil, save)
 	animationEvents.loadSubtitles(save)
+	require("fxKeys").load(save)
 	stateModule.Timeline:SetLooping(not save or save:GetAttribute("Loop") ~= false)
 	stateModule.Timeline:SetRecording(true)
 	setProjectName(

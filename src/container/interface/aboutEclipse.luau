@@ -12,6 +12,7 @@ local rankColors = {
 	["gold members"] = { "e9bc4b", "c07a08" },
 	["owners"] = { "e4c9ff", "ad87eb" },
 	["developers"] = { "a6eddc", "55bfae" },
+	["open source contributors"] = { "ffc1e3", "ed72b1" },
 	["testers"] = { "ffd3b3", "e49b83" },
 }
 
@@ -226,8 +227,11 @@ function about.open()
 		end
 
 		finish({
-			{ rank = "Developers", members = { "riftkuro" } },
-		})
+            { rank = "Developers", members = { "riftkuro", "seven" } },
+            { rank = "Open Source Contributors", members = {
+                "Ci_Fixe (@yhgttghyy)", "yellme21", "Pimky", "3k3x", "catast3r", "Marcid", "Pew (pewpewagent)",
+            } },
+        })
 	end
 
 	retry.Activated:Connect(refresh)

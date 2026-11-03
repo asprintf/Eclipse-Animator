@@ -10,15 +10,25 @@ local preferences = require("preferences")
 local windowFx = require("windowFx")
 local tweenService = game:GetService("TweenService")
 local userInputService = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
 
 local editor = {}
 local width, height = 600, 480
 local resetIcon = "rbxassetid://110138249483014"
+local featuredAnimation = {
+	frames = require("eclipseFxFrames"),
+	fps = 30,
+	aspect = 480 / 394,
+	focus = 0.35,
+	scale = 0.5,
+}
+local featuredPreloaded = false
+local featuredHeight = 30
 local optionsValue = {
 	{
 		key = "HideAnimatorDuringTransform",
 		label = "Hide animator while transforming",
-		tip = "Temporarily hide all floating Eclipse windows during selected transform tools. Will not affect docked mode.",
+		tip = "Temporarily hide all floating Eclipse windows during selected transform tools. Will not affect undocked mode.",
 	},
 	{
 		key = "HideAnimatorForKeyboard",
@@ -495,6 +505,12 @@ local optionsValue = {
 		label = "VFX scrubber preview",
 		tip = "Reconstruct effects at the playhead while scrubbing, including event code.",
 	},
+	{
+		key = "EclipseFX",
+		label = "Eclipse FX",
+		featured = true,
+		tip = "Show the Eclipse FX menu in the bottom right corner while a project is open.",
+	},
 	{ key = "FacesByDefault", label = "Faces by default" },
 	{ key = "ShowFKIK", label = "Show FK/IK" },
 	{ key = "ShowHeadStabilizer", label = "Show head IR shortcut" },
@@ -675,7 +691,10 @@ local groups = {
 			"GreasePencilSmoothing",
 		},
 	},
-	{ name = "Effects", keys = { "VFXFollowsFPS", "VFXPausePreview", "VFXScrubberPreview" } },
+	{
+		name = "Effects",
+		keys = { "VFXFollowsFPS", "VFXPausePreview", "VFXScrubberPreview", "EclipseFX" },
+	},
 	{
 		name = "Interface",
 		keys = {
@@ -711,7 +730,7 @@ for groupIndex, group in groups do
 		local option = assert(byKey[key], key)
 		option.group = group.name
 		option.blenderFeature = group.blenderFeature == true or option.blenderFeature
-		option.order = groupIndex * 100 + index
+		option.order = option.featured and 0 or groupIndex * 100 + index
 		table.insert(ordered, option)
 		byKey[key] = nil
 	end
@@ -791,6 +810,90 @@ local function disconnect(session)
 
 		table.clear(session.flashTweens)
 	end
+end
+
+local function buildFeaturedBanner(session, row, onActivated)
+	row.Size = UDim2.new(1, 0, 0, featuredHeight)
+	local banner = tag(
+		make("TextButton", row, "FeaturedBanner", {
+			Size = UDim2.fromScale(1, 1),
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundColor3 = Color3.fromRGB(15, 12, 19):Lerp(Color3.new(), 0.2),
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+			ZIndex = 102,
+		}),
+		"ThemeBg",
+		"Pnl"
+	)
+	banner:SetAttribute("ThemeShade", -0.2)
+	round(banner, 2)
+	local stroke = outline(banner, 0.35)
+
+	local frames = featuredAnimation.frames
+	local tile = make("ImageLabel", banner, "SakuraFrame", {
+		AnchorPoint = Vector2.new(0.5, featuredAnimation.focus),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = frames[1],
+		Active = false,
+		Interactable = false,
+		ZIndex = 102,
+	})
+	if not featuredPreloaded then
+		featuredPreloaded = true
+		task.spawn(function()
+			local assets = table.create(#frames)
+			for index, frame in frames do
+				assets[index] = frame
+			end
+
+			pcall(game:GetService("ContentProvider").PreloadAsync, game:GetService("ContentProvider"), assets)
+		end)
+	end
+
+	local function fitFrame()
+		local size = banner.AbsoluteSize
+		if size.X <= 0 or size.Y <= 0 then
+			return
+		end
+
+		local layoutWidth = size.X * featuredHeight / size.Y
+		local scale = featuredAnimation.scale
+		tile.Size = UDim2.new(scale, 0, 0, layoutWidth * scale / featuredAnimation.aspect)
+	end
+
+	connect(session, banner:GetPropertyChangedSignal("AbsoluteSize"), fitFrame)
+	fitFrame()
+
+	local function showFrame(frame)
+		tile.Image = frames[frame + 1]
+	end
+
+	local elapsed, current = 0, 0
+	showFrame(current)
+	connect(session, runService.Heartbeat, function(deltaTime)
+		if session.closing or not row.Visible then
+			return
+		end
+
+		elapsed += deltaTime
+		local frame = math.floor(elapsed * featuredAnimation.fps) % #frames
+		if frame ~= current then
+			current = frame
+			showFrame(frame)
+		end
+	end)
+	connect(session, banner.MouseEnter, function()
+		windowFx.setRestingProperty(stroke, "Transparency", 0)
+	end)
+	connect(session, banner.MouseLeave, function()
+		windowFx.setRestingProperty(stroke, "Transparency", 0.35)
+	end)
+	connect(session, banner.Activated, onActivated)
+	return banner
 end
 
 local function scaleOf(session)
@@ -1437,6 +1540,21 @@ function editor.open()
 			optionLabel.Text = option.label .. " (temporarily unavailable)"
 		end
 		optionLabel.TextYAlignment = Enum.TextYAlignment.Center
+		if option.featured then
+			buildFeaturedBanner(session, row, function()
+				if session.closing or unavailable then
+					return
+				end
+
+				preferences.set(option.key, preferences.get(option.key) ~= true)
+				refresh(option.key)
+			end)
+			optionLabel.Position += UDim2.fromOffset(6, 0)
+			optionLabel.Size -= UDim2.fromOffset(6, 0)
+			optionLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+			optionLabel.TextStrokeTransparency = 0.55
+		end
+
 		local dependent = option.dependsOn ~= nil or option.blenderOnly == true
 		if dependent then
 			optionLabel.Position += UDim2.fromOffset(18, 0)
@@ -1759,7 +1877,7 @@ function editor.open()
 				local enabling = preferences.get(option.key) ~= true
 				local saved = preferences.set(option.key, enabling)
 				if saved and enabling and option.key == "HideAnimatorDuringTransform" then
-					require("notification").show("HIDE ANIMATOR", "Will not affect docked mode.", 5)
+					require("notification").show("HIDE ANIMATOR", "Will not affect undocked mode.", 5)
 				end
 
 				if saved and enabling and option.key == "AutomaticOnionSkin" then

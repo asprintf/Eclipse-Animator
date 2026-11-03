@@ -1072,7 +1072,9 @@ local function sampleTracks(timeline, time, scope)
 		end
 
 		if require("target").isAttachment(motor) then
-			local selected = require("target").attachmentKey(camera.owner(motor), time)
+			local selected = if require("cameraParts").isTrack(motor)
+				then require("cameraParts").activeKey(camera.owner(motor), time)
+				else require("target").attachmentKey(camera.owner(motor), time)
 			key.CamAttachTarget = clone(selected and selected.CamAttachTarget or false)
 			key.EasingStyle = "Constant"
 			key.Channels = nil

@@ -1798,7 +1798,7 @@ function editor.start(ragdoll)
 	if
 		selectedItem
 		and state.Rig._selectedItems[selectedItem]
-		and selectedItem.itemKind == "cameraattach"
+		and (selectedItem.itemKind == "cameraattach" or selectedItem.itemKind == "cameraparts")
 	then
 		motor = selectedItem:fetchMotor()
 	end
