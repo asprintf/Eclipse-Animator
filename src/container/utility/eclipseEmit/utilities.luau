@@ -314,4 +314,3 @@ return {
     ZERO = Vector3.zero,
     directions = directions,
 }
-

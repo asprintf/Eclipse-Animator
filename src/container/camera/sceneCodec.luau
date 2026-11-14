@@ -10,6 +10,7 @@ local armature = require("armatureRuntime")
 local history = require("history")
 local r6Controls = require("r6Controls")
 local blenderCurve = require("blenderCurve")
+local retarget = require("r15Retarget")
 local diagnostics = require("diagnostics")
 local codec = {}
 
@@ -186,7 +187,7 @@ function codec.decode(bindings, packet)
 		if entry.camera then
 			local frame = codec.unpack(row.camera)
 			assert(codec.number(row.fov, 1, 120), "camera FOV must be between 1 and 120")
-			worlds[entry.transform] = camera.authoredFromView(frame, row.fov)
+			worlds[entry.transform] = camera.authoredFromView(entry.rig, frame)
 			values[entry.fov] = camera.encode(entry.fov, row.fov)
 		else
 			for _, track in row.tracks or {} do
@@ -207,6 +208,9 @@ function codec.decode(bindings, packet)
 					scales[motor] = scale
 				end
 			end
+			if entry.rigidR6 then
+				retarget.applyRigid(entry.rigidR6, worlds)
+			end
 		end
 
 		for _, track in entry.tracks do
@@ -220,7 +224,8 @@ function codec.decode(bindings, packet)
 			local parentWorld = parent
 					and (worlds[parent] or parenting.worldOf(parent, entry.byPart))
 				or motor.Part0.CFrame
-			values[motor] = parentWorld:Inverse() * world * motor.C1
+			values[motor] = entry.rigidR6 and entry.rigidR6.rigidLocals[motor]
+				or parentWorld:Inverse() * world * motor.C1
 		end
 	end
 
@@ -310,6 +315,78 @@ local function withImportWork(refs, callback, valid)
 	return table.unpack(result, 2, result.n)
 end
 
+local function sourceKeyTimes(plan, curves, budget)
+	local times = {}
+	for _, curve in curves or {} do
+		if curve.owner == plan.object and not curve.timing then
+			local bone, channel = curve.path:match('^pose%.bones%["(.-)"%]%.([%w_]+)$')
+			if bone and (channel == "location" or channel == "scale" or channel:match("^rotation_")) then
+				local keyed = times[bone] or {}
+				times[bone] = keyed
+				for _, key in curve.keys do
+					budget()
+					keyed[math.round(key.frame)] = true
+				end
+			end
+		end
+	end
+	return times
+end
+
+local function sameImportedPose(a, b)
+	if not a.C0:FuzzyEq(b.C0, 0.00001) then
+		return false
+	end
+	local from, to = a.WholePoseScale, b.WholePoseScale
+	if not from or not to then
+		return from == to
+	end
+	return math.abs(from.scale_x - to.scale_x) <= 0.000001
+		and math.abs(from.scale_y - to.scale_y) <= 0.000001
+		and math.abs(from.scale_z - to.scale_z) <= 0.000001
+end
+
+local function retargetKeyTimes(candidates, direct, frames, dense, budget)
+	if #candidates < 2 then
+		return candidates
+	end
+	local visible = {}
+	for _, frame in candidates do
+		budget()
+		assert(dense[frame], "missing Blender keyframe sample")
+		if direct and direct[frame] then
+			table.insert(visible, frame)
+		end
+	end
+	if #visible == 0 then
+		table.insert(visible, candidates[1])
+	end
+
+	local first, last = visible[1], visible[#visible]
+	local firstMotion, lastMotion
+	for _, sample in frames do
+		budget()
+		local frame = sample.frame
+		if frame < first and not firstMotion and not sameImportedPose(dense[frame], dense[first]) then
+			firstMotion = frame
+		elseif frame > last and not sameImportedPose(dense[frame], dense[candidates[#candidates]]) then
+			lastMotion = frame
+		end
+	end
+	if firstMotion then
+		table.insert(visible, 1, candidates[1])
+	end
+	if last < candidates[#candidates] and (lastMotion or not sameImportedPose(dense[last], dense[candidates[#candidates]])) then
+		for _, frame in candidates do
+			if frame > (lastMotion or last) then
+				table.insert(visible, frame)
+				break
+			end
+		end
+	end
+	return visible
+end
+
 local function import(refs, bindings, take, options, budget)
 	local timeline = refs.State.Timeline
 	local raw = timeline:GetState()
@@ -383,13 +460,13 @@ local function import(refs, bindings, take, options, budget)
 
 	if not take.baked and (take.keys or take.trackKeys) then
 		for id, entry in bindings do
+			local plan = entry.rigidR6
+			local times = plan and sourceKeyTimes(plan, take.curves and take.curves[id], budget)
 			for _, motor in entry.motors do
 				local trackId = entry.camera and (motor == entry.fov and "fov" or "camera")
 					or paths.motor(motor, entry.rig)
-				local authored = take.trackKeys
-						and take.trackKeys[id]
-						and take.trackKeys[id][trackId]
-					or take.keys and take.keys[id]
+				local perTrack = take.trackKeys and take.trackKeys[id] and take.trackKeys[id][trackId]
+				local authored = perTrack or take.keys and take.keys[id]
 				if not authored then
 					after[motor], before[motor] = nil, nil
 					continue
@@ -398,6 +475,11 @@ local function import(refs, bindings, take, options, budget)
 				local dense = after[motor]
 				if not dense then
 					continue
+				end
+
+				if plan and #authored > 0 and (plan.rigidLocals[motor] or not perTrack) then
+					local direct = not plan.rigidLocals[motor] and times[plan.sourceById[trackId]]
+					authored = retargetKeyTimes(authored, direct, take.frames, dense, budget)
 				end
 
 				local sparse = {}
@@ -430,7 +512,7 @@ local function import(refs, bindings, take, options, budget)
 					dense,
 					authored,
 					take.frames,
-					take.curves and take.curves[id],
+					not entry.rigidR6 and take.curves and take.curves[id],
 					raw.FPS,
 					budget
 				)

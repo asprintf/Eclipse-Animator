@@ -1,5 +1,21 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local tweenService = game:GetService("TweenService")
@@ -233,6 +249,20 @@ function Widget.new(refs)
 			self:confirm(options)
 		end,
 	})
+	self.host.suite.history.propertyRecorder = function(name)
+		local state = refs.State
+		local project = state and state.currentRig
+		if not project then return nil end
+		return function(undo, redo)
+			if state.currentRig ~= project then return end
+			local history = require("history")
+			history.record(function() end, function() end, name, {
+				afterUndo = undo,
+				afterRedo = redo,
+			})
+			state.currentProjectSaved = false
+		end
+	end
 	self:buildWindows()
 	self:buildDropdowns()
 	self:bindTools()
@@ -422,6 +452,7 @@ function Widget:buildGui()
 	end)
 
 	gui.Parent = game:GetService("CoreGui")
+	inputModule.attachSurface(gui)
 	theme.addRoot(gui)
 end
 
@@ -797,13 +828,13 @@ function Widget:buildWindows()
 		host = self.host,
 		state = refs.State,
 		isActive = function()
-			return self.shown and not self.destroyed
+			return self:runtimeActive()
 		end,
 		getScale = function()
 			return self:layoutScale()
 		end,
 		getLinked = function()
-			return self:timelineVfx()
+			return self:linkedRoots()
 		end,
 	})
 	self.effectsRow = EffectsRow.new({
@@ -1153,18 +1184,29 @@ function Widget:bind()
 	end)
 
 	self.host:setLinkedProvider(function()
-		return self:timelineVfx()
+		return self:linkedRoots()
 	end)
 	local nextLinkCheck = 0
-	self:connect(runService.Heartbeat, function()
-		if self:shouldShow() ~= self.shown then self:refresh() end
+	self:connect(frameProbeSignal("eclipseFx:1175", runService.Heartbeat), function()
+		if self:shouldShow() ~= self.shown or self:hostActive() ~= self.running then self:refresh() end
 		local now = os.clock()
-		if now < nextLinkCheck or not self.shown then
+		if now < nextLinkCheck or not self.shown or self.linkScan then
 			return
 		end
 
 		nextLinkCheck = now + 0.5
-		self:checkLinked()
+		self.linkScan = task.defer(function()
+			local deadline = os.clock() + 0.00065
+			local function checkpoint()
+				if os.clock() >= deadline then
+					runService.Heartbeat:Wait()
+					deadline = os.clock() + 0.00065
+				end
+			end
+			local ok, problem = pcall(self.checkLinked, self, checkpoint)
+			self.linkScan = nil
+			if not ok then warn(problem) end
+		end)
 	end)
 
 	self:connect(inputModule.InputBegan, function(input)
@@ -1183,6 +1225,8 @@ function Widget:bind()
 	local unsubscribeTheme = theme.onChanged(function()
 		if not self.destroyed then
 			self:restAll()
+			self.timeline.layoutKey = nil
+			if self.effectsRow then self.effectsRow.layoutKey = nil end
 		end
 	end)
 	table.insert(self.connections, { Disconnect = unsubscribeTheme })
@@ -1198,7 +1242,12 @@ function Widget:bind()
 	end
 end
 
-function Widget:timelineVfx()
+function Widget:linkedRoots()
+	if self.shown then return self.linkedList or {} end
+	return self:timelineVfx()
+end
+
+function Widget:timelineVfx(checkpoint)
 	local state = self.refs.State
 	local rigs = state and state.getProjectRigs and state.getProjectRigs() or {}
 	local scene = workspace:FindFirstChild("Eclipse FX")
@@ -1208,17 +1257,25 @@ function Widget:timelineVfx()
 			typeof(rig) == "Instance"
 			and rig.Parent
 			and not (scene and (rig == scene or rig:IsDescendantOf(scene)))
-			and fxEmit.isVfxObject(rig)
+			and fxEmit.isTimelineVfx(rig, checkpoint)
 		then
 			table.insert(result, rig)
 		end
 	end
 
+	if checkpoint then
+		local latest = state and state.getProjectRigs and state.getProjectRigs() or {}
+		if #latest ~= #rigs then return nil end
+		for index, rig in rigs do
+			if latest[index] ~= rig then return nil end
+		end
+	end
 	return result
 end
 
-function Widget:checkLinked()
-	local current = self:timelineVfx()
+function Widget:checkLinked(checkpoint)
+	local current = self:timelineVfx(checkpoint)
+	if not current or self.destroyed or not self.shown then return end
 	local previous = self.linkedList or {}
 	local same = #current == #previous
 	if same then
@@ -1234,6 +1291,22 @@ function Widget:checkLinked()
 		self.linkedList = current
 		self.host:refreshLinked()
 	end
+end
+
+function Widget:runtimeActive()
+	local state = self.refs.State
+	local gui = self.refs.ScreenGui
+	local animatorFrame = self.refs.AnimatorFrame
+	return not self.destroyed
+		and state ~= nil
+		and state.currentRig ~= nil
+		and gui ~= nil and gui.Parent ~= nil and gui.Enabled
+		and animatorFrame ~= nil and animatorFrame.Parent ~= nil
+		and (animatorFrame.Visible or state.PresentationHidden == true or state.CameraPoseMode == true)
+end
+
+function Widget:hostActive()
+	return not self.destroyed and (self:runtimeActive() or self:shouldShow())
 end
 
 function Widget:shouldShow()
@@ -1255,6 +1328,9 @@ function Widget:refresh()
 
 	local show = self:shouldShow()
 	local changed = show ~= self.shown
+	local running = self:hostActive()
+	local runtimeChanged = running ~= self.running
+	self.running = running
 	self.shown = show
 	self.root.Visible = show
 	if self.effectsRow then
@@ -1262,16 +1338,21 @@ function Widget:refresh()
 	end
 	if not show then
 		self:saveLayout(true)
-		if self.keyEditor then self.keyEditor:closePicker(true); self.keyEditor:suspendScrub() end
+		if self.keyEditor then self.keyEditor:closePicker(true) end
 		self:cancelTray()
 		self:closeDropdown()
 		self.host:closePopups()
-		if changed then
-			self.host:stop()
-		end
 	elseif changed then
 		self:setOpen(self.open, true)
-		self.host:start()
+	end
+	if runtimeChanged then
+		if running then
+			self.host:start()
+			if self.keyEditor then self.keyEditor.scrubSuspended = false end
+		else
+			self.host:stop()
+		end
+		if self.keyEditor then self.keyEditor:refreshScrub() end
 	end
 
 	self:applyWindows(not changed or not show)
@@ -1942,6 +2023,7 @@ function Widget:destroy()
 
 	if self.ready then self:saveLayout(true) end
 	self.destroyed = true
+	if self.linkScan then task.cancel(self.linkScan) end
 	self:endToolDrag()
 	self:cancelTray()
 	for _, tweens in self.buttonTweens do

@@ -1384,6 +1384,14 @@ function theme.applyInstance(inst)
 	applyToInstance(inst, effectiveValues())
 end
 
+function theme.setToolbarRole(button, role)
+	local gradient = button:FindFirstChildOfClass("UIGradient")
+	if gradient and gradient:GetAttribute("ThemeGrad") ~= role then
+		gradient:SetAttribute("ThemeGrad", role)
+		theme.applyInstance(gradient)
+	end
+end
+
 local function added(inst)
 	if not (inst:IsA("GuiBase") or inst:IsA("UIBase") or inst:IsA("GuiBase3d")) then
 		return
@@ -1400,15 +1408,23 @@ local function added(inst)
 
 	themeQueued = true
 	task.defer(function()
-		themeQueued = false
-		local batch = pendingTheme
-		pendingTheme = setmetatable({}, { __mode = "k" })
-		local values = effectiveValues()
-		for object in batch do
-			if object.Parent and appliedRevision[object] ~= themeRevision then
-				applyToInstance(object, values)
+		local deadline = os.clock() + 0.003
+		while next(pendingTheme) do
+			local batch = pendingTheme
+			pendingTheme = setmetatable({}, { __mode = "k" })
+			local values = effectiveValues()
+			for object in batch do
+				if object.Parent and appliedRevision[object] ~= themeRevision then
+					applyToInstance(object, values)
+				end
+				if os.clock() >= deadline then
+					task.wait()
+					deadline = os.clock() + 0.003
+					values = effectiveValues()
+				end
 			end
 		end
+		themeQueued = false
 	end)
 end
 

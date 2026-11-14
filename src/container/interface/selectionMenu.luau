@@ -299,6 +299,7 @@ return function(Timeline)
 
 				view.containers[container] = true
 				local bins = {}
+				local lastSamplePixel
 				local ordered = index.tracks[motor].ordered
 				local firstFrame = math.floor(left / 64) * 64 / width * maximum
 				local lastFrame = math.ceil(right / 64) * 64 / width * maximum
@@ -332,6 +333,14 @@ return function(Timeline)
 						continue
 					end
 
+					if key.EclipseGameUngrouped and not model.get(key, lane) then
+						local pixel = math.floor(x * scale / 6)
+						local generated = math.abs(frame - math.round(frame)) > 0.00001 and not key.EclipseEditAnchor
+						if generated and pixel == lastSamplePixel and not raw.SelectedKeyframes[key] and not raw.SelectedChannelKeyframes[key] then
+							continue
+						end
+						lastSamplePixel = pixel
+					end
 					view.visible[key] = view.visible[key] or {}
 					view.visible[key][lane] = true
 					view.jobs[motor] = view.jobs[motor] or {}
@@ -347,6 +356,9 @@ return function(Timeline)
 						continue
 					end
 
+					if key.EclipseGameUngrouped then
+						continue
+					end
 					local bin = math.floor(x / 64)
 					bins[bin] = bins[bin] or {}
 					table.insert(bins[bin], key)
@@ -422,7 +434,7 @@ return function(Timeline)
 		task.defer(function()
 			while
 				self._viewportRefreshQueued == ticket
-				and (raw._ImportingKeyframes or self._refreshingKeyGroups)
+				and (state.LoadingProject or raw._ImportingKeyframes or self._refreshingKeyGroups)
 			do
 				task.wait()
 			end
@@ -433,7 +445,9 @@ return function(Timeline)
 
 			self._viewportRefreshQueued = nil
 			if self.refs and self.refs.KeysRoot and self.refs.KeysRoot.Parent then
-				self:RefreshKeyframeGroups(nil, true)
+				require("workBudget").runInteractive(function()
+					self:RefreshKeyframeGroups(state.ProjectWorkStep, true)
+				end)
 			end
 		end)
 	end
@@ -778,6 +792,7 @@ return function(Timeline)
 			return
 		end
 
+		budget = budget or state.ProjectWorkStep
 		local previousView = self._keyViewport
 		self:PrepareKeyframeViewport(not viewportOnly)
 		if viewportOnly and previousView == self._keyViewport then
@@ -1430,12 +1445,17 @@ return function(Timeline)
 					local queued = {}
 					self._keyGroupsRefreshQueued = queued
 					task.defer(function()
+						while self._keyGroupsRefreshQueued == queued and (state.LoadingProject or self._refreshingKeyGroups) do
+							task.wait()
+						end
 						if self._keyGroupsRefreshQueued ~= queued then
 							return
 						end
 
 						self._keyGroupsRefreshQueued = nil
-						self:RefreshKeyframeGroups()
+						require("workBudget").runInteractive(function()
+							self:RefreshKeyframeGroups(state.ProjectWorkStep)
+						end)
 					end)
 				end
 

@@ -40,4 +40,3 @@ function config.stops(value)
  return {{at = 0, color = value.Color, alpha = stops[1].alpha}}
 end
 return config
-

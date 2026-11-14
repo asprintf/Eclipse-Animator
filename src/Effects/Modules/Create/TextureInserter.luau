@@ -286,11 +286,20 @@ function TextureInserter:replace(entry): number
 		return 0
 	end
 
-	self.history:run("Replace Texture", function()
+	self.history:beginProperties("Replace Texture", self.context.access, emitters, {
+		"Texture", "FlipbookLayout", "FlipbookMode", "FlipbookFramerate", "FlipbookStartRandom",
+	})
+	local ok, problem = pcall(function()
 		for _, emitter in emitters do
 			self:configure(emitter, entry)
 		end
 	end)
+	self.history:finish(not ok)
+	if not ok then
+		self.context.notify(messages.failed)
+		warn(problem)
+		return 0
+	end
 
 	self:record(entry)
 

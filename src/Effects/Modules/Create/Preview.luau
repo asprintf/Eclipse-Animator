@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local configuration = require(script.Parent.Parent.Utility.configuration)
@@ -362,7 +370,7 @@ function Preview:previewTrail(trail: Trail)
 	local started = os.clock()
 	local state = { part = part, origin = origin }
 
-	state.connection = runService.Heartbeat:Connect(function()
+	state.connection = frameProbeConnect("Preview:365", runService.Heartbeat, function()
 		local elapsed = os.clock() - started
 
 		if elapsed >= Preview.trailDuration or not part.Parent then

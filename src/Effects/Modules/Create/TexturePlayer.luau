@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local flipbookTiming = require(script.Parent.flipbookTiming)
@@ -92,7 +100,7 @@ function TexturePlayer:updateHeartbeat()
 	local needed = self.count > 0
 
 	if needed and not self.heartbeat then
-		self.heartbeat = runService.Heartbeat:Connect(function()
+		self.heartbeat = frameProbeConnect("TexturePlayer:95", runService.Heartbeat, function()
 			self:update(os.clock())
 		end)
 	elseif not needed and self.heartbeat then

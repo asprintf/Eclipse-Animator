@@ -265,6 +265,7 @@ dropdowns.MenuFile = {
 		{ id = "Recovery", text = "Recovery...", icon = "rbxassetid://93773231389948" },
 		"divider",
 		{ id = "ImportToRig", text = "Import to Rig", icon = "rbxassetid://71933542963635" },
+		{ id = "R6ToR15", text = "R6 to R15", icon = "rbxassetid://71933542963635" },
 		{ id = "R15ToR6", text = "R15 to R6", icon = "rbxassetid://71933542963635" },
 		{ id = "ExportResults", text = "Export Results", icon = "rbxassetid://136636358423324" },
 		{ id = "ModuleExporter", text = "Module Exporter", icon = "rbxassetid://136636358423324" },

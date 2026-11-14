@@ -194,8 +194,7 @@ function display.update(folder, selected, visible)
 		and not folder:GetAttribute("EclipsePlaybackHidden")
 		and not require("target").attachmentObject(shape.rig)
 	if not shown then
-		 
-		 
+
 		if shape.selected ~= nextSelected then
 			shape.selected = nextSelected
 			shape.selectionDirty = true

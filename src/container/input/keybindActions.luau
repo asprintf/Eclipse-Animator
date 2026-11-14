@@ -160,19 +160,18 @@ local function register()
 	end
 
 	local function actionStartBlenderRotate()
-		if state.EffectHandles and state.EffectHandles.start() then
-			return
-		end
-
-		if require("sceneSync").start("Scale") then
-			return
-		end
-
-		if state.PropertyGizmo and state.PropertyGizmo.start() then
-			return
-		end
-
-		if state.CameraControls and state.CameraControls.start() then
+		local camera = state.CameraPreview
+		if camera and camera.hasBoneTarget() then
+			if require("blenderEdit").blocked() or state.Timeline:GetState().Playing
+				or state.Timeline:IsExportLocked() or state.PhysicsSimulating or state.Axis:IsHoldingAxis()
+			then
+				return
+			end
+		elseif (state.EffectHandles and state.EffectHandles.start())
+			or require("sceneSync").start("Scale")
+			or (state.PropertyGizmo and state.PropertyGizmo.start())
+			or (state.CameraControls and state.CameraControls.start())
+		then
 			return
 		end
 

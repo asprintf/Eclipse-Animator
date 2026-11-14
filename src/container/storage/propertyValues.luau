@@ -71,6 +71,21 @@ function valuesValue.components(kind, value)
 		return { value.Number }
 	end
 
+	if kind == "NumberSequence" then
+		local first = value.Keypoints[1]
+		local constant = first ~= nil
+		for _, key in value.Keypoints do
+			if key.Value ~= first.Value or key.Envelope ~= 0 then
+				constant = false
+				break
+			end
+		end
+
+		if constant then
+			return { string.format("%.9g", first.Value) }
+		end
+	end
+
 	if kind == "NumberSequence" or kind == "ColorSequence" then
 		local keys = {}
 		for _, key in value.Keypoints do
@@ -145,19 +160,30 @@ function valuesValue.compose(def, values)
 		return BrickColor.new(values[1])
 	end
 
+	if kind == "NumberSequence" then
+		local single = tonumber((string.gsub(tostring(values[1]), "^%s*(.-)%s*$", "%1")))
+		if single then
+			return NumberSequence.new(single)
+		end
+	end
+
 	if kind == "NumberSequence" or kind == "ColorSequence" then
 		local keys = {}
 		for _, text in string.split(values[1], ";") do
 			local v = {}
 			for _, component in string.split(text, ":") do
 				local number =
-					assert(tonumber(component), "Enter numeric keypoint values separated by :")
+					assert(tonumber(component), "Enter a number, or keypoints separated by :")
 				table.insert(v, number)
+			end
+
+			if kind == "NumberSequence" and #v == 2 then
+				table.insert(v, 0)
 			end
 
 			assert(
 				#v == (kind == "NumberSequence" and 3 or 4),
-				kind == "NumberSequence" and "Use time:value:envelope; time:value:envelope"
+				kind == "NumberSequence" and "Enter one number (like 0 or 1), or time:value; time:value"
 					or "Use time:red:green:blue; time:red:green:blue"
 			)
 			if kind == "ColorSequence" then

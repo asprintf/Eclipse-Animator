@@ -621,4 +621,269 @@ function r15Retarget.simplify(keys, results, enabled)
 	return kept
 end
 
+local segments = {
+	LowerTorso = { "Torso" },
+	UpperTorso = { "Torso", "LowerTorso" },
+	Head = { "Head", "UpperTorso" },
+}
+for _, side in { "Left", "Right" } do
+	for _, limb in { { "Arm", "Hand", "UpperTorso" }, { "Leg", "Foot", "LowerTorso" } } do
+		local source = side .. " " .. limb[1]
+		local upper, lower = side .. "Upper" .. limb[1], side .. "Lower" .. limb[1]
+		segments[upper] = { source, limb[3] }
+		segments[lower] = { source, upper }
+		segments[side .. limb[2]] = { source, lower }
+	end
+end
+
+function r15Retarget.rigidMapping(rig, object)
+	if not rig or rig.kind ~= "rig" or not object or object.kind ~= "rig" then
+		return nil
+	end
+	local bones, tracks, mapping = {}, {}, {}
+	for _, name in object.bones or {} do
+		bones[name] = true
+	end
+	if bones.LowerTorso or bones.UpperTorso then
+		return nil
+	end
+	for _, track in rig.tracks do
+		if segments[track.name] and tracks[track.name] then
+			return nil
+		end
+		tracks[track.name] = track
+	end
+	for name, segment in segments do
+		local track, parent = tracks[name], tracks[segment[2]]
+		if not track or not bones[segment[1]] or (segment[2] and (not parent or track.parent ~= parent.id)) then
+			return nil
+		end
+		mapping[track.id] = segment[1]
+	end
+	local byId = {}
+	for _, track in rig.tracks do
+		byId[track.id] = track
+	end
+	for _, track in rig.tracks do
+		local ancestor = track
+		local seen = {}
+		while ancestor and not mapping[ancestor.id] and not seen[ancestor] do
+			seen[ancestor] = true
+			if bones[ancestor.name] then
+				mapping[ancestor.id] = ancestor.name
+				break
+			end
+			ancestor = byId[ancestor.parent]
+		end
+		if not ancestor or not mapping[ancestor.id] then
+			return nil
+		end
+		mapping[track.id] = mapping[ancestor.id]
+	end
+	return mapping
+end
+
+local function bodyBasis(left, right, head, hips)
+	local x = right - left
+	local z = x:Cross(head - hips)
+	if x.Magnitude < 1e-5 or z.Magnitude < 1e-5 then
+		return CFrame.identity
+	end
+	return CFrame.fromMatrix(Vector3.zero, x.Unit, z.Unit:Cross(x.Unit), z.Unit)
+end
+
+function r15Retarget.rigidPlan(rig, object, pair, entry, unpackFrame)
+	local mapping = r15Retarget.rigidMapping(rig, object)
+	if not mapping then
+		return nil
+	end
+	local aligned = unpackFrame(pair.alignment)
+	local byId, byName, ordered = {}, {}, {}
+	local sourcePivots = {}
+	for _, track in pair.tracks do
+		if mapping[track.id] ~= track.source then
+			return nil
+		end
+		sourcePivots[track.id] = (aligned * unpackFrame(track.rest)).Position
+	end
+	for _, track in rig.tracks do
+		if not sourcePivots[track.id] then
+			return nil
+		end
+		local rest = unpackFrame(track.rest)
+		local node = {
+			motor = entry.byId[track.id], source = mapping[track.id], rest = rest,
+			inverseRest = rest:Inverse(), pivot = unpackFrame(track.joint).Position,
+			sourcePivot = sourcePivots[track.id], parentId = track.parent,
+		}
+		byId[track.id], byName[track.name] = node, node
+	end
+	local visited = {}
+	local function visit(node)
+		if visited[node] then
+			return
+		end
+		visited[node] = true
+		node.parent = byId[node.parentId]
+		if node.parent then
+			visit(node.parent)
+		end
+		table.insert(ordered, node)
+	end
+	for _, node in byId do
+		visit(node)
+	end
+	local function bodyFrame(key)
+		local hips = (byName.LeftUpperLeg[key] + byName.RightUpperLeg[key]) * 0.5
+		return CFrame.new(hips) * bodyBasis(byName.LeftUpperArm[key], byName.RightUpperArm[key], byName.Head[key], hips)
+	end
+	local reference = bodyFrame("pivot") * bodyFrame("sourcePivot"):Inverse()
+	local rigidLocals = {}
+	for _, node in ordered do
+		if node.parent and node.parent.source == node.source then
+			rigidLocals[node.motor] = node.parent.rest:ToObjectSpace(node.rest) * node.motor.C1
+		end
+	end
+	return {
+		nodes = ordered, reference = reference, inverseReference = reference:Inverse(),
+		rigidLocals = rigidLocals, sourceById = mapping, object = pair.object,
+	}
+end
+
+function r15Retarget.applyRigid(plan, worlds)
+	local solved = {}
+	for _, node in plan.nodes do
+		local world = assert(worlds[node.motor], "R6 to R15 import requires a complete Blender pose")
+		local parent = node.parent
+		if parent and parent.source == node.source then
+			solved[node] = solved[parent]
+		else
+			local delta = world * node.inverseRest
+			solved[node] = plan.reference * delta * plan.inverseReference
+		end
+		worlds[node.motor] = solved[node] * node.rest
+	end
+end
+
+function r15Retarget.convertR6(sequence, joints, target, options)
+	local sourceRest = { [rootValue] = CFrame.identity }
+	local order, sockets = {}, {}
+	for _, name in output do
+		local joint = assert(joints[name], "Missing R6 joint: " .. name)
+		local expected = name == "Torso" and rootValue or "Torso"
+		assert(joint.parent == expected, "Unexpected R6 joint parent: " .. name)
+		local socketFrame = sourceRest[expected] * joint.c0
+		sourceRest[name] = socketFrame * joint.c1Inverse
+		sockets[name] = socketFrame
+		table.insert(order, joint)
+	end
+
+	local motors, rest = {}, { [rootValue] = CFrame.identity }
+	for _, motor in target:GetDescendants() do
+		if motor:IsA("Motor6D") and motor.Part1 and motor.Part0 and segments[motor.Part1.Name] then
+			local name = motor.Part1.Name
+			assert(not motors[name], "Duplicate R15 joint: " .. name)
+			motors[name] = motor
+		end
+	end
+	for _, joint in target:GetDescendants() do
+		if joint:IsA("AnimationConstraint") and joint.Enabled then
+			local a, b = joint.Attachment0, joint.Attachment1
+			if a and b and a.Parent:IsA("BasePart") and b.Parent:IsA("BasePart") and segments[b.Parent.Name] then
+				local existing = motors[b.Parent.Name]
+				if not existing or not existing.Enabled then
+					motors[b.Parent.Name] = { Part0 = a.Parent, Part1 = b.Parent, C0 = a.CFrame, C1 = b.CFrame, Enabled = true }
+				end
+			end
+		end
+	end
+	local rig = { kind = "rig", tracks = {} }
+	local pair = { alignment = CFrame.identity, tracks = {} }
+	local function add(name)
+		if rest[name] then
+			return
+		end
+		local segment = segments[name]
+		local motor = assert(motors[name], "Missing R15 joint: " .. name)
+		local parent = segment[2] or rootValue
+		assert(motor.Part0.Name == parent, "Unexpected R15 joint parent: " .. name)
+		add(parent)
+		local joint = rest[parent] * motor.C0
+		rest[name] = joint * motor.C1:Inverse()
+		table.insert(rig.tracks, { id = name, name = name, parent = parent, joint = joint, rest = rest[name] })
+		table.insert(pair.tracks, { id = name, source = segment[1], rest = sockets[segment[1]] })
+	end
+	for name in segments do
+		add(name)
+	end
+	local plan = assert(r15Retarget.rigidPlan(rig, { kind = "rig", bones = output }, pair,
+		{ byId = motors }, function(value) return value end), "Could not map the R6 skeleton onto R15.")
+
+	local keys = sequence:GetKeyframes()
+	assert(#keys > 0, "This animation has no keyframes.")
+	table.sort(keys, function(a, b) return a.Time < b.Time end)
+	local tracks = buildTracks(keys)
+	local poses, world, results = {}, {}, {}
+	local sourceScale, targetScale = options.sourceScale or 1, target:GetScale()
+	for name in segments do
+		results[name] = table.create(#keys)
+	end
+	local slice = os.clock()
+	for i, key in keys do
+		for name, track in tracks do
+			local value = sample(track, key.Time)
+			poses[name] = CFrame.new(value.Position * sourceScale) * value.Rotation
+		end
+		solveSource(world, order, {}, poses, options.rootMotion and options.rootMotion(key.Time) or CFrame.identity)
+		local worlds = {}
+		for _, node in plan.nodes do
+			worlds[node.motor] = world[node.source] * sourceRest[node.source]:Inverse() * node.rest
+		end
+		r15Retarget.applyRigid(plan, worlds)
+		for _, node in plan.nodes do
+			local motor = node.motor
+			local parent = node.parent and worlds[node.parent.motor] or CFrame.identity
+			local value = (parent * motor.C0):ToObjectSpace(worlds[motor]) * motor.C1
+			results[motor.Part1.Name][i] = if plan.rigidLocals[motor] then CFrame.identity
+				else CFrame.new(value.Position / targetScale) * value.Rotation
+		end
+		if os.clock() - slice > 0.012 then
+			task.wait()
+			slice = os.clock()
+		end
+	end
+
+	local kept = r15Retarget.simplify(keys, results, true)
+	local result = Instance.new("KeyframeSequence")
+	result.Name, result.Loop, result.Priority = sequence.Name .. " R15", sequence.Loop, sequence.Priority
+	result:SetAttribute("FPS", sequence:GetAttribute("FPS"))
+	for _, index in kept do
+		local key, frame = keys[index], Instance.new("Keyframe")
+		frame.Name, frame.Time = key.Name, key.Time
+		frame:SetAttribute("EclipseExactFrame", key:GetAttribute("EclipseExactFrame"))
+		for _, marker in key:GetMarkers() do
+			marker:Clone().Parent = frame
+		end
+		local root = Instance.new("Pose")
+		root.Name, root.Parent = rootValue, frame
+		local hierarchy = {}
+		for _, node in plan.nodes do
+			local pose = Instance.new("Pose")
+			local name = node.motor.Part1.Name
+			pose.Name, pose.CFrame = name, results[name][index]
+			pose.EasingStyle = Enum.PoseEasingStyle.Linear
+			pose.Parent = node.parent and hierarchy[node.parent] or root
+			hierarchy[node] = pose
+		end
+		frame.Parent = result
+	end
+	local function floorAt(frames, leftPart, rightPart)
+		return math.min((frames[leftPart.Name] * bottom(leftPart)).Y, (frames[rightPart.Name] * bottom(rightPart)).Y)
+	end
+	return result, {
+		sourceGround = floorAt(sourceRest, joints["Left Leg"].part, joints["Right Leg"].part),
+		targetGround = floorAt(rest, motors.LeftFoot.Part1, motors.RightFoot.Part1),
+	}
+end
+
 return r15Retarget

@@ -20,7 +20,7 @@ local function withEvaluation(fn)
 		return fn()
 	end
 
-	evaluation = { owners = {}, rigs = {}, weights = {}, solo = {} }
+	evaluation = { owners = {}, rigs = {}, weights = {}, solo = {}, samples = {} }
 	for _, rig in main.getAllRigs() do
 		evaluation.rigs[rig] = true
 	end
@@ -508,7 +508,7 @@ local function exists(bucket)
 	return false
 end
 
-local function sample(timeline, layer, motor, time, loopEnd, scale)
+local function readSample(timeline, layer, motor, time, loopEnd, scale)
 	return physicsModule.without(function()
 		local bucket = layer.keys[motor] or {}
 		if scale then
@@ -522,6 +522,20 @@ local function sample(timeline, layer, motor, time, loopEnd, scale)
 
 		return timeline:EvaluateMotorC0(motor, time, bucket, loopEnd)
 	end)
+end
+
+local function sample(timeline, layer, motor, time, loopEnd, scale)
+	if not evaluation or scale then return readSample(timeline, layer, motor, time, loopEnd, scale) end
+	local cache = evaluation.samples[layer]
+	if not cache then
+		cache = {}
+		evaluation.samples[layer] = cache
+	end
+	local prior = cache[motor]
+	if prior and prior.time == time and prior.loopEnd == loopEnd then return prior.value end
+	local value = readSample(timeline, layer, motor, time, loopEnd, false)
+	cache[motor] = { time = time, loopEnd = loopEnd, value = value }
+	return value
 end
 
 local function restFor(raw, motor, scale)
@@ -811,7 +825,7 @@ function l.allTracks(raw)
 	return out
 end
 
-function l.worldReference(timeline, motor, time)
+function l.worldReference(timeline, motor, time, localOnly)
 	local bucket = (physicsSource or timeline:GetState().Keyframes)[motor]
 	if physicsModule.contains(bucket, time) then
 		local active = policy.activeBucket(bucket)
@@ -844,9 +858,6 @@ function l.worldReference(timeline, motor, time)
 	local base = data.layers[1]
 	local raw = timeline:GetState()
 	local baseLocal = sample(timeline, base, motor, time)
-	local master = require("masterControl").worldDelta(motor, function(m, t)
-		return sample(timeline, base, m, t)
-	end, time)
 	local evaluator = evaluation and evaluation.worldReference
 	if not evaluator then
 		evaluator = require("parenting").newEvaluator(
@@ -865,6 +876,10 @@ function l.worldReference(timeline, motor, time)
 	end
 
 	local localPose = if evaluator.childAt(motor, time) then baseLocal else evaluator.localAt(motor, time)
+	if localOnly then return baseLocal, nil, nil, localPose end
+	local master = require("masterControl").worldDelta(motor, function(m, t)
+		return sample(timeline, base, m, t)
+	end, time)
 	return baseLocal, evaluator.worldAt(motor, time), master, localPose
 end
 
@@ -935,8 +950,6 @@ function l.metadataBucket(raw, motor, time, field)
 	return source
 end
 
- 
- 
 local function sampledKey(source, physics)
 	local key = {}
 	for name, value in source do
@@ -1098,7 +1111,7 @@ local function sampleTracks(timeline, time, scope)
 				key.Channels[id] = { Value = value }
 			end
 
-			local baseLocal, baseWorld, master, localPose = l.worldReference(timeline, motor, time)
+			local baseLocal, baseWorld, master, localPose = l.worldReference(timeline, motor, time, key.Parented ~= false)
 			if key.Parented == false then
 				key.WorldCFrame = baseWorld
 					* motor.C1

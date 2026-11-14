@@ -1,5 +1,13 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local runService = game:GetService("RunService")
@@ -60,7 +68,7 @@ function EffectsRow.new(options)
 
 	table.insert(
 		self.connections,
-		runService.Heartbeat:Connect(function()
+		frameProbeConnect("EffectsRow:63", runService.Heartbeat, function()
 			self:step()
 		end)
 	)

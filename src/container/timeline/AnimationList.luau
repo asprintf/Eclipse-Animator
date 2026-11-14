@@ -68,6 +68,119 @@ function AnimationList.deleteSaved(saved)
 	return true
 end
 
+local textService = game:GetService("TextService")
+local savedLabels = setmetatable({}, { __mode = "k" })
+
+local function fitSavedLabel(label, fullText)
+	local data = savedLabels[label]
+	if not data then
+		data = { full = label.Text, displayed = label.Text, revision = 0 }
+		savedLabels[label] = data
+		label:GetPropertyChangedSignal("Text"):Connect(function()
+			if label.Text ~= data.displayed then
+				data.full = label.Text
+				fitSavedLabel(label)
+			end
+		end)
+		for _, property in { "AbsoluteSize", "FontFace", "TextSize" } do
+			label:GetPropertyChangedSignal(property):Connect(function()
+				fitSavedLabel(label)
+			end)
+		end
+	end
+	if fullText ~= nil then
+		data.full, data.displayed = fullText, fullText
+		label.Text = fullText
+	end
+	data.revision += 1
+	if data.pending then
+		return
+	end
+	data.pending = true
+	task.defer(function()
+		repeat
+			if label.Text ~= data.displayed then
+				data.full = label.Text
+			end
+			local revision, full = data.revision, data.full
+			local scale, ancestor = 1, label
+			while ancestor do
+				for _, child in ancestor:GetChildren() do
+					if child:IsA("UIScale") then
+						scale *= child.Scale
+					end
+				end
+				ancestor = ancestor.Parent
+			end
+			local width = math.max(0, label.AbsoluteSize.X / math.max(scale, 0.001) - 1)
+			local params = Instance.new("GetTextBoundsParams")
+			params.Font, params.Size, params.Width = label.FontFace, label.TextSize, 1000000
+			local ok, fitted = pcall(function()
+				local function measure(text)
+					params.Text = text
+					return textService:GetTextBoundsAsync(params).X
+				end
+				if measure(full) <= width then
+					return full
+				end
+				if measure("...") > width then
+					return ""
+				end
+				local ends = { 0 }
+				for _, last in utf8.graphemes(full) do
+					table.insert(ends, last)
+				end
+				local low, high = 1, #ends
+				while low < high do
+					local mid = math.ceil((low + high) / 2)
+					if measure((full:sub(1, ends[mid]):gsub("%s+$", "")) .. "...") <= width then
+						low = mid
+					else
+						high = mid - 1
+					end
+				end
+				return (full:sub(1, ends[low]):gsub("%s+$", "")) .. "..."
+			end)
+			params:Destroy()
+			if not label.Parent then
+				break
+			end
+			if label.Text ~= data.displayed and label.Text ~= full then
+				data.full = label.Text
+				data.revision += 1
+			end
+			if revision == data.revision then
+				data.displayed = ok and fitted or full
+				label.TextTruncate = ok and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+				label.Text = data.displayed
+				break
+			end
+		until not label.Parent
+		data.pending = false
+	end)
+end
+
+local function layoutSavedRow(row)
+	local label = row:FindFirstChild("Title") or row:FindFirstChild("Name")
+	local remove = row:FindFirstChild("DeleteSaved")
+	local toggle = row:FindFirstChild("VariantsToggle")
+	local reserved = 6
+	local removeLeft = remove and (-remove.Position.X.Offset + remove.Size.X.Offset * remove.AnchorPoint.X) or 25
+	if toggle and toggle.Visible then
+		local inset = remove and remove.Visible and removeLeft + 1 or 0
+		toggle.Position = UDim2.new(1, -inset, toggle.Position.Y.Scale, toggle.Position.Y.Offset)
+		reserved = inset + toggle.Size.X.Offset + 4
+	elseif remove and remove.Visible then
+		reserved = removeLeft + 4
+	end
+	if label and label:IsA("TextLabel") then
+		label.TextWrapped = false
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		label.Size = UDim2.new(1 - label.Position.X.Scale, -label.Position.X.Offset - reserved, label.Size.Y.Scale, label.Size.Y.Offset)
+		fitSavedLabel(label)
+	end
+end
+
 function AnimationList.attachDelete(row, selected, offset)
 	local button = Instance.new("ImageButton")
 	button.Name = "DeleteSaved"
@@ -79,12 +192,19 @@ function AnimationList.attachDelete(row, selected, offset)
 	button.Visible = false
 	button.Parent = row
 	require("libraryIcons").dynamic(button, "trash")
+	local function refresh()
+		layoutSavedRow(row)
+	end
+	button:GetPropertyChangedSignal("Visible"):Connect(refresh)
 	row.MouseEnter:Connect(function()
 		button.Visible = true
+		refresh()
 	end)
 	row.MouseLeave:Connect(function()
 		button.Visible = false
+		refresh()
 	end)
+	refresh()
 	button.Activated:Connect(function()
 		AnimationList.deleteSaved(selected())
 	end)
@@ -420,16 +540,26 @@ function AnimationList:refresh()
 		if not row.toggle then
 			local toggle = Instance.new("TextButton")
 			toggle.Name = "VariantsToggle"
-			toggle.Text = "v"
+			toggle.Text = ""
 			toggle.BackgroundTransparency = 1
 			toggle.AutoButtonColor = true
 			toggle.AnchorPoint = Vector2.new(1, 0)
-			toggle.Position = UDim2.new(1, -26, 0, 0)
-			toggle.Size = UDim2.new(0, 24, 1, 0)
+			toggle.Position = UDim2.new(1, 0, 0, 0)
+			toggle.Size = UDim2.new(0, 18, 1, 0)
 			toggle.ZIndex = row.button.ZIndex + 5
 			toggle.FontFace = self.template:FindFirstChild("Name").FontFace
 			toggle.TextSize = 13
-			toggle:SetAttribute("ThemeTxt", "Txt")
+			local arrow = Instance.new("TextLabel")
+			arrow.Name = "Arrow"
+			arrow.Text = "v"
+			arrow.BackgroundTransparency = 1
+			arrow.Size = UDim2.fromScale(1, 1)
+			arrow.FontFace = toggle.FontFace
+			arrow.TextSize = toggle.TextSize
+			arrow.ZIndex = toggle.ZIndex + 1
+			arrow:SetAttribute("ThemeTxt", "Txt")
+			arrow:SetAttribute("EOrig_TextTransparency", 0)
+			arrow.Parent = toggle
 			toggle.Parent = row.button
 			row.toggle = toggle
 			toggle.MouseButton1Click:Connect(function()
@@ -440,10 +570,7 @@ function AnimationList:refresh()
 		end
 
 		row.toggle.Visible = #group > 1
-		local label = row.button:FindFirstChild("Name")
-		if label then
-			label.Size = UDim2.new(1, #group > 1 and -56 or -30, 1, 0)
-		end
+		layoutSavedRow(row.button)
 
 		self:labelVariant(row)
 		for _, animation in group do
@@ -469,8 +596,8 @@ function AnimationList:labelVariant(row)
 	local index = table.find(row.animations, row.selected) or 1
 	local label = row.button:FindFirstChild("Name")
 	if label and label:IsA("TextLabel") then
-		label.Text = #row.animations > 1 and (row.base .. " | " .. index .. "/" .. #row.animations)
-			or row.selected.Name
+		fitSavedLabel(label, #row.animations > 1 and (row.base .. " | " .. index .. "/" .. #row.animations)
+			or row.selected.Name)
 	end
 end
 

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local blenderEdit = require("blenderEdit")
@@ -1007,6 +1015,15 @@ local function fadeContext(folder)
 	return context
 end
 
+local function selectedBoneTransparency(bone)
+	local value = math.clamp((tonumber(preferences.get("FullBoneTransparency")) or 80) / 100, 0, 1)
+	if bone and (bone.Name == "Head" or bone.Name == "Head_Bone") then
+		value = math.max(0, value - 0.2)
+	end
+
+	return value
+end
+
 local function tweenBoneTransparency(bone, value)
 	if bone:GetAttribute("EclipsePropertyGizmo") or bone:GetAttribute("EclipseCameraProxy") then
 		bone.Transparency = 1
@@ -1658,7 +1675,7 @@ function axisValue:Initialize(axisPackage, animatorFrame)
 		axisRenderConnection:Disconnect()
 	end
 
-	axisRenderConnection = runService.RenderStepped:Connect(function(dt)
+	axisRenderConnection = frameProbeConnect("axisStatic:1670", runService.RenderStepped, function(dt)
 		self:_updateAxisRender(dt)
 	end)
 end
@@ -1772,12 +1789,7 @@ function axisValue:SelectBones(bones)
 
 	for _, b in ipairs(bones) do
 		if not oldSet[b] and b and b.Parent then
-			local target = 0.8
-			if b.Name == "Head" or b.Name == "Head_Bone" then
-				target = 0.6
-			end
-
-			tweenBoneTransparency(b, target)
+			tweenBoneTransparency(b, selectedBoneTransparency(b))
 		end
 	end
 
@@ -2074,7 +2086,7 @@ function axisValue:RefreshBoneFade()
 			if bone:IsA("BasePart") then
 				local target = 1
 				if selectedSet[bone] then
-					target = (bone.Name == "Head" or bone.Name == "Head_Bone") and 0.6 or 0.8
+					target = selectedBoneTransparency(bone)
 				end
 
 				local stamp = tostring(target)
@@ -4926,8 +4938,6 @@ function axisValue:CleanupOrphans(keepInstance)
 	end
 end
 
- 
- 
 for _, method in { "ProcessDrag", "ProcessBlenderGrab", "ProcessBlenderRotate" } do
 	local process = axisValue[method]
 	axisValue[method] = function(self, ...)

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -362,7 +370,7 @@ local function start()
 		return
 	end
 
-	heartbeat = runService.RenderStepped:Connect(function()
+	heartbeat = frameProbeConnect("gifBackground:365", runService.RenderStepped, function()
 		gif.step()
 	end)
 end

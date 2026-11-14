@@ -75,7 +75,7 @@ return function(require)
 			local geometry = data.Geometry[original.Name]
 			if geometry then
 				local state = geometryModule.create(copy, geometry)
-				 
+
 				local ok, issue = pcall(check)
 				if not ok then
 					state.mesh:Destroy()
@@ -153,8 +153,7 @@ return function(require)
 		end
 		for _, row in self.rows do
 			row.config = configModule.read(row.object)
-			 
-			 
+
 			row.config.Amount = math.min(row.config.Amount, #row.poses)
 			row.wanted = #configModule.visible(row.config, frame, row.poses, nil, #row.slots)
 			row.grant = 0

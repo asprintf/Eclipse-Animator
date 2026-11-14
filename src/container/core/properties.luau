@@ -801,7 +801,10 @@ function tracksValue.inheritedTransform(rig)
 		local tree = require("rigTraversal")
 		local passive = tree.passiveMotors(rig)
 		for _, joint in require("rigTraversal").joints(root) do
-			if not joint:IsA("Motor6D") or not joint.Enabled then
+			if
+				not (joint:IsA("Motor6D") or joint:IsA("Weld") or joint:IsA("ManualWeld") or joint:IsA("WeldConstraint"))
+				or not joint.Enabled
+			then
 				continue
 			end
 			local parent = joint.Part1 == root and joint.Part0
@@ -1003,7 +1006,6 @@ function tracksValue.validate(motor, value)
 		return value.X >= 0.001 and value.Y >= 0.001 and value.Z >= 0.001
 	end
 
-	 
 	if
 		(id:find("Transparency") or id == "Reflectance")
 		and typeof(value) == "number"
@@ -1095,7 +1097,7 @@ function tracksValue.setValue(motor, value)
 		local previousScale = rig:GetScale()
 		if math.abs(previousScale - value) > 1e-7 then
 			local transforms = {}
-			for _, child in rig:GetDescendants() do
+			for _, child in (require("rigTraversal").descendants(rig)) do
 				if child:IsA("Bone") then
 					transforms[child] = child.Transform
 				end
@@ -1339,6 +1341,15 @@ function tracksValue.enabled(rig, id)
 	return false
 end
 
+local function validScale(value)
+	return typeof(value) == "number" and value > 0 and value < math.huge
+end
+
+function tracksValue.scaleBasis(motor)
+	local value = motor.Part1:GetAttribute("EclipseScaleBasis")
+	return validScale(value) and value or motor.DefaultValue
+end
+
 function tracksValue.scaleFactor(motor)
 	if tracksValue.is(motor) or typeof(motor) == "table" and motor.IsEclipseMasterControl then
 		return 1
@@ -1349,7 +1360,7 @@ function tracksValue.scaleFactor(motor)
 		if part:IsA("Model") then
 			for _, property in tracksValue.list(part, true) do
 				if property.PropertyId == "Scale" then
-					return part:GetScale() / property.DefaultValue
+					return part:GetScale() / tracksValue.scaleBasis(property)
 				end
 			end
 		end
@@ -1700,16 +1711,49 @@ function tracksValue.evaluate(motor, bucket, time, loopEnd)
 	return value
 end
 
+function tracksValue.withScaleState(rigs, callback)
+	local captured = {}
+	for _, rig in rigs do
+		if rig:IsA("Model") and rig.Parent ~= game then
+			local folder = tracksValue.folder(rig, false)
+			local node = folder and folder:FindFirstChild("Scale")
+			if node and (node:GetAttribute("Enabled") ~= false
+				or validScale(node:GetAttribute("EclipseScaleBasis"))) then
+				captured[rig] = { scale = rig:GetScale(), motor = tracksValue.fromNode(node) }
+			end
+		end
+	end
+	local result = table.pack(pcall(callback))
+	if not result[1] then
+		for rig, entry in captured do
+			if rig.Parent then
+				pcall(function()
+					if rig:GetScale() ~= entry.scale then
+						tracksValue.setValue(entry.motor, entry.scale)
+					end
+				end)
+			end
+		end
+		error(result[2], 0)
+	end
+	return table.unpack(result, 2, result.n)
+end
+
 function tracksValue.beginPose(rig, raw, time, loopEnd, propertySamples)
+	if rig:IsA("Model") and rig.Parent ~= game then
+		for _, motor in tracksValue.list(rig, true, true) do
+			if motor.PropertyId == "Scale" and (motor.Part1:GetAttribute("Enabled") ~= false
+				or validScale(motor.Part1:GetAttribute("EclipseScaleBasis"))) then
+				tracksValue.setValue(motor, tracksValue.scaleBasis(motor))
+			end
+		end
+	end
 	for _, motor in tracksValue.list(rig) do
 		if
 			(rig:IsA("Model") and rig.Parent ~= game)
-			and (
-				motor.PropertyId == "Scale"
-				or motor.PropertyId == "CFrame"
-					and not raw
-					and not tracksValue.inheritedTransform(rig)
-			)
+			and motor.PropertyId == "CFrame"
+			and not raw
+			and not tracksValue.inheritedTransform(rig)
 		then
 			tracksValue.setValue(motor, motor.DefaultValue)
 		end
@@ -1720,8 +1764,16 @@ function tracksValue.beginPose(rig, raw, time, loopEnd, propertySamples)
 	end
 end
 
+local function facialTarget(motor)
+	if motor.Rig:IsA("FaceControls") and table.find(faceNames, motor.PropertyId) then
+		return motor.Rig, motor.PropertyId
+	end
+	return faceProperty(motor.Rig, motor.PropertyId)
+end
+
 local function ownsFacialTrack(motor, raw, samples)
-	if not motor.Definition.facial then
+	local controls, name = facialTarget(motor)
+	if not controls or not name then
 		return true
 	end
 
@@ -1730,28 +1782,25 @@ local function ownsFacialTrack(motor, raw, samples)
 		owners = {}
 		local state = require("state")
 		for _, rig in state.getAllRigs and state.getAllRigs() or { motor.Rig } do
-			local controls = tracksValue.faceControls(rig)
-			if not controls then
-				continue
-			end
-			local entries = owners[controls]
-			if not entries then
-				entries = {}
-				owners[controls] = entries
-			end
 			for _, candidate in tracksValue.list(rig, false, true) do
-				if not candidate.Definition.facial then
+				local target, property = facialTarget(candidate)
+				if not target or not property then
 					continue
 				end
-				local keyed = next(require("policy").activeBucket(raw.Keyframes[candidate]) or {})
-					~= nil
-				local previous = entries[candidate.PropertyId]
-				if
-					not previous
-					or keyed and not previous.keyed
-					or keyed == previous.keyed and rig:IsDescendantOf(previous.motor.Rig)
+				local entries = owners[target]
+				if not entries then
+					entries = {}
+					owners[target] = entries
+				end
+				local enabled = not candidate:GetAttribute("EclipseDisabled")
+				local keyed = next(require("policy").activeBucket(raw.Keyframes[candidate]) or {}) ~= nil
+				local rank = (enabled and 2 or 0) + (keyed and 1 or 0)
+				local previous = entries[property]
+				if not previous
+					or rank > previous.rank
+					or rank == previous.rank and rig:IsDescendantOf(previous.motor.Rig)
 				then
-					entries[candidate.PropertyId] = { motor = candidate, keyed = keyed }
+					entries[property] = { motor = candidate, rank = rank }
 				end
 			end
 		end
@@ -1759,8 +1808,8 @@ local function ownsFacialTrack(motor, raw, samples)
 			samples.facialOwners = owners
 		end
 	end
-	local entries = owners[tracksValue.faceControls(motor.Rig)]
-	local entry = entries and entries[motor.PropertyId]
+	local entries = owners[controls]
+	local entry = entries and entries[name]
 	return not entry or entry.motor == motor
 end
 
@@ -1769,6 +1818,12 @@ function tracksValue.apply(rig, raw, time, loopEnd, propertySamples, skipTransfo
 	local facialSamples = propertySamples or {}
 	target.invalidatePropertySamples(propertySamples, rig)
 	local list = tracksValue.list(rig)
+	for _, motor in tracksValue.list(rig, true, true) do
+		if motor.PropertyId == "Scale" and motor.Part1:GetAttribute("Enabled") == false
+			and validScale(motor.Part1:GetAttribute("EclipseScaleBasis")) then
+			table.insert(list, motor)
+		end
+	end
 	local clockMotor, clockRank
 	for _, motor in list do
 		if isClock(rig, motor.PropertyId) then
@@ -1798,7 +1853,7 @@ function tracksValue.apply(rig, raw, time, loopEnd, propertySamples, skipTransfo
 			end
 
 			local value
-			if motor:GetAttribute("EclipseDisabled") then
+			if motor:GetAttribute("EclipseDisabled") or motor.Part1:GetAttribute("Enabled") == false then
 				value = motor.DefaultValue
 			else
 				value = tracksValue.evaluate(motor, raw.Keyframes[motor], time, loopEnd)
@@ -1899,6 +1954,7 @@ function tracksValue.snapshot(rig, raw, withKeys)
 		table.insert(rows, {
 			id = motor.PropertyId,
 			default = motor.DefaultValue,
+			scaleBasis = motor.PropertyId == "Scale" and motor.Part1:GetAttribute("EclipseScaleBasis") or nil,
 			members = motor.Part1:GetAttribute("Members") and document.unpack(
 				motor.Part1:GetAttribute("Members")
 			) or nil,
@@ -2024,6 +2080,7 @@ function tracksValue.restore(rig, data, timeline, sanitize)
 
 		pcall(tracksValue.prepare, motor, row.default)
 		motor.Part1:SetAttribute("Default", document.pack(row.default))
+		motor.Part1:SetAttribute("EclipseScaleBasis", row.id == "Scale" and validScale(row.scaleBasis) and row.scaleBasis or nil)
 		motor:SetAttribute("EclipseDisabled", row.disabled and true or nil)
 		if not row.enabled then
 			tracksValue.restoreValue(motor)
@@ -2206,8 +2263,8 @@ function tracksValue.read(sequence, rig, timeline, sanitize)
 		and typeof(sourceScale) == "number"
 		and sourceScale > 0
 	then
-		local ratio = rig:GetScale() / sourceScale
-		if ratio ~= 1 then
+		local poseRatio = rig:GetScale() / sourceScale
+		do
 			for _, row in data.tracks do
 				if
 					type(row) == "table"
@@ -2215,6 +2272,9 @@ function tracksValue.read(sequence, rig, timeline, sanitize)
 					and typeof(row.default) == "number"
 					and type(row.keys or {}) == "table"
 				then
+					local ratio = validScale(row.scaleBasis) and validScale(row.default)
+						and rig:GetScale() / row.default or poseRatio
+					if validScale(row.scaleBasis) then row.scaleBasis *= poseRatio end
 					row.default *= ratio
 					for _, key in row.keys or {} do
 						if type(key) ~= "table" then

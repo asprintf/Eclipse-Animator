@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -557,8 +565,7 @@ local function pathFrame(motor, world, time, rig)
 	end
 
 	if cameraRig.isTransform(motor) then
-		local depth = rig:GetAttribute("EclipseCameraTransferRig") and 0 or cameraRig.DEPTH
-		return world * CFrame.new(0, 0, -depth)
+		return cameraRig.viewFromPose(rig, world)
 	end
 
 	local chain = limbIk.chain(rig, motor)
@@ -1664,7 +1671,7 @@ function motionPath.enable(item)
 	watchers[item] = true
 	dirty = true
 	if not heartbeat then
-		heartbeat = runService.Heartbeat:Connect(function()
+		heartbeat = frameProbeConnect("motionPath:1667", runService.Heartbeat, function()
 			update()
 		end)
 	end
@@ -1709,7 +1716,7 @@ function motionPath.refresh()
 
 	dirty = true
 	if next(watchers) and not heartbeat then
-		heartbeat = runService.Heartbeat:Connect(function()
+		heartbeat = frameProbeConnect("motionPath:1712", runService.Heartbeat, function()
 			update()
 		end)
 	end

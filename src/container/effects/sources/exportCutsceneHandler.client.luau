@@ -1,5 +1,4 @@
 -- riftkuro
- 
 
 local players = game:GetService("Players")
 local storage = game:GetService("ReplicatedStorage")

@@ -16,8 +16,6 @@ function mirror.toggle()
 	return enabled
 end
 
- 
- 
 mirror.flipName = require("mirrorNames").flip
 
 local function editable(motor, timeline)

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local tracks, theme, tool = require("properties"), require("theme"), require("tool")
@@ -392,7 +400,7 @@ function handles.init(options)
 	folder.Name = "EclipseDynamicHeadHandles"
 	folder.Parent = game:GetService("CoreGui")
 	local elapsed = 0
-	connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+	connection = frameProbeConnect("faceHandles:395", game:GetService("RunService").Heartbeat, function(dt)
 		elapsed += dt
 		if elapsed >= 0.05 then
 			elapsed = 0

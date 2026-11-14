@@ -246,6 +246,65 @@ function storage.claimIdentity(object)
 	return object:GetAttribute(idValue)
 end
 
+function storage.separateTrackIdentity(object, others)
+	local preview = require("rigPreview")
+	object = preview.original(object)
+	if typeof(object) ~= "Instance" or not object:IsDescendantOf(game) then
+		return false
+	end
+
+	local takenTracks, takenTargets = {}, {}
+	for _, other in others or {} do
+		other = preview.original(other)
+		if typeof(other) == "Instance" and other ~= object and other.Parent then
+			local otherTrack = other:GetAttribute("EclipseTrackId")
+			if otherTrack ~= nil then
+				takenTracks[otherTrack] = true
+			end
+
+			for _, descendant in other:GetDescendants() do
+				local targetId = descendant:GetAttribute("EclipseCameraTargetId")
+				if targetId ~= nil then
+					takenTargets[targetId] = true
+				end
+			end
+		end
+	end
+
+	local trackId = object:GetAttribute("EclipseTrackId")
+	local trackClash = trackId ~= nil and takenTracks[trackId] == true
+	local clashes = {}
+	for _, descendant in object:GetDescendants() do
+		local targetId = descendant:GetAttribute("EclipseCameraTargetId")
+		if targetId ~= nil and takenTargets[targetId] then
+			table.insert(clashes, descendant)
+		end
+	end
+
+	if not trackClash and #clashes == 0 then
+		return false
+	end
+
+	if linkedRigs()[object] then
+		return false
+	end
+
+	if trackClash then
+		object:SetAttribute("EclipseTrackId", httpService:GenerateGUID(false))
+	end
+
+	local attributeIndex = require("attributeIndex")
+	local remapped = {}
+	for _, descendant in clashes do
+		local previous = descendant:GetAttribute("EclipseCameraTargetId")
+		remapped[previous] = remapped[previous] or httpService:GenerateGUID(false)
+		descendant:SetAttribute("EclipseCameraTargetId", remapped[previous])
+		attributeIndex.note("EclipseCameraTargetId", descendant)
+	end
+
+	return true
+end
+
 local function writePath(entry, name, value)
 	local previous = entry:FindFirstChild(name)
 	if previous and previous:IsA("StringValue") then

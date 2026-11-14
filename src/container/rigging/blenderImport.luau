@@ -11,6 +11,7 @@ local minSize = Vector2.new(440, 510)
 local fx = require("windowFx")
 local theme = require("theme")
 local bridge = require("blenderBridge")
+local retarget = require("r15Retarget")
 local windowValue = {}
 local layers, connections, hosts = {}, {}, {}
 local refs, window, unsubscribe, popup, popupButton
@@ -557,6 +558,8 @@ function windowValue.open()
 	mapping.CanvasSize = UDim2.new()
 	mapping.Parent = frame
 	local fields, mappingKey, lastPaired = {}, nil, nil
+	local mappedRig, mappedObject, rigid
+	local suggestedRig, suggestedCatalog, suggestedPairs, suggestedObject
 	local emptyMapping = label(
 		mapping,
 		"EmptyMapping",
@@ -812,6 +815,7 @@ function windowValue.open()
 		if not rig and current.rigs[1] then
 			rig = current.rigs[1]
 			rigId = rig.id
+			objectName = nil
 		end
 
 		for _, item in current.objects do
@@ -840,13 +844,29 @@ function windowValue.open()
 		end
 
 		lastPaired = paired
-		automatic.TextLabel.Text = object and "PAIR SELECTED" or "AUTO PAIR"
+		if not object and rig and current.connected then
+			if suggestedRig ~= rig or suggestedCatalog ~= current.objects or suggestedPairs ~= current.pairs then
+				suggestedObject = bridge.suggestObject(rig, current.objects, current.pairs)
+				suggestedRig, suggestedCatalog, suggestedPairs = rig, current.objects, current.pairs
+			end
+			object = suggestedObject
+			objectName = object and object.name
+		end
+		if rig ~= mappedRig or object ~= mappedObject then
+			mappedRig, mappedObject = rig, object
+			rigid = retarget.rigidMapping(rig, object)
+		end
+		automatic.TextLabel.Text = rigid and "PAIR R6 TO R15" or object and "PAIR SELECTED" or "AUTO PAIR"
 		pairingSummary.Text = paired and ("Paired with " .. paired.object)
-			or "Choose your rig, then Auto pair to get started."
+			or object and ("Ready to pair with " .. object.name)
+			or "Choose a Blender object or use Auto pair."
 		pairingHint.Text = paired
 				and "Ready to transfer animation below.\nManual pairing lets you adjust bone names and scale."
-			or "Auto pair finds the matching Blender object.\nFor a different object or custom bone names, open Manual pairing."
+			or "Auto pair finds a matching rig. For R6 to R15, choose the animated Blender armature."
 		unpair.Visible = page == "pairing" and paired ~= nil
+		if rigid then
+			pairingHint.Text = "Import from Blender to move each R15 limb as one piece."
+		end
 		if not current.connected then
 			rigText.Text, objectText.Text = "Connect to Blender", "Connect to Blender"
 			pairingSummary.Text = "Connect to Blender to choose rigs and transfer animation."
@@ -881,7 +901,7 @@ function windowValue.open()
 				end
 
 				for index, track in rig.tracks do
-					local value = names[track.name:lower():gsub("[^%w]", "")] or ""
+					local value = rigid and rigid[track.id] or names[track.name:lower():gsub("[^%w]", "")] or ""
 					for _, saved in paired and paired.tracks or {} do
 						if saved.id == track.id and paired.object == objectName then
 							value = saved.source
@@ -911,6 +931,7 @@ function windowValue.open()
 			}
 		do
 			button.Active = current.available and current.connected and not current.busy
+				and not (current.importOnly and (button == push or button == direction))
 			button.Interactable = button.Active
 			button:SetAttribute("Ready", button.Active)
 			button.TextLabel.TextTransparency = button.Active and 0.1 or 0.6

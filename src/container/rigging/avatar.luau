@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -498,7 +514,7 @@ function avatar.init(options)
 	connect(tab:GetPropertyChangedSignal("Visible"), visibility)
 	connect(tab.Destroying, controller.destroy)
 	connect(options.Owner.Destroying, controller.destroy)
-	connect(runService.Heartbeat, function(dt)
+	connect(frameProbeSignal("avatar:501", runService.Heartbeat), function(dt)
 		if not active() then
 			return
 		end

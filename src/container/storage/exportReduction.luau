@@ -1,7 +1,6 @@
 -- riftkuro
 local reduction = {}
- 
- 
+
 local require = require(script:FindFirstAncestor("container").requireModule)
 local epsilon = 1
 local positionErrorValue = 5e-4
@@ -259,7 +258,7 @@ function reduction.reduce(values, frames, authored, steps, world, scale, checkpo
 				keep[i + 1] = true
 			end
 		end
-		 
+
 		if world and i > 1 and (world[frames[i - 1]] ~= nil) ~= (world[frame] ~= nil) then
 			keep[i] = true
 			keep[i - 1] = true

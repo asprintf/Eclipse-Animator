@@ -483,6 +483,13 @@ return {
 		Label = "Cycle Camera",
 	},
 	{
+		Action = "CameraAnimator",
+		Key = "J",
+		Modifiers = { "Shift" },
+		Context = "Global",
+		Label = "Show / Hide Animator in Full Camera",
+	},
+	{
 		Action = "ToggleHUD",
 		Key = "H",
 		Modifiers = { "Shift" },
@@ -907,7 +914,7 @@ return {
 		Key = false,
 		Modifiers = {},
 		Context = "Timeline",
-		Label = "Customization",
+		Label = "UI Themes",
 		Dispatch = true,
 	},
 	{
@@ -955,7 +962,7 @@ return {
 		Key = false,
 		Modifiers = {},
 		Context = "Timeline",
-		Label = "Annotate / Grease Pencil",
+		Label = "Annotate Path",
 		Dispatch = true,
 	},
 	{
@@ -1036,6 +1043,14 @@ return {
 		Modifiers = {},
 		Context = "Timeline",
 		Label = "Animation Layers",
+		Dispatch = true,
+	},
+	{
+		Action = "R6ToR15",
+		Key = false,
+		Modifiers = {},
+		Context = "Timeline",
+		Label = "R6 to R15",
 		Dispatch = true,
 	},
 	{

@@ -1,23 +1,23 @@
 {
   "className": "ParticleEmitter",
   "properties": {
-    "Rate": 1.0,
+    "Lifetime": {
+      "NumberRange": [
+        1.0,
+        1.0
+      ]
+    },
     "TextureContent": "",
+    "FlipbookMode": "OneShot",
+    "SerializedOverrides": {
+      "BinaryString": ""
+    },
     "Speed": {
       "NumberRange": [
         0.0,
         0.0
       ]
     },
-    "SerializedOverrides": {
-      "BinaryString": ""
-    },
-    "FlipbookMode": "OneShot",
-    "Lifetime": {
-      "NumberRange": [
-        1.0,
-        1.0
-      ]
-    }
+    "Rate": 1.0
   }
 }

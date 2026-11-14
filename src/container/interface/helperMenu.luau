@@ -33,21 +33,21 @@ end)
 
 local helperMenu = {}
 
-local initialized = false
-local selectionConnection
+local activeFrame
+local connections = {}
+local detachReset
 
 function helperMenu.destroy()
-	if selectionConnection then
-		selectionConnection:Disconnect()
-		selectionConnection = nil
+	activeFrame = nil
+	if detachReset then
+		detachReset()
+		detachReset = nil
 	end
-
-	initialized = false
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	table.clear(connections)
 end
-
-local miscGui = nil
-local frame = nil
-local rigStore = nil
 
 local anchorPart = nil
 local targetInstances = {}
@@ -257,23 +257,23 @@ function helperMenu.captureSelection(selected)
 end
 
 function helperMenu.init()
-	if initialized then
+	if activeFrame then
 		return
 	end
 
-	initialized = true
 	state.HelperMenu = helperMenu
 	helperMenu.captureSelection()
 
-	miscGui = ui.MiscGUI
+	local miscGui = ui.MiscGUI
 	local storage = ui.EclipseGUI and ui.EclipseGUI:FindFirstChild("Storage")
-	frame = windowFx.solidify(storage and storage:FindFirstChild("HelperFrame"))
-	rigStore = storage and storage:FindFirstChild("HelperRigs")
+	local frame = windowFx.solidify(storage and storage:FindFirstChild("HelperFrame"))
+	local rigStore = storage and storage:FindFirstChild("HelperRigs")
 	if not miscGui or not frame then
 		return
 	end
 
 	layout.apply(frame)
+	activeFrame = frame
 	frame.Parent = miscGui
 	frame.Visible = true
 	theme.addRoot(miscGui)
@@ -282,12 +282,14 @@ function helperMenu.init()
 		windowFx.pop(frame)
 	end
 
-	require("poseReset").attach(frame, selection, state, miscGui)
-	frame.ResetPose.Activated:Connect(function()
+	local resetButton = frame.ResetPose
+	local resetStatus = frame.ResetStatus
+	detachReset = require("poseReset").attach(resetButton, selection, state, miscGui)
+	resetButton.Activated:Connect(function()
 		local rig, multiple =
 			rigPose.resolve(selection:Get(), state.Rig and state.Rig._selectedItems)
 		if not rig or multiple then
-			frame.ResetStatus.Text = "Select one rig to reset."
+			resetStatus.Text = "Select one rig to reset."
 			return
 		end
 
@@ -324,7 +326,7 @@ function helperMenu.init()
 				)
 			end
 
-			frame.ResetStatus.Text = "Could not reset this rig."
+			resetStatus.Text = "Could not reset this rig."
 			warn(err)
 			return
 		end
@@ -346,10 +348,15 @@ function helperMenu.init()
 			changeHistoryService:SetWaypoint("Eclipse Reset Pose")
 		end
 
-		frame.ResetStatus.Text = rig.Name .. " reset."
+		resetStatus.Text = rig.Name .. " reset."
 	end)
-	frame.Destroying:Once(helperMenu.destroy)
-	ui.EclipseGUI.Destroying:Once(helperMenu.destroy)
+	local function release()
+		if activeFrame == frame then
+			helperMenu.destroy()
+		end
+	end
+	table.insert(connections, frame.Destroying:Connect(release))
+	table.insert(connections, ui.EclipseGUI.Destroying:Connect(release))
 	local bar = frame.Bar
 	local weldTab = frame.WeldTab
 	local rigsTab = frame.RigsTab
@@ -376,8 +383,8 @@ function helperMenu.init()
 			frame.AccessoriesTab.Visible = name == "ACCESSORIES"
 		end
 
-		frame.ResetPose.Visible = name ~= "ACCESSORIES"
-		frame.ResetStatus.Visible = name ~= "ACCESSORIES"
+		resetButton.Visible = name ~= "ACCESSORIES"
+		resetStatus.Visible = name ~= "ACCESSORIES"
 		setButtonSelected(bar.TabButtons.ACCESSORIESTab, name == "ACCESSORIES")
 		weldTab.Visible = (name == "WELD")
 		rigsTab.Visible = (name == "RIGS")
@@ -464,19 +471,19 @@ function helperMenu.init()
 		layout.enabled(sweeper.SweepButton, sweepTarget ~= nil and countJoints(sweepTarget) > 0)
 	end
 
-	selectionConnection = selection.SelectionChanged:Connect(function()
-		if miscGui.Enabled then
+	table.insert(connections, selection.SelectionChanged:Connect(function()
+		if activeFrame == frame and frame:IsDescendantOf(miscGui) and miscGui.Enabled then
 			pendingSelection = nil
 			refreshWeldSelection()
 		end
-	end)
+	end))
 
-	miscGui:GetPropertyChangedSignal("Enabled"):Connect(function()
-		if miscGui.Enabled then
+	table.insert(connections, miscGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if activeFrame == frame and frame:IsDescendantOf(miscGui) and miscGui.Enabled then
 			windowFx.pop(frame)
 			refreshWeldSelection()
 		end
-	end)
+	end))
 
 	local animatableRow = binder.AnimatableRow
 	animatableRow.Toggle.MouseButton1Click:Connect(function()
@@ -632,14 +639,14 @@ function helperMenu.init()
 			elseif #candidates == 1 then
 				source = candidates[1]
 			elseif #candidates > 1 then
-				frame.ResetStatus.Text = "Select the camera to copy in the timeline."
+				resetStatus.Text = "Select the camera to copy in the timeline."
 				return
 			end
 		end
 
 		local ok, model = pcall(require("export").createCameraRig, source)
 		if not ok then
-			frame.ResetStatus.Text = tostring(model):gsub("^.-:%d+: ", "")
+			resetStatus.Text = tostring(model):gsub("^.-:%d+: ", "")
 			return
 		end
 
@@ -647,7 +654,7 @@ function helperMenu.init()
 		require("cameraRig").organize(model, require("project").getProjectExportName())
 		selection:Set({ model })
 		changeHistoryService:SetWaypoint("Eclipse Insert Camera Rig")
-		frame.ResetStatus.Text = source and "Camera + FOV copied to AnimSaves."
+		resetStatus.Text = source and "Camera + FOV copied to AnimSaves."
 			or "Camera rig added. Export camera keys to animate it."
 	end)
 

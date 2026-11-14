@@ -611,6 +611,10 @@ function handlers.Create(context)
         beam.Enabled = false
         beam.Parent = instance.Parent
         local baseTransparency = beam.Transparency
+        local baseProperties = {}
+        for _, prop in { "Width0", "Width1", "CurveSize0", "CurveSize1", "TextureSpeed", "TextureLength" } do
+            baseProperties[prop] = beam[prop]
+        end
         local attachments = {}
         for _, prop in { "Attachment0", "Attachment1" } do
             local att = beam[prop]
@@ -622,16 +626,19 @@ function handlers.Create(context)
                 attachments[prop] = child
             end
         end
-        local start0 = beam.Attachment0 and beam.Attachment0.WorldPosition
-        local start1 = beam.Attachment1 and beam.Attachment1.WorldPosition
+        local source0, source1 = instance.Attachment0, instance.Attachment1
         local sampled = {}
-        for k, v in attributes do
-            sampled[k] = typeof(v) == "NumberRange" and sample(v, 1) or v
+        local names = {}
+        for k in attributes do table.insert(names, k) end
+        table.sort(names)
+        for _, k in names do
+            local v = attributes[k]
+            sampled[k] = typeof(v) == "NumberRange" and (context.Random and context.Random:NextNumber(v.Min, v.Max) or sample(v, 1)) or v
         end
         attributes = sampled
         schedule(attributes.EmitDelay or 0, function()
             beam.Enabled = true
-            animate(sample(instance:GetAttribute("EffectDuration"), 0.5), function(progress)
+            animate(sample(attributes.EffectDuration, 0.5), function(progress)
                 for key, prop in {
                     Width0 = "Width0",
                     Width1 = "Width1",
@@ -641,7 +648,7 @@ function handlers.Create(context)
                     Length_Texture = "TextureLength"
                 } do
                     if attributes[key .. "_Start"] ~= nil or attributes[key .. "_End"] ~= nil then
-                        setProperty(beam, prop, interpolateAttribute(attributes, key, progress, beam[prop]))
+                        setProperty(beam, prop, interpolateAttribute(attributes, key, progress, baseProperties[prop]))
                     end
                 end
                 local transparencyScale = interpolateAttribute(attributes, "Transparency_Scale", progress, 1)
@@ -653,8 +660,11 @@ function handlers.Create(context)
                     )
                 end
                 beam.Transparency = NumberSequence.new(points)
-                if start0 and start1 and attachments.Attachment1 then
+                if source0 and source0.Parent and source1 and source1.Parent and attachments.Attachment1 then
                     local scale = interpolateAttribute(attributes, "Length_Scale", progress, 1)
+                    local start0, start1 = source0.WorldPosition, source1.WorldPosition
+                    if attachments.Attachment0 then attachments.Attachment0.WorldCFrame = source0.WorldCFrame end
+                    attachments.Attachment1.WorldCFrame = source1.WorldCFrame
                     attachments.Attachment1.WorldPosition = start0 + (start1 - start0) * scale
                 end
             end, function()
@@ -710,4 +720,3 @@ function handlers.Create(context)
 end
 
 return handlers
-

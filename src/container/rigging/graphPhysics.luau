@@ -32,57 +32,7 @@ local keyframeSelectedColor = state.Colors.KEYFRAME_SELECTED_COLOR
 local loopActiveColor = state.Colors.LOOP_ACTIVE_COLOR
 local loopInactiveColor = state.Colors.LOOP_INACTIVE_COLOR
 
-local toggleDisabledIcon = Color3.fromRGB(64, 64, 64)
-local toggleDisabledGradient =
-	ColorSequence.new(Color3.fromRGB(132, 132, 132), Color3.fromRGB(88, 88, 88))
-
 local lastKeyFrames = setmetatable({}, { __mode = "k" })
-local defaultImageColors = {}
-local defaultGradientColors = {}
-local defaultBackgroundColors = {}
-
-local function paintToggleButton(button, isActive)
-	if not button then
-		return
-	end
-
-	local img = button:FindFirstChild("ImageLabel")
-	local gradient = button:FindFirstChildOfClass("UIGradient")
-
-	if defaultBackgroundColors[button] == nil then
-		defaultBackgroundColors[button] = button.BackgroundColor3
-	end
-
-	if img and defaultImageColors[img] == nil then
-		defaultImageColors[img] = img.ImageColor3
-	end
-
-	if gradient and defaultGradientColors[gradient] == nil then
-		defaultGradientColors[gradient] = gradient.Color
-	end
-
-	if isActive then
-		button.BackgroundColor3 = defaultBackgroundColors[button]
-		if img then
-			img.ImageColor3 = theme.resolveInstanceValue(img, "ThemeImg") or defaultImageColors[img]
-		end
-
-		if gradient then
-			gradient.Color = theme.resolveInstanceValue(gradient, "ThemeGrad")
-				or defaultGradientColors[gradient]
-		end
-	else
-		if img then
-			img.ImageColor3 = toggleDisabledIcon
-		end
-
-		if gradient then
-			gradient.Color = toggleDisabledGradient
-		else
-			button.BackgroundColor3 = Color3.fromRGB(110, 110, 110)
-		end
-	end
-end
 
 local function contentBuckets()
 	local layers = require("layers")
@@ -243,7 +193,7 @@ return function(Timeline)
 
 		isActive = isActive == true
 		loopButton:SetAttribute("Active", isActive)
-		paintToggleButton(loopButton, isActive)
+		theme.setToolbarRole(loopButton, if isActive then "Loop" else "LoopOff")
 	end
 
 	function Timeline:IsRecording()
@@ -260,7 +210,7 @@ return function(Timeline)
 		end
 
 		recordButton:SetAttribute("Active", isActive)
-		paintToggleButton(recordButton, isActive)
+		theme.setToolbarRole(recordButton, if isActive then "Rec" else "RecOff")
 	end
 
 	function Timeline:ToggleRecording()

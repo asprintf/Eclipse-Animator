@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -226,6 +242,10 @@ local function planePoint(camera, point, pivot, normal)
 	end
 
 	return ray.Origin + ray.Direction * ((pivot - ray.Origin):Dot(normal) / denominator)
+end
+
+function display.hasTarget()
+	return selected ~= nil and selected.Parent ~= nil
 end
 
 function display.start(value)
@@ -678,7 +698,7 @@ function display.init(options)
 
 		display.refresh()
 	end)
-	connect(runService.RenderStepped, display.refresh)
+	connect(frameProbeSignal("sceneSync:681", runService.RenderStepped), display.refresh)
 	connect(options.Plugin.Unloading, display.destroy)
 	connect(options.ScreenGui.Destroying, display.destroy)
 end

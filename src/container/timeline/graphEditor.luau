@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -3230,7 +3246,7 @@ function editor.open()
 			endGesture(s, true)
 		end
 	end)
-	connect(s.connections, runService.RenderStepped, function()
+	connect(s.connections, frameProbeSignal("graphEditor:3233", runService.RenderStepped), function()
 		step(s)
 	end)
 	step(s)

@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local shortcuts = require("shortcuts")
@@ -1465,7 +1481,7 @@ function windowValue.open(options)
 	connect(s.connections, s.scroll:GetPropertyChangedSignal("CanvasPosition"), function()
 		paint(s)
 	end)
-	connect(s.connections, runService.Heartbeat, function()
+	connect(s.connections, frameProbeSignal("window:1468", runService.Heartbeat), function()
 		local c = s.hover
 		if s.closing or s.popover or not c or not c.preview or c.entry.kind ~= "Animations" then
 			return

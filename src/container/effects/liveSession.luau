@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -1444,7 +1452,7 @@ local function join(selectedRoom, attempt)
 	emitTransport()
 	live.afterAdvance()
 	local presenceAt, seenAt, validateAt = 0, 0, 0
-	renderConnection = run.RenderStepped:Connect(function(dt)
+	renderConnection = frameProbeConnect("liveSession:1447", run.RenderStepped, function(dt)
 		if session and not session:GetAttribute("Closed") then
 			local stamp = os.clock()
 			if live.isExporting() then

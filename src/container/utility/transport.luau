@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local preferences = require("preferences")
@@ -2175,7 +2183,7 @@ function editor.init(options)
 	editor.destroy()
 	refs = options
 	options.State.PivotEditor = editor
-	connection = run.RenderStepped:Connect(step)
+	connection = frameProbeConnect("transport:2178", run.RenderStepped, step)
 	table.insert(connections, inputModule.InputEnded:Connect(editor.inputEnded))
 	table.insert(
 		connections,

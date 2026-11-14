@@ -88,6 +88,14 @@ local function close()
 end
 
 local function show(menu, btn, switching)
+	local content = menu:FindFirstChild("Content", true)
+	local forward = content and content:FindFirstChild("R6ToR15")
+	local reverse = content and content:FindFirstChild("R15ToR6")
+	if forward and reverse then
+		local importer, state = require("import"), require("state")
+		forward.Visible = #importer.r6Rigs(state) > 0
+		reverse.Visible = #importer.r15Rigs(state) > 0
+	end
 	if documentKind then
 		local kind = documentKind()
 		for id, text in

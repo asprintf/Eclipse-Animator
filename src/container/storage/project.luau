@@ -637,7 +637,6 @@ local function restoreProjectPlacement(rig, sequence)
 	pose.unsettleHome(rig)
 end
 
- 
 local function reportLoadVisual(step, issue)
 	local issues = stateModule.ProjectVisualIssues or {}
 	stateModule.ProjectVisualIssues = issues
@@ -831,6 +830,12 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	local poseScale = poseSpace.getImportScale(rig, keyframeSequence)
+	local externalFov = cameraRig.isRig(rig) and cameraRig.usesPartOrigin(rig)
+		and not rig:GetAttribute("EclipseCameraTransferRig")
+		and not keyframeSequence:GetAttribute("EclipseBuild")
+		and not keyframeSequence:GetAttribute("EclipsePoseSpace")
+		and not keyframeSequence:FindFirstChild("EclipseKeyframeData")
+		and cameraRig.motor(rig, "FovPart")
 	local authoredArmature = armatureAnimation.hasSaved(keyframeSequence)
 		and armatureRuntime.isRig(rig)
 
@@ -873,7 +878,12 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 	end
 
 	local rotationEvidence = {}
-	local bakedSegments, moon = moonBakedSegments(keyframeSequence, budget)
+	local gamePoses, gameEases = require("gameExportSamples").edit(keyframeSequence, budget)
+	local gameExport = gamePoses ~= nil or keyframeSequence:GetAttribute("EclipseGameExport") == true
+	local bakedSegments, moon = {}, false
+	if not gamePoses then
+		bakedSegments, moon = moonBakedSegments(keyframeSequence, budget)
+	end
 
 	for _, kf in ipairs(keyframeSequence:GetKeyframes()) do
 		budget()
@@ -890,7 +900,7 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 
 		for _, pose in ipairs(kf:GetDescendants()) do
 			budget()
-			if isRealKeyframePose(pose, kf) then
+			if (not gamePoses or gamePoses[pose]) and isRealKeyframePose(pose, kf) then
 				local motor = rigTraversal.resolvePose(motorByPartName, pose)
 				local kind = pose:GetAttribute("EclipseR6Control")
 				if kind then
@@ -966,6 +976,8 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 							motor,
 							keyframeSequence:GetAttribute("EclipseCameraDefaultFOV") + pose.CFrame.Y
 						)
+					elseif motor == externalFov and pose.CFrame.Y < 0 and not localPose then
+						c0 = cameraRig.encode(motor, -pose.CFrame.Y)
 					end
 
 					if bakedArmature and pose.Weight < 1 then
@@ -986,6 +998,10 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 					local bucket = timelineState.Keyframes[motor]
 					if bucket and bucket[frameNumber] then
 						local keyData = bucket[frameNumber]
+						if gameExport then
+							keyData.EclipseGameUngrouped = true
+							keyData.EclipseEditAnchor = pose:GetAttribute("EclipseEditAnchor")
+						end
 						if bakedArmature then
 							bakedArmatureKeys += 1
 							keyData.Parented, keyData.WorldCFrame = true, nil
@@ -1006,6 +1022,7 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 						end
 
 						keyData.WorldCFrame = nil
+						keyData.EclipseContinuousSample = pose:GetAttribute("EclipseContinuousSample")
 						keyData.HS = pose:GetAttribute("EclipseHS")
 						keyData.HSRestoreParented = pose:GetAttribute("EclipseHSRestoreParented")
 						keyData.HSRotation = pose:GetAttribute("EclipseHSRotation")
@@ -1022,6 +1039,11 @@ local function importKeyframesUnlayered(rig, keyframeSequence, options)
 							pose:GetAttribute("EclipseIKPoleFollowsTarget")
 						keyData.IKRestoreParented = pose:GetAttribute("EclipseIKRestoreParented")
 						applyMoonEasingToKeyData(keyData, pose, bakedSegments[pose], moon)
+						local editEase = gameEases and gameEases[pose]
+						if editEase then
+							keyData.EasingStyle = editEase.EasingStyle
+							keyData.EasingDirection = editEase.EasingDirection
+						end
 						local graph = pose:FindFirstChild("EclipseGraphCurves")
 						if graph and graph:IsA("StringValue") then
 							keyData.GraphCurves = graphHttp:JSONDecode(graph.Value)
@@ -1410,6 +1432,7 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 	if stateModule.LoadingProject and stateModule.ProjectLoadThread ~= coroutine.running() then
 		return
 	end
+	require("import").validateRig(rig, keyframeSequence)
 
 	local nativeCopy
 	local authoredRig = keyframeSequence and keyframeSequence:GetAttribute("EclipseAuthoredRigId")
@@ -1431,7 +1454,7 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 
 	local function budget()
 		local now = os.clock()
-		if now - slice >= 0.012 then
+		if now - slice >= 0.005 then
 			maxSlice = math.max(maxSlice, now - slice)
 			yields += 1
 			task.wait()
@@ -1457,8 +1480,16 @@ local function importKeyframesFromSequence(rig, keyframeSequence, options)
 		if not importing and structureBatch then
 			structureBatch.dirty, structureBatch.visuals = true, true
 		elseif not importing and not (options and options.DeferVisuals) then
+			local poseLane = require("keyGroups").POSE
+			if stateModule.Timeline.PrepareKeyframeViewport then
+				stateModule.Timeline:PrepareKeyframeViewport(true)
+			end
 			for motor, bucket in raw.Keyframes do
 				for frame, key in bucket do
+					if stateModule.Timeline.KeyframeInViewport and not stateModule.Timeline:KeyframeInViewport(key, poseLane) then
+						budget()
+						continue
+					end
 					stateModule.Timeline:CreateOrUpdateTimelineKeyframeButton(
 						key.Part,
 						motor,
@@ -1512,21 +1543,29 @@ local function activateObjectMotorsFromSequence(rig, keyframeSequence)
 		return
 	end
 
-	local poseNames = {}
-	for _, pose in ipairs(keyframeSequence:GetDescendants()) do
-		if pose:IsA("Pose") then
-			poseNames[pose.Name] = true
+	local candidates = {}
+	for _, motor in rigTraversal.rigDescendants(rig) do
+		if motor:IsA("Motor6D") and motor:GetAttribute("EclipseAddedObject") and motor.Part1 then
+			candidates[motor] = motor.Part1.Name
 		end
 	end
-
-	for _, m in ipairs(rigTraversal.rigDescendants(rig)) do
-		if
-			m:IsA("Motor6D")
-			and m:GetAttribute("EclipseAddedObject") == true
-			and m.Part1
-			and poseNames[m.Part1.Name]
-		then
-			stateModule.activeObjectMotors[m] = true
+	if not next(candidates) then
+		return
+	end
+	local names = {}
+	for _, frame in keyframeSequence:GetKeyframes() do
+		if stateModule.ProjectWorkStep then
+			stateModule.ProjectWorkStep()
+		end
+		for _, pose in frame:GetDescendants() do
+			if pose:IsA("Pose") then
+				names[pose.Name] = true
+			end
+		end
+	end
+	for motor, name in candidates do
+		if names[name] then
+			stateModule.activeObjectMotors[motor] = true
 		end
 	end
 end
@@ -1545,6 +1584,14 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 	local claimed, claimError = pcall(require("trackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
 		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
+	end
+	local separated, separateError = pcall(
+		require("trackOrganizationStorage").separateTrackIdentity,
+		rig,
+		stateModule.getProjectRigs()
+	)
+	if not separated then
+		warn("[Eclipse] Rig track identity check skipped: " .. tostring(separateError))
 	end
 
 	if stateModule.GreasePencil then
@@ -1734,7 +1781,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 
 	local slice = os.clock()
 	stateModule.ProjectWorkStep = function()
-		if os.clock() - slice >= 0.012 then
+		if os.clock() - slice >= 0.005 then
 			task.wait()
 			slice = os.clock()
 		end
@@ -1938,7 +1985,7 @@ local function jumpToNearestSelectedLimbKeyframe(direction, byFrame, frameStep)
 	require("eventPlayback").scrub(stateModule.Timeline, timeline.CurrentTime)
 end
 
-local function restoreRigToDefaultPose(rig)
+local function restoreRigToCanonicalPose(rig)
 	if rig then
 		require("target").releaseRig(rig)
 	end
@@ -1951,6 +1998,14 @@ local function restoreRigToDefaultPose(rig)
 	end
 
 	propertiesModule.restoreDefaults(rig)
+	if rig and rig:IsA("Model") then
+		for _, motor in propertiesModule.list(rig, true, true) do
+			local basis = motor.PropertyId == "Scale" and motor.Part1:GetAttribute("EclipseScaleBasis")
+			if typeof(basis) == "number" and basis > 0 and basis < math.huge then
+				propertiesModule.setValue(motor, basis)
+			end
+		end
+	end
 
 	if rig then
 		parenting.restoreDefaults(rig)
@@ -2067,6 +2122,28 @@ local function restoreRigToDefaultPose(rig)
 	end
 
 	require("recovery").forgetRig(rig)
+end
+
+local function restoreRigToDefaultPose(rig)
+	local scaleMotor, previousScale
+	if rig and rig:IsA("Model") then
+		for _, motor in propertiesModule.list(rig, true, true) do
+			local basis = motor.PropertyId == "Scale" and motor.Part1:GetAttribute("EclipseScaleBasis")
+			if typeof(basis) == "number" and basis > 0 and basis < math.huge then
+				scaleMotor, previousScale = motor, rig:GetScale()
+				break
+			end
+		end
+	end
+	if not scaleMotor then
+		return restoreRigToCanonicalPose(rig)
+	end
+	local result = table.pack(xpcall(restoreRigToCanonicalPose, debug.traceback, rig))
+	if not result[1] then
+		if rig.Parent then propertiesModule.setValue(scaleMotor, previousScale) end
+		error(result[2], 0)
+	end
+	return table.unpack(result, 2, result.n)
 end
 
 local function suspendPreview()

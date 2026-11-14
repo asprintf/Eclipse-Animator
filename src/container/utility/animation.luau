@@ -895,6 +895,12 @@ function animation.publishCopy(sequence)
 	local copy = sequence:Clone()
 	if not copy:IsA("CurveAnimation") then
 		stripForPublish(copy)
+	else
+		for _, descendant in copy:GetDescendants() do
+			if descendant:IsA("LuaSourceContainer") then
+				descendant:Destroy()
+			end
+		end
 	end
 	return copy
 end

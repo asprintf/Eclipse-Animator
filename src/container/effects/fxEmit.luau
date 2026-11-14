@@ -1,16 +1,59 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local emitLoop = require(script:FindFirstAncestor("container").Parent.Effects.Modules.Utility.emitLoop)
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local emitModule = require("eclipseEmit")
 local fxEmit = {}
 
+fxEmit.emitLoop = emitLoop
+
 local activeHandles = setmetatable({}, { __mode = "k" })
+local activeLoops = {}
+
+function fxEmit.stopLoops()
+	for runner in activeLoops do
+		runner.active = false
+	end
+	table.clear(activeLoops)
+end
+
 function fxEmit.stop()
+	fxEmit.stopLoops()
 	for handle in activeHandles do
 		handle:Cancel()
 	end
 	table.clear(activeHandles)
+end
+
+function fxEmit.isLooping()
+	return next(activeLoops) ~= nil
+end
+
+local function scheduleLoop(offsets, replay)
+	local runner = { active = true }
+	activeLoops[runner] = true
+	local started = os.clock()
+	task.spawn(function()
+		for index = 2, #offsets do
+			local remaining = started + offsets[index] - os.clock()
+			if remaining > 0 then
+				task.wait(remaining)
+			end
+
+			if not runner.active then
+				return
+			end
+
+			local ok, problem = pcall(replay)
+			if not ok then
+				warn("[Eclipse FX] " .. tostring(problem))
+				break
+			end
+		end
+
+		activeLoops[runner] = nil
+	end)
 end
 
 local hiddenAttribute = "ArcHidden"
@@ -52,11 +95,21 @@ function fxEmit.isEmittable(instance)
 end
 
 local function skipped(instance)
-	return emitModule.IsRuntime(instance) or skippedNames[instance.Name] == true or instance:GetAttribute(hiddenAttribute) == true
+	return (instance.Name == "AnimSaves" and instance:IsA("Folder"))
+		or instance:IsA("AnimationClip")
+		or instance:IsA("Keyframe")
+		or instance:IsA("PoseBase")
+		or skippedNames[instance.Name] == true
+		or instance:GetAttribute(hiddenAttribute) == true
+		or emitModule.IsRuntime(instance)
 end
 
 local function sealed(instance)
 	return isConfigured(instance) or isMeshPair(instance) or isMeshEffect(instance) or fxEmit.kind(instance) == "Debris"
+end
+
+local function opens(instance)
+	return not sealed(instance) or isMeshEffect(instance)
 end
 
 function fxEmit.contains(instance)
@@ -83,7 +136,7 @@ function fxEmit.count(instance)
 	end
 
 	local total = if fxEmit.isEmittable(instance) then 1 else 0
-	if sealed(instance) then
+	if not opens(instance) then
 		return total
 	end
 
@@ -106,7 +159,17 @@ local function vfxInstance(instance)
 	return fxEmit.isEmittable(instance)
 end
 
-function fxEmit.isVfxObject(instance)
+local function isMeshVisual(instance)
+	if not instance:IsA("BasePart") then
+		return false
+	end
+
+	return instance:IsA("MeshPart")
+		or instance:FindFirstChildOfClass("SpecialMesh") ~= nil
+		or instance:FindFirstChildWhichIsA("Decal") ~= nil
+end
+
+local function inspectVfx(instance, includeRig, allowMesh, checkpoint)
 	if typeof(instance) ~= "Instance" or skipped(instance) then
 		return false
 	end
@@ -115,21 +178,40 @@ function fxEmit.isVfxObject(instance)
 		return true
 	end
 
-	if instance:FindFirstChildWhichIsA("Humanoid", true) or instance:FindFirstChildWhichIsA("AnimationController", true) then
-		return false
-	end
-
-	if vfxInstance(instance) then
-		return true
-	end
-
-	for _, descendant in instance:GetDescendants() do
-		if not skipped(descendant) and vfxInstance(descendant) then
-			return true
+	local pending = { instance }
+	local character, effect, mesh = false, false, false
+	while #pending > 0 do
+		local current = table.remove(pending)
+		if checkpoint then checkpoint() end
+		if current:IsA("Humanoid") or current:IsA("AnimationController") then
+			character = true
+			if not includeRig then
+				return false
+			end
+		elseif vfxInstance(current) then
+			effect = true
+			if includeRig then
+				return true
+			end
+		elseif allowMesh and not character and not mesh then
+			mesh = isMeshVisual(current)
+		end
+		for _, child in current:GetChildren() do
+			if checkpoint then checkpoint() end
+			if not skipped(child) then
+				table.insert(pending, child)
+			end
 		end
 	end
+	return effect or (allowMesh and mesh and not character)
+end
 
-	return false
+function fxEmit.isVfxObject(instance, includeRig)
+	return inspectVfx(instance, includeRig, false)
+end
+
+function fxEmit.isTimelineVfx(instance, checkpoint)
+	return inspectVfx(instance, true, true, checkpoint)
 end
 
 function fxEmit.tree(root)
@@ -147,7 +229,7 @@ function fxEmit.tree(root)
 				kind = fxEmit.kind(child) or "Group",
 				count = fxEmit.count(child),
 			})
-			if not sealed(child) then
+			if opens(child) then
 				visit(child, depth + 1)
 			end
 		end
@@ -167,16 +249,33 @@ local function emitNative(emitter, preview)
 	activeHandles[handle] = true
 end
 
-local function fireOne(instance, preview, emitModule, skipNative)
+local fireOne
+
+fireOne = function(instance, preview, emitModule, skipNative, replaying)
 	if skipped(instance) then
 		return 0
 	end
+	if skipNative and skipNative(instance) then
+		return 0
+	end
+
+	if not replaying then
+		local offsets = emitLoop.offsets(instance)
+		if #offsets > 1 then
+			local fired = fireOne(instance, preview, emitModule, skipNative, true)
+			if fired > 0 then
+				scheduleLoop(offsets, function()
+					if instance.Parent then
+						fireOne(instance, preview, emitModule, skipNative, true)
+					end
+				end)
+			end
+
+			return fired
+		end
+	end
 
 	if instance:IsA("ParticleEmitter") then
-		if skipNative and skipNative(instance) then
-			return 0
-		end
-
 		emitNative(instance, preview)
 		return 1
 	end
@@ -291,6 +390,23 @@ function fxEmit.meshEffects(targets)
 	return result
 end
 
+function fxEmit.beamEffects(targets)
+	local result = {}
+	local function visit(instance)
+		if skipped(instance) or sealed(instance) then return end
+		if instance:IsA("Beam") then
+			table.insert(result, instance)
+			return
+		end
+		if fxEmit.isEmittable(instance) then return end
+		for _, child in instance:GetChildren() do visit(child) end
+	end
+	for _, root in topRoots(targets) do
+		if root.Parent then visit(root) end
+	end
+	return result
+end
+
 function fxEmit.fire(targets, preview, skipNative)
 	local fired = 0
 	for _, root in topRoots(targets) do
@@ -303,4 +419,3 @@ function fxEmit.fire(targets, preview, skipNative)
 end
 
 return fxEmit
-

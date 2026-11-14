@@ -23,8 +23,6 @@ function EffectPreview:destroy()
 	table.clear(self.rows)
 end
 
- 
- 
 function EffectPreview:step(rigs, selectedCamera, effects, cf, fov, render)
 	local size = self.root.AbsoluteSize
 	if size.X <= 0 or size.Y <= 0 then

@@ -19,6 +19,7 @@ local images = require("imageLibrary")
 
 local function target()
 	local state = refs.State
+	assert(require("ui").isTransportActive(), "Open a project to apply or save a pose or animation.")
 	local rig =
 		resolve.resolve(state.getAllRigs(), selection:Get(), state.Rig and state.Rig._selectedItems)
 	assert(rig, "Select one rig or master in this file first.")
@@ -123,6 +124,7 @@ function library.apply(entry)
 end
 
 function library.insertRig(entry)
+	assert(require("ui").isTransportActive(), "Open a project before inserting a saved rig.")
 	assert(entry.rig, "This save doesn't include a rig.")
 	local rig = storage.loadRig(entry.rig)
 	local name = storage.rig(entry.rig).name

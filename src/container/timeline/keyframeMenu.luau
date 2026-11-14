@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -649,7 +657,7 @@ local function wireDropdownButtonWithSubFrame(btn, subFrame, offset)
 			return
 		end
 
-		pollConn = runService.Heartbeat:Connect(function()
+		pollConn = frameProbeConnect("keyframeMenu:652", runService.Heartbeat, function()
 			local mp = userInputService:GetMouseLocation()
 			if isMouseInHotZone(mp) then
 				pinned = pointerHeld()
@@ -899,7 +907,7 @@ local function watchSelection()
 	end
 
 	local previous = channelEasing.clone(getEffectiveCurveSource())
-	selectionWatch = runService.Heartbeat:Connect(function()
+	selectionWatch = frameProbeConnect("keyframeMenu:902", runService.Heartbeat, function()
 		if not isFrozenSelectionStillValid() then
 			close()
 			return
@@ -2265,7 +2273,7 @@ function keyframeMenu.openCurvePicker(owner, values, callback, anchor, button, o
 		local leftAt, pinned = nil, false
 		table.insert(
 			curvePicker.connections,
-			runService.Heartbeat:Connect(function()
+			frameProbeConnect("keyframeMenu:2268", runService.Heartbeat, function()
 				if not anchor.Parent or not anchor.Visible then
 					close()
 					return

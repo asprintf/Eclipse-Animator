@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -19,12 +27,31 @@ function reset.refresh(button, selection, state)
 	return enabled
 end
 
-function reset.attach(frame, selection, state, gui)
+function reset.attach(button, selection, state, gui)
+	local frame = button.Parent
 	local connections = {}
 	local elapsed = 0
+	local active = true
+
+	local function detach()
+		active = false
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		table.clear(connections)
+	end
+
+	local function attached()
+		if active and (button.Parent ~= frame or not frame:IsDescendantOf(gui)) then
+			detach()
+		end
+		return active
+	end
 
 	local function refresh()
-		reset.refresh(frame.ResetPose, selection, state)
+		if attached() then
+			reset.refresh(button, selection, state)
+		end
 	end
 
 	table.insert(connections, selection.SelectionChanged:Connect(refresh))
@@ -32,20 +59,19 @@ function reset.attach(frame, selection, state, gui)
 
 	table.insert(
 		connections,
-		run.Heartbeat:Connect(function(dt)
+		frameProbeConnect("poseReset:35", run.Heartbeat, function(dt)
 			elapsed += dt
-			if gui.Enabled and elapsed >= 0.15 then
+			if elapsed >= 0.15 then
 				elapsed = 0
-				refresh()
+				if attached() and gui.Enabled then
+					reset.refresh(button, selection, state)
+				end
 			end
 		end)
 	)
-	frame.Destroying:Once(function()
-		for _, connection in connections do
-			connection:Disconnect()
-		end
-	end)
+	table.insert(connections, button.Destroying:Connect(detach))
 	refresh()
+	return detach
 end
 
 return reset

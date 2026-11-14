@@ -149,6 +149,7 @@ function preview.attach(view, entry, data)
 				return
 			end
 
+			self.cameraValues = values
 			local aspect = math.max(0.1, view.AbsoluteSize.X / math.max(1, view.AbsoluteSize.Y))
 			local distance = self.radius
 				* 0.65
@@ -164,6 +165,13 @@ function preview.attach(view, entry, data)
 		end
 
 		self:setCamera(entry.camera or { 0, 0, 0 })
+		local function refit()
+			self:setCamera(self.cameraValues)
+		end
+		local resized = view:GetPropertyChangedSignal("AbsoluteSize"):Connect(refit)
+		local sizeChanged = view:GetPropertyChangedSignal("Size"):Connect(function()
+			task.defer(refit)
+		end)
 
 		function self:destroy()
 			if self.disposed then
@@ -171,6 +179,8 @@ function preview.attach(view, entry, data)
 			end
 
 			self.disposed = true
+			resized:Disconnect()
+			sizeChanged:Disconnect()
 			view.CurrentCamera = nil
 			world:Destroy()
 			camera:Destroy()

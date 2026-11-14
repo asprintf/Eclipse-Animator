@@ -714,6 +714,10 @@ function shortcuts.matches(id, input, heldKeys)
 		return false
 	end
 
+	if id == "Cancel" and value.Key == "Escape" and #value.Modifiers == 0 then
+		return true
+	end
+
 	local ctrl, meta = false, false
 	for name, keys in groups do
 		local held = groupHeld(keys, heldKeys)

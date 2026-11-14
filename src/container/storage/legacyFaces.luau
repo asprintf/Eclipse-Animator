@@ -1,6 +1,5 @@
 -- riftkuro
- 
- 
+
 local layers = {}
 layers.names = { "Face", "Eyes", "Mouth" }
 local defaults = {

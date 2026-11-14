@@ -213,6 +213,22 @@ function appearance.prepare(target, donor, tracks)
 		table.insert(plan.removed, { object = object, parent = object.Parent })
 	end
 
+	local function destinationFor(body, attachment)
+		if not attachment then
+			return nil
+		end
+		local destination = body:FindFirstChild(attachment.Name)
+		if destination and destination:IsA("Attachment") and not destination:IsA("Bone") then
+			return destination
+		end
+		for _, entry in plan.added do
+			if entry.parent == body and entry.object:IsA("Attachment")
+				and not entry.object:IsA("Bone") and entry.object.Name == attachment.Name then
+				return entry.object
+			end
+		end
+	end
+
 	function plan:undo()
 		for _, entry in self.added do
 			entry.object.Parent = nil
@@ -370,6 +386,41 @@ function appearance.prepare(target, donor, tracks)
 				add(source:Clone(), target)
 			elseif source:IsA("Accessory") then
 				local accessory = source:Clone()
+				local bonded = false
+				for _, joint in accessory:GetDescendants() do
+					if joint:IsA("JointInstance") then
+						if mapped[joint.Part0] and joint.Part1 and joint.Part1:IsDescendantOf(accessory) then
+							joint.Part0, joint.Part1 = joint.Part1, joint.Part0
+							joint.C0, joint.C1 = joint.C1, joint.C0
+						end
+						bonded = bonded or mapped[joint.Part1] ~= nil
+							and joint.Part0 ~= nil and joint.Part0:IsDescendantOf(accessory)
+					end
+				end
+				if not bonded then
+					local handle = accessory:FindFirstChild("Handle")
+					local candidates = {}
+					if handle and handle:IsA("BasePart") then
+						for _, attachment in handle:GetChildren() do
+							if attachment:IsA("Attachment") and not attachment:IsA("Bone") then
+								for donorPart, body in mapped do
+									local destination = destinationFor(body, attachment)
+									if destination then
+										table.insert(candidates, { part = donorPart, attachment = attachment, destination = destination })
+									end
+								end
+							end
+						end
+					end
+					if #candidates == 1 then
+						local candidate = candidates[1]
+						local joint = Instance.new("Weld")
+						joint.Name = "AccessoryWeld"
+						joint.Part0, joint.Part1 = handle, candidate.part
+						joint.C0, joint.C1 = candidate.attachment.CFrame, candidate.destination.CFrame
+						joint.Parent = handle
+					end
+				end
 				local attached = false
 				for _, joint in accessory:GetDescendants() do
 					if not joint:IsA("JointInstance") then
@@ -377,23 +428,17 @@ function appearance.prepare(target, donor, tracks)
 					end
 
 					local body = mapped[joint.Part1]
-					if not body or not joint.Part0 then
+					if not body or not joint.Part0 or not joint.Part0:IsDescendantOf(accessory) then
 						continue
 					end
 
 					local handle = joint.Part0
-					local attachment = handle:FindFirstChildWhichIsA("Attachment")
-					local destination = attachment and body:FindFirstChild(attachment.Name)
-					if not destination and attachment then
-						for _, entry in plan.added do
-							if
-								entry.parent == body
-								and entry.object:IsA("Attachment")
-								and entry.object.Name == attachment.Name
-							then
-								destination = entry.object
-								break
-							end
+					local destination
+					for _, attachment in handle:GetChildren() do
+						if attachment:IsA("Attachment") and not attachment:IsA("Bone")
+							and attachment.CFrame:FuzzyEq(joint.C0, 1e-5) then
+							destination = destinationFor(body, attachment)
+							if destination then break end
 						end
 					end
 

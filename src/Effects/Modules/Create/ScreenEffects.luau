@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local ScreenAttach = require(script.Parent.Parent.Animation.ScreenAttach)
@@ -139,7 +147,7 @@ function ScreenEffects:startPreview(targets: { Instance })
 		return
 	end
 
-	self.connection = runService.Heartbeat:Connect(function()
+	self.connection = frameProbeConnect("ScreenEffects:142", runService.Heartbeat, function()
 		self:place()
 	end)
 

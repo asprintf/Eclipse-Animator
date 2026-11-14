@@ -2,6 +2,7 @@
 -- riftkuro
 local require = require(script:FindFirstAncestor("container").requireModule)
 local configModule = require("afterimageConfig")
+local emitRuntime = require("emitRuntime")
 local binding = require("afterimageBinding")
 local geometry = require("afterimageGeometry")
 local afterimages = {}
@@ -171,8 +172,8 @@ local function build(model, isCurrent, epoch)
 			afterimages.clear()
 		end
 	end
-	table.insert(entry.connections, owner.DescendantAdded:Connect(topologyChanged))
-	table.insert(entry.connections, owner.DescendantRemoving:Connect(topologyChanged))
+	table.insert(entry.connections, owner.DescendantAdded:Connect(emitRuntime.unless(topologyChanged)))
+	table.insert(entry.connections, owner.DescendantRemoving:Connect(emitRuntime.unless(topologyChanged)))
 	entries[model] = entry
 	return true
 end

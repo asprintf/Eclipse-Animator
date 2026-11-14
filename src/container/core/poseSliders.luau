@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local tool = require("tool")
@@ -796,7 +804,7 @@ function sliders.open(rig)
 	local elapsed = 0
 	table.insert(
 		view.connections,
-		game:GetService("RunService").Heartbeat:Connect(function(dt)
+		frameProbeConnect("poseSliders:799", game:GetService("RunService").Heartbeat, function(dt)
 			if
 				not refs.Active()
 				or refs.State.currentRig ~= project

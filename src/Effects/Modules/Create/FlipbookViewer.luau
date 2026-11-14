@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local Drawer = require(script.Parent.Drawer)
@@ -91,7 +99,7 @@ function FlipbookViewer:updateHeartbeat()
 	if needed and not self.heartbeat then
 		self.elapsed = 0
 
-		self.heartbeat = runService.Heartbeat:Connect(function(delta)
+		self.heartbeat = frameProbeConnect("FlipbookViewer:94", runService.Heartbeat, function(delta)
 			self:advance(delta)
 		end)
 	elseif not needed and self.heartbeat then

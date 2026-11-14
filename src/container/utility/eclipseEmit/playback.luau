@@ -1,5 +1,13 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 local utilities = require(script.Parent.utilities)
 
@@ -41,7 +49,7 @@ function playback.Create(root, options)
 
     local container = own(Instance.new("Folder"))
     container.Name = "EclipseEmit_Playback"
-    container.Parent = options.Parent or workspace
+    container.Parent = options.Parent or workspace:FindFirstChildOfClass("Terrain") or workspace
 
     local function reportError(instance, message)
         local description = instance:GetFullName() .. ": " .. tostring(message)
@@ -166,10 +174,42 @@ function playback.Create(root, options)
     end
 
     local function start()
+        if options.Manual == true then
+            return
+        end
         if not connection and not handle.Cancelled and not handle.Completed then
             startedAt = os.clock()
-            connection = runService.Heartbeat:Connect(step)
+            connection = frameProbeConnect("playback:174", runService.Heartbeat, step)
         end
+    end
+
+    function handle:Advance(deltaTime)
+        if options.Manual ~= true or self.Cancelled or self.Completed then
+            return false
+        end
+        if type(deltaTime) ~= "number" or deltaTime ~= deltaTime or deltaTime < 0 or deltaTime == math.huge then
+            return false
+        end
+        updateScheduled()
+        updateAnimations(0)
+        local remaining = deltaTime
+        while remaining > 0 and (#scheduled > 0 or #animations > 0) do
+            local amount = remaining
+            for _, job in scheduled do
+                if job.Time > elapsed then
+                    amount = math.min(amount, job.Time - elapsed)
+                end
+            end
+            elapsed += amount
+            remaining -= amount
+            updateAnimations(amount)
+            updateScheduled()
+        end
+        if #scheduled == 0 and #animations == 0 then
+            self.Completed = true
+            cleanup()
+        end
+        return true
     end
 
     return {
@@ -179,6 +219,7 @@ function playback.Create(root, options)
         Animate = animate,
         Container = container,
         Root = root,
+        Random = type(options.Seed) == "number" and Random.new(options.Seed) or nil,
         Speed = speed,
         ReportError = reportError,
         Start = start,
@@ -186,4 +227,3 @@ function playback.Create(root, options)
 end
 
 return playback
-

@@ -67,6 +67,17 @@ function layoutValue.enabled(button, enabled)
 	end
 end
 
+local function resetControls(frame)
+	quiet(label(frame, "ResetStatus", "", 18, 312, 298, 26))
+	frame.ResetStatus.Position = UDim2.new(0, 18, 1, -38)
+	if not frame:FindFirstChild("ResetPose") then
+		tool.button(frame, "ResetPose", "RESET POSE", UDim2.new(), UDim2.new())
+	end
+
+	box(frame.ResetPose, 332, 312, 150, 26)
+	frame.ResetPose.Position = UDim2.new(0, 332, 1, -38)
+end
+
 function layoutValue.apply(frame)
 	local bar = frame:FindFirstChild("Bar")
 	local title = bar and bar:FindFirstChild("Title")
@@ -75,6 +86,10 @@ function layoutValue.apply(frame)
 	end
 
 	if frame:GetAttribute("HelpersLayoutVersion") == 9 then
+		if not frame:FindFirstChild("ResetPose") or not frame:FindFirstChild("ResetStatus") then
+			resetControls(frame)
+			theme.applyTree(frame)
+		end
 		return frame
 	end
 
@@ -327,14 +342,7 @@ function layoutValue.apply(frame)
 		text.TextSize = 10
 	end
 
-	quiet(label(frame, "ResetStatus", "", 18, 312, 298, 26))
-	frame.ResetStatus.Position = UDim2.new(0, 18, 1, -38)
-	if not frame:FindFirstChild("ResetPose") then
-		tool.button(frame, "ResetPose", "RESET POSE", UDim2.new(), UDim2.new())
-	end
-
-	box(frame.ResetPose, 332, 312, 150, 26)
-	frame.ResetPose.Position = UDim2.new(0, 332, 1, -38)
+	resetControls(frame)
 	theme.applyTree(frame)
 	frame:SetAttribute("HelpersLayoutVersion", 9)
 	return frame

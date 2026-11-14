@@ -420,10 +420,7 @@ function rotate.new(refs)
 		end
 
 		drag.motor.C0 = drag.motor.Part0.CFrame:Inverse()
-			* (drag.rig:GetAttribute("EclipseCameraTransferRig") and world or cameraRig.authoredFromView(
-				world,
-				cameraRig.fov(drag.rig)
-			))
+			* cameraRig.authoredFromView(drag.rig, world)
 			* drag.motor.C1
 		if drag.target then
 			local targetWorld = drag.target.Part0.CFrame * drag.targetC0 * drag.target.C1:Inverse()

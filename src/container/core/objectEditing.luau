@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -210,6 +226,10 @@ function handles.finish(cancel)
 
 	refs.State.currentProjectSaved = false
 	return true
+end
+
+function handles.hasTarget()
+	return target ~= nil and target.Parent ~= nil
 end
 
 function handles.start()
@@ -459,7 +479,7 @@ function handles.init(options)
 	on(inputModule.WindowFocusReleased, function()
 		handles.finish(true)
 	end)
-	on(run.RenderStepped, handles.step)
+	on(frameProbeSignal("objectEditing:462", run.RenderStepped), handles.step)
 	on(refs.ScreenGui.Destroying, handles.destroy)
 	on(refs.Plugin.Unloading, handles.destroy)
 end

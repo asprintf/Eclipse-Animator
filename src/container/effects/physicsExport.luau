@@ -2,7 +2,6 @@
 local require = require(script:FindFirstAncestor("container").requireModule)
 local export = {}
 
- 
 function export.sampler(raw)
 	local rows = {}
 	local function objectOf(motor)
@@ -65,8 +64,7 @@ function export.sampler(raw)
 					end
 				end
 				local key = row.keys[found]
-				 
-				 
+
 				if
 					key
 					and key.EasingStyle == "Constant"

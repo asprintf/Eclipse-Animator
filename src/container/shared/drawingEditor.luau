@@ -10,7 +10,7 @@ function editor.new(deps)
 	local http = game:GetService("HttpService")
 	local self = {
 		brush = drawing.style(),
-		mode = "Select",
+		mode = nil,
 		shape = "Brush",
 		depth = 12,
 		smoothing = 35,
@@ -102,8 +102,8 @@ function editor.new(deps)
 
 	function self:status(message)
 		self.message = tostring(message):gsub("^.-:%d+: ", "")
-		if self.statusLabel then
-			self.statusLabel.Text = self.message
+		if self.onStatus then
+			pcall(self.onStatus, self.message)
 		end
 	end
 
@@ -201,8 +201,16 @@ function editor.new(deps)
 	function self:seek(at)
 		editable()
 		self:cancel()
-		raw().CurrentTime = at / raw().FPS
-		refs.State.Timeline:UpdatePlayhead()
+		local timeline = refs.State.Timeline
+		if timeline.SeekToTime then
+			timeline:SeekToTime(at / raw().FPS, function()
+				return refs.State.currentRig
+			end)
+		else
+			raw().CurrentTime = at / raw().FPS
+			timeline:UpdatePlayhead()
+		end
+
 		self:refresh()
 		self:step()
 	end
@@ -238,27 +246,22 @@ function editor.new(deps)
 	end
 
 	function self:setVisible(visible)
+		if self.visible == visible then
+			return
+		end
+
 		self.visible = visible
 		self:cancel()
 		if not visible then
-			self.mode = "Select"
-			if
-				self.colorAnchor and picker.isOpen(self.colorAnchor)
-				or self.stopColorAnchor and picker.isOpen(self.stopColorAnchor)
-			then
-				picker.close(true)
-			end
-		end
-
-		if self.panel then
-			self.panel.Visible = visible
+			self.mode = nil
+			self:closeColor()
 		end
 
 		self:refresh()
 	end
 
 	function self:isDrawing()
-		return self.visible or self.pending ~= nil
+		return self.visible and self.mode ~= nil or self.pending ~= nil
 	end
 
 	local function mousePoint()
@@ -314,10 +317,12 @@ function editor.new(deps)
 	function self:begin(point)
 		if
 			not self.visible
+			or not self.mode
+			or refs.State.HUDHidden == true
 			or not refs.Active()
 			or raw().Playing
 			or raw().Exporting
-			or input:GetFocusedTextBox()
+			or (if deps.typing then deps.typing() else input:GetFocusedTextBox() ~= nil)
 			or picker.isOpen()
 		then
 			return
@@ -608,9 +613,9 @@ function editor.new(deps)
 		end
 
 		local camera = workspace.CurrentCamera
-		local enabled = refs.Active()
+		local enabled = (if deps.viewActive then deps.viewActive() else refs.Active()
 			and refs.ScreenGui.Enabled
-			and refs.AnimatorFrame.Visible
+			and refs.AnimatorFrame.Visible)
 			and not raw().Exporting
 		if not camera or not enabled then
 			if self.renderer then
@@ -631,12 +636,16 @@ function editor.new(deps)
 			self.renderer = drawing.new(camera)
 		end
 
+		if refs.State.HUDHidden == true and self.pending then
+			self:cancel()
+		end
+
 		self.renderer:step(
 			get(),
 			raw().CurrentTime * raw().FPS,
 			camera.CFrame,
 			true,
-			self.visible and self.onion and not raw().Playing and self.layer or nil
+			self.visible and self.onion and not raw().Playing and refs.State.HUDHidden ~= true and self.layer or nil
 		)
 		if self.lastFrame ~= frame() or self.lastDocument ~= get() then
 			self.lastDocument = get()
@@ -648,606 +657,273 @@ function editor.new(deps)
 	end
 
 	function self:refresh()
-		if not self.panel then
-			return
+		if self.onRefresh then
+			local ok, err = pcall(self.onRefresh)
+			if not ok then
+				warn("[Grease Pencil] " .. tostring(err))
+			end
 		end
+	end
 
+	function self:document()
+		return get()
+	end
+
+	function self:frame()
+		return frame()
+	end
+
+	function self:currentLayer()
+		return layerOf(get())
+	end
+
+	function self:currentKey()
 		local layer = layerOf(get())
-		self.layer = layer and layer.id or nil
+		return layer and current(layer, false) or nil
+	end
+
+	function self:selectedStroke()
+		local layer = layerOf(get())
 		local key = layer and current(layer, false)
+		if not key or not self.selected or layer.locked or not layer.visible then
+			return nil
+		end
 
-		local function set(name, value)
-			local v = self.fields and self.fields[name]
-			if v and not v:IsFocused() then
-				v.Text = tostring(value)
+		for _, stroke in key.strokes do
+			if stroke.id == self.selected then
+				return stroke
 			end
 		end
 
-		set("LayerName", layer and layer.name or "Layer 1")
-		set("LayerOpacity", layer and math.round(layer.opacity * 100) or 100)
-		set("Duration", key and key.duration or self.duration)
-		set("StartFrame", key and key.frame or frame())
-		set("Width", self.brush.width)
-		set("Opacity", math.round(self.brush.opacity * 100))
-		set("Depth", self.depth)
-		set("Smooth", self.smoothing)
-		set("TaperStart", math.round(self.brush.taperStart * 100))
-		set("TaperEnd", math.round(self.brush.taperEnd * 100))
-		set("Angle", self.brush.angle)
-		set("Reveal", self.brush.reveal)
-		set("FadeIn", self.brush.fadeIn)
-		set("FadeOut", self.brush.fadeOut)
-		self.stop = math.clamp(self.stop, 1, #self.brush.stops)
-		local stop = self.brush.stops[self.stop]
-		set("StopPosition", math.round(stop.at * 1000) / 10)
-		set("StopOpacity", math.round(stop.alpha * 100))
-		for _, m in { "Select", "Draw", "Erase" } do
-			if self.labels[m] then
-				self.labels[m].TextTransparency = self.mode == m and 0 or 0.5
-			end
-		end
-
-		self.labels.Shape.Text = self.shape:upper()
-		self.labels.Space.Text = self.brush.space:upper()
-
-		self.labels.Onion.Text = self.onion and "ONION ON" or "ONION OFF"
-		self.labels.Visibility.Text = layer and not layer.visible and "HIDDEN" or "VISIBLE"
-		self.labels.Lock.Text = layer and layer.locked and "LOCKED" or "UNLOCKED"
-
-		self.playhead.Text = "FRAME "
-			.. frame()
-			.. "  .  "
-			.. (key and #key.strokes .. " strokes" or "No drawing")
-		local colors, alphas = {}, {}
-		for _, s in self.brush.stops do
-			table.insert(colors, ColorSequenceKeypoint.new(s.at, s.color))
-			table.insert(alphas, NumberSequenceKeypoint.new(s.at, 1 - s.alpha))
-		end
-
-		if colors[1].Time > 0 then
-			table.insert(colors, 1, ColorSequenceKeypoint.new(0, colors[1].Value))
-			table.insert(alphas, 1, NumberSequenceKeypoint.new(0, alphas[1].Value))
-		end
-
-		if colors[#colors].Time < 1 then
-			table.insert(colors, ColorSequenceKeypoint.new(1, colors[#colors].Value))
-			table.insert(alphas, NumberSequenceKeypoint.new(1, alphas[#alphas].Value))
-		end
-
-		self.gradient.Color = ColorSequence.new(colors)
-		self.gradient.Transparency = NumberSequence.new(alphas)
-		if self.exposureDocument ~= get() then
-			self.exposureDocument = get()
-			self.drawingRows = {}
-			for _, child in self.exposures:GetChildren() do
-				if child:IsA("GuiObject") then
-					child:Destroy()
-				end
-			end
-
-			local rows = {}
-			for _, l in get().layers do
-				for _, k in l.keys do
-					table.insert(rows, { layer = l, key = k })
-				end
-			end
-
-			table.sort(rows, function(a, b)
-				if a.key.frame == b.key.frame then
-					return a.layer.name < b.layer.name
-				end
-
-				return a.key.frame < b.key.frame
-			end)
-			for i, row in rows do
-				local title = (#row.key.strokes == 0 and "Blank " or "Drawing ")
-					.. i
-					.. "    Frame "
-					.. row.key.frame
-				local _, label = tool.button(
-					self.exposures,
-					"Drawing" .. i,
-					title,
-					UDim2.fromOffset(2, (i - 1) * 28 + 2),
-					UDim2.new(1, -8, 0, 26),
-
-					function()
-						self:run(function()
-							self.layer = row.layer.id
-							self:seek(row.key.frame)
-							self:refresh()
-						end)
-					end
-				)
-				label.TextSize = 11
-				table.insert(
-					self.drawingRows,
-					{ label = label, title = title, layer = row.layer, key = row.key }
-				)
-			end
-
-			self.exposures.CanvasSize = UDim2.fromOffset(0, #rows * 28 + 4)
-		end
-
-		for _, row in self.drawingRows or {} do
-			row.label.Text = (row.layer == layer and row.key == key and "* " or "   ")
-				.. row.title
-		end
+		return nil
 	end
 
-	function self:layout()
-		if not self.panel then
-			return
-		end
+	function self:keyStartsAt(layer, at)
+		for _, key in layer and layer.keys or {} do
+			if key.frame == at then
+				return key
+			end
 
-		local panel = self.panel
-		for _, object in panel:GetChildren() do
-			if object:IsA("GuiObject") then
-				object.Visible = false
+			if key.frame > at then
+				break
 			end
 		end
 
-		local function place(name, x, y, width, height)
-			local object = assert(panel:FindFirstChild(name), name)
-			object.Visible = true
-			object.Position = UDim2.fromOffset(x, y >= 450 and y - 36 or y)
-			object.Size = UDim2.fromOffset(width, height)
-		end
-
-		local function field(name, title, x, y, width)
-			panel[name .. "Label"].Text = title
-			place(name .. "Label", x, y, width, 18)
-			place(name, x, y + 20, width, 25)
-		end
-
-		place("ModeTabs", 12, 0, 388, 28)
-		for _, name in { "Simple", "Advanced" } do
-			local active = (name == "Advanced") == self.advanced
-			panel.ModeTabs[name]:SetAttribute("ThemeBgTransparency", active and 0 or 1)
-			panel.ModeTabs[name]:SetAttribute("Primary", active)
-			panel.ModeTabs[name].TextLabel:SetAttribute(
-				"ThemeTxtTransparency",
-				active and 0 or 0.35
-			)
-			panel.ModeTabs[name].BackgroundTransparency = active and 0 or 1
-			panel.ModeTabs[name].TextLabel.TextTransparency = active and 0 or 0.35
-		end
-
-		for i, name in { "Select", "Draw", "Erase", "Shape" } do
-			place(name, 12 + (i - 1) * 99, 34, 91, 26)
-		end
-
-		field("Width", "Brush width", 12, 72, 190)
-		field("Opacity", "Opacity %", 210, 72, 190)
-		place("GradientPreview", 12, 126, 388, 16)
-		place("Playhead", 12, 148, 250, 22)
-		place("Onion", 276, 148, 124, 24)
-		place("DrawingFrames", 12, 180, 388, 96)
-		place("Blank", 12, 284, 124, 26)
-		place("Duplicate", 144, 284, 124, 26)
-		place("DeleteDrawing", 276, 284, 124, 26)
-		field("StartFrame", "Start frame", 12, 322, 124)
-		field("Duration", "Duration (frames)", 144, 322, 124)
-		place("Space", 276, 342, 124, 25)
-		place("ApplyStroke", 12, 378, 190, 26)
-		place("ApplyDrawing", 210, 378, 190, 26)
-		local height = 414
-		if self.advanced then
-			place("LayersHeading", 12, 460, 220, 22)
-			place("PreviousLayer", 292, 460, 30, 26)
-			place("NextLayer", 328, 460, 30, 26)
-			place("AddLayer", 364, 460, 36, 26)
-			place("LayerName", 12, 494, 250, 25)
-			place("DeleteLayer", 270, 494, 130, 25)
-			place("Visibility", 12, 532, 100, 26)
-			place("Lock", 120, 532, 116, 26)
-			field("LayerOpacity", "Layer opacity %", 248, 526, 152)
-			field("Depth", "Drawing depth", 12, 582, 124)
-			field("Smooth", "Smoothing %", 144, 582, 124)
-			field("TaperStart", "Start taper %", 12, 642, 190)
-			field("TaperEnd", "End taper %", 210, 642, 190)
-			field("Reveal", "Draw-on (frames)", 12, 702, 124)
-			field("FadeIn", "Fade in (frames)", 144, 702, 124)
-			field("FadeOut", "Fade out (frames)", 276, 702, 124)
-			place("FitTimeline", 12, 760, 388, 26)
-			height = 762
-		end
-
-		panel.CanvasSize = UDim2.fromOffset(0, height)
-		panel.CanvasPosition = Vector2.zero
-		if self.onLayout then
-			self.onLayout()
-		end
+		return nil
 	end
 
-	function self:mount(parent)
-		self:unmount()
-		self.panel = tool.make("ScrollingFrame", parent, "GreasePencil", {
-			Position = UDim2.fromOffset(0, 68),
-			Size = UDim2.new(1, 0, 1, -68),
-			CanvasSize = UDim2.fromOffset(0, 928),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			ScrollBarThickness = 4,
-			Visible = self.visible,
-		})
-		local panel = self.panel
-		self.fields = {}
-		self.labels = {}
-
-		local function label(name, title, x, y, w, h)
-			return tool.label(
-				panel,
-				name,
-				title,
-				UDim2.fromOffset(x, y),
-				UDim2.fromOffset(w, h or 22)
-			)
-		end
-
-		local function button(name, title, x, y, w, fn)
-			local b, l = tool.button(
-				panel,
-				name,
-				title,
-				UDim2.fromOffset(x, y),
-				UDim2.fromOffset(w, 26),
-
-				function()
-					self:run(fn)
-					self:refresh()
-				end
-			)
-			self.labels[name] = l
-			return b
-		end
-
-		local function field(name, title, x, y, w, value, low, high, fn, integer)
-			label(name .. "Label", title, x, y, w, 18)
-			local box = tool.field(
-				panel,
-				name,
-				value,
-				UDim2.fromOffset(x, y + 20),
-				UDim2.fromOffset(w, 25),
-				{
-					min = low,
-					max = high,
-					step = integer and 1 or (high == 100 and 1 or 0.1),
-					integer = integer,
-				}
-			)
-			self.fields[name] = box
-			table.insert(
-				self.connections,
-				box.FocusLost:Connect(function()
-					self:run(function()
-						local n = tonumber(box.Text)
-						assert(
-							n and n == n and n >= low and n <= high,
-							"Enter " .. low .. "-" .. high .. " for " .. title
-						)
-						if integer then
-							n = math.round(n)
-						end
-
-						fn(n)
-					end)
-					self:refresh()
-				end)
-			)
-			return box
-		end
-
-		local function cycle(list, value)
-			return list[(table.find(list, value) or 0) % #list + 1]
-		end
-
-		local modes = tool.make(
-			"Frame",
-			panel,
-			"ModeTabs",
-			{ BackgroundTransparency = 0.5, BorderSizePixel = 0 }
-		)
-		modes:SetAttribute("ThemeBg", "Top")
-		modes:SetAttribute("EclipseTabBar", true)
-		tool.make("UICorner", modes, "Corner", { CornerRadius = UDim.new(0, 5) })
-		local outline = tool.make("UIStroke", modes, "Outline", { Thickness = 1 })
-		outline:SetAttribute("ThemeStrk", "Strk")
-		for i, name in { "Simple", "Advanced" } do
-			tool.button(
-				modes,
-				name,
-				name:upper(),
-				UDim2.fromOffset(3 + (i - 1) * 191, 3),
-				UDim2.fromOffset(191, 22),
-
-				function()
-					self.advanced = name == "Advanced"
-					self:layout()
-				end
-			)
-		end
-
-		for i, mode in { "Select", "Draw", "Erase" } do
-			button(mode, mode:upper(), 12 + (i - 1) * 92, 32, 84, function()
-				self:cancel()
-				editable()
-				self.mode = mode
-				self:status(
-					mode == "Draw" and "Drag in the viewport. Escape returns to Select."
-						or mode == "Erase" and "Click a stroke to erase. Undo restores it."
-						or "Click a stroke, then drag to move it."
-				)
-			end)
-		end
-
-		button("Shape", "BRUSH", 288, 32, 112, function()
-			self.shape = cycle({ "Brush", "Line", "Circle" }, self.shape)
-		end)
-		button("Onion", "ONION OFF", 154, 68, 128, function()
-			self.onion = not self.onion
-		end)
-		label("LayersHeading", "LAYERS", 12, 70, 180)
-		button("PreviousLayer", "<", 292, 68, 30, function()
-			local ls = get().layers
-			local l = layerOf(get())
-			if l then
-				self.layer = ls[(table.find(ls, l) - 2) % #ls + 1].id
+	function self:setMode(mode)
+		self:cancel()
+		if mode then
+			editable()
+			if deps.claimViewport then
+				deps.claimViewport()
 			end
-		end)
-		button("NextLayer", ">", 328, 68, 30, function()
-			local ls = get().layers
-			local l = layerOf(get())
-			if l then
-				self.layer = ls[table.find(ls, l) % #ls + 1].id
-			end
-		end)
-		button("AddLayer", "+", 364, 68, 36, function()
-			self:addLayer()
-		end)
-		local name = tool.field(
-			panel,
-			"LayerName",
-			"Layer 1",
-			UDim2.fromOffset(12, 100),
-			UDim2.fromOffset(250, 25)
+		end
+
+		self.mode = mode
+		self:status(
+			mode == "Draw" and "Drag in the view to draw. Esc puts the pencil down."
+				or mode == "Erase" and "Click a stroke to erase it. Esc puts the pencil down."
+				or mode == "Select" and "Click a drawing, then drag to move it. Esc puts the pencil down."
+				or "Pick a tool to start: Z draws, O erases, Esc puts the pencil down."
 		)
-		self.fields.LayerName = name
-		table.insert(
-			self.connections,
-			name.FocusLost:Connect(function()
-				self:run(function()
-					self:commit("Rename drawing layer", function(doc)
-						local l = ensure(doc)
-						l.name = name.Text
-					end)
-				end)
-				self:refresh()
-			end)
-		)
-		button("DeleteLayer", "DELETE LAYER", 270, 100, 130, function()
-			self:commit("Delete drawing layer", function(doc)
-				local l = ensure(doc)
-				table.remove(doc.layers, table.find(doc.layers, l))
-			end)
-		end)
-		button("Visibility", "VISIBLE", 12, 134, 100, function()
-			self:commit("Toggle drawing visibility", function(doc)
-				local l = layerOf(doc)
-				assert(l, "Add a layer first")
-				l.visible = not l.visible
-			end)
-		end)
-		button("Lock", "UNLOCKED", 120, 134, 116, function()
-			self:commit("Toggle drawing lock", function(doc)
-				local l = layerOf(doc)
-				assert(l, "Add a layer first")
-				l.locked = not l.locked
-			end)
-		end)
-		field("LayerOpacity", "Layer opacity %", 248, 132, 152, 100, 0, 100, function(n)
-			self:commit("Drawing layer opacity", function(doc)
-				ensure(doc).opacity = n / 100
-			end)
-		end)
-		self.playhead = label("Playhead", "", 12, 184, 388)
-		self.exposures = tool.make("ScrollingFrame", panel, "DrawingFrames", {
-			Position = UDim2.fromOffset(12, 212),
-			Size = UDim2.fromOffset(388, 34),
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-			CanvasSize = UDim2.new(),
-			ScrollBarThickness = 3,
-			ScrollingDirection = Enum.ScrollingDirection.Y,
-		})
-		self.exposures:SetAttribute("ThemeBg", "Top")
-		local drawingBorder = tool.make("UIStroke", self.exposures, "Outline", { Thickness = 1 })
-		drawingBorder:SetAttribute("ThemeStrk", "Strk")
-		button("Blank", "+ BLANK", 12, 254, 124, function()
-			self:newKey(false)
-		end)
-		button("Duplicate", "DUPLICATE", 144, 254, 124, function()
-			self:newKey(true)
-		end)
-		button("DeleteDrawing", "DELETE DRAWING", 276, 254, 124, function()
-			self:deleteKey()
-		end)
-		field("StartFrame", "Start frame", 12, 290, 124, 0, 0, 1000000, function(n)
-			self:commit("Move drawing frame", function(doc)
-				local l = ensure(doc)
-				local k = current(l, false)
-				assert(k, "No drawing selected")
-				k.frame = n
-				table.sort(l.keys, function(a, b)
-					return a.frame < b.frame
-				end)
-			end)
-			self:seek(n)
-		end, true)
-		field("Duration", "Duration (frames)", 144, 290, 124, 12, 1, 1000000, function(n)
-			self.duration = n
-			local l = layerOf(get())
-			if l and current(l, false) then
-				self:commit("Drawing duration", function(doc)
-					current(ensure(doc), false).duration = n
-				end)
-			end
-		end, true)
-		button("Space", "WORLD", 276, 310, 124, function()
-			self.brush.space = cycle({ "World", "Camera" }, self.brush.space)
-			self:status(
-				"Placement affects new strokes. Camera drawings follow the cutscene camera."
-			)
-		end)
-		field("Depth", "Drawing depth", 12, 348, 124, self.depth, 0.1, 10000, function(n)
-			self.depth = n
-		end)
-		field("Width", "Width (studs)", 144, 348, 124, self.brush.width, 0.001, 100, function(n)
-			self.brush.width = n
-		end)
-		field("Opacity", "Opacity %", 276, 348, 124, 100, 0, 100, function(n)
-			self.brush.opacity = n / 100
-		end)
-		field("Smooth", "Smoothing %", 12, 404, 124, 35, 0, 100, function(n)
-			self.smoothing = n
-		end)
-		field("TaperStart", "Start taper %", 144, 404, 124, 0, 0, 100, function(n)
-			self.brush.taperStart = n / 100
-		end)
-		field("TaperEnd", "End taper %", 276, 404, 124, 0, 0, 100, function(n)
-			self.brush.taperEnd = n / 100
-		end)
-		local ramp = tool.make("TextButton", panel, "GradientPreview", {
-			Text = "",
-			AutoButtonColor = false,
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-		})
-		self.gradient = tool.make("UIGradient", ramp, "Gradient", {})
-		self.colorAnchor = ramp
-		table.insert(
-			self.connections,
-			ramp.Activated:Connect(function()
-				local brush = self.brush
-				local value = {
-					stops = {},
-					positions = {},
-					alphas = {},
-					rot = brush.angle,
-					mode = brush.gradient,
-				}
-				for _, stop in brush.stops do
-					table.insert(value.stops, stop.color)
-					table.insert(value.positions, stop.at)
-					table.insert(value.alphas, stop.alpha)
-				end
-
-				if
-					#value.stops == 2
-					and value.stops[1] == value.stops[2]
-					and value.alphas[1] == value.alphas[2]
-				then
-					value.stops = { value.stops[1] }
-					value.positions = { 0 }
-					value.alphas = { value.alphas[1] }
-				end
-
-				picker.open(refs, ramp, value, function(result)
-					if self.brush ~= brush then
-						return
-					end
-
-					local stops = {}
-					for i, c in result.stops do
-						table.insert(
-							stops,
-							{ at = result.positions[i], color = c, alpha = result.alphas[i] }
-						)
-					end
-
-					if #stops == 1 then
-						table.insert(
-							stops,
-							{ at = 1, color = stops[1].color, alpha = stops[1].alpha }
-						)
-					end
-
-					brush.stops = stops
-					brush.angle = result.rot or 0
-					brush.gradient = result.mode or "Path"
-					self.stop = 1
-					self:refresh()
-				end, {
-					drawing = true,
-					commitOnDone = true,
-					alive = function()
-						return self.visible and self.panel ~= nil and self.brush == brush
-					end,
-				})
-			end)
-		)
-		field("Reveal", "Draw-on (frames)", 12, 648, 124, 0, 0, 1000000, function(n)
-			self.brush.reveal = n
-		end, true)
-		field("FadeIn", "Fade in (frames)", 144, 648, 124, 0, 0, 1000000, function(n)
-			self.brush.fadeIn = n
-		end, true)
-		field("FadeOut", "Fade out (frames)", 276, 648, 124, 0, 0, 1000000, function(n)
-			self.brush.fadeOut = n
-		end, true)
-		button("ApplyStroke", "APPLY TO STROKE", 12, 708, 190, function()
-			self:applyBrush(false)
-		end)
-		button("ApplyDrawing", "APPLY TO DRAWING", 210, 708, 190, function()
-			self:applyBrush(true)
-		end)
-		button("FitTimeline", "FIT TIMELINE TO CONTENT", 12, 784, 388, function()
-			if refs.State.Timeline.FitTimeline then
-				refs.State.Timeline:FitTimeline()
-			end
-		end)
-		self.statusLabel = label(
-			"Status",
-			self.message or "Choose Draw, then drag in the viewport. All edits support Undo.",
-			12,
-			824,
-			388,
-			48
-		)
-
 		self:refresh()
-		self:layout()
+	end
+
+	function self:setShape(shape)
+		self.shape = shape
+		self:refresh()
+	end
+
+	function self:setSpace(space)
+		self.brush.space = space
+		self:status("New strokes use " .. (space == "Camera" and "screen space: they stay on the camera." or "world space: they stay in the scene."))
+		self:refresh()
+	end
+
+	function self:setLayer(id)
+		self:cancel()
+		self.layer = id
+		self:refresh()
+	end
+
+	local function layerById(doc, id)
+		for index, layer in doc.layers do
+			if layer.id == id then
+				return layer, index
+			end
+		end
+
+		return nil
+	end
+
+	function self:toggleLayerVisible(id)
+		self:commit("Toggle drawing visibility", function(doc)
+			local layer = assert(layerById(doc, id), "That layer no longer exists")
+			layer.visible = not layer.visible
+		end)
+	end
+
+	function self:toggleLayerLock(id)
+		self:commit("Toggle drawing lock", function(doc)
+			local layer = assert(layerById(doc, id), "That layer no longer exists")
+			layer.locked = not layer.locked
+		end)
+	end
+
+	function self:renameLayer(name)
+		name = string.gsub(tostring(name or ""), "^%s*(.-)%s*$", "%1")
+		assert(#name > 0 and #name <= 96, "Layer names need 1-96 characters")
+		self:commit("Rename drawing layer", function(doc)
+			ensure(doc).name = name
+		end)
+	end
+
+	function self:setLayerOpacity(percent)
+		self:commit("Drawing layer opacity", function(doc)
+			ensure(doc).opacity = math.clamp(percent, 0, 100) / 100
+		end)
+	end
+
+	function self:deleteLayer()
+		self:commit("Delete drawing layer", function(doc)
+			local layer = ensure(doc)
+			table.remove(doc.layers, table.find(doc.layers, layer))
+			self.layer = doc.layers[1] and doc.layers[1].id or nil
+		end)
+	end
+
+	function self:jump(direction)
+		local layer = layerOf(get())
+		assert(layer and #layer.keys > 0, "This layer has no drawings yet")
+		local at = frame()
+		local target
+		if direction > 0 then
+			for _, key in layer.keys do
+				if key.frame > at then
+					target = key.frame
+					break
+				end
+			end
+		else
+			for _, key in layer.keys do
+				if key.frame < at then
+					target = key.frame
+				end
+			end
+		end
+
+		assert(target, direction > 0 and "No later drawing on this layer" or "No earlier drawing on this layer")
+		self:seek(target)
+	end
+
+	function self:nudge(by)
+		self:seek(math.max(0, frame() + by))
+	end
+
+	function self:setHold(frames)
+		self.duration = frames
+		local layer = layerOf(get())
+		if layer and current(layer, false) then
+			self:commit("Drawing duration", function(doc)
+				current(ensure(doc), false).duration = frames
+			end)
+		else
+			self:refresh()
+		end
+	end
+
+	function self:moveKey(to)
+		self:commit("Move drawing frame", function(doc)
+			local layer = ensure(doc)
+			local key = current(layer, false)
+			assert(key, "No drawing at the playhead")
+			for _, other in layer.keys do
+				assert(other == key or other.frame ~= to, "A drawing already starts at frame " .. to)
+			end
+
+			key.frame = to
+			table.sort(layer.keys, function(a, b)
+				return a.frame < b.frame
+			end)
+		end)
+		self:seek(to)
+	end
+
+	function self:fitTimeline()
+		if refs.State.Timeline.FitTimeline then
+			refs.State.Timeline:FitTimeline()
+		end
+	end
+
+	function self:openColor(anchor)
+		local brush = self.brush
+		local value = {
+			stops = {},
+			positions = {},
+			alphas = {},
+			rot = brush.angle,
+			mode = brush.gradient,
+		}
+		for _, stop in brush.stops do
+			table.insert(value.stops, stop.color)
+			table.insert(value.positions, stop.at)
+			table.insert(value.alphas, stop.alpha)
+		end
+
+		if #value.stops == 2 and value.stops[1] == value.stops[2] and value.alphas[1] == value.alphas[2] then
+			value.stops = { value.stops[1] }
+			value.positions = { 0 }
+			value.alphas = { value.alphas[1] }
+		end
+
+		self.colorAnchor = anchor
+		picker.open(refs, anchor, value, function(result)
+			if self.brush ~= brush then
+				return
+			end
+
+			local stops = {}
+			for i, color in result.stops do
+				table.insert(stops, { at = result.positions[i], color = color, alpha = result.alphas[i] })
+			end
+
+			if #stops == 1 then
+				table.insert(stops, { at = 1, color = stops[1].color, alpha = stops[1].alpha })
+			end
+
+			brush.stops = stops
+			brush.angle = result.rot or 0
+			brush.gradient = result.mode or "Path"
+			self.stop = 1
+			self:refresh()
+			if self.onBrushChanged then
+				pcall(self.onBrushChanged, true)
+			end
+		end, {
+			drawing = true,
+			commitOnDone = true,
+			alive = function()
+				return self.visible and self.brush == brush
+			end,
+		})
+	end
+
+	function self:closeColor()
+		if self.colorAnchor and picker.isOpen(self.colorAnchor) then
+			picker.close(true)
+		end
 	end
 
 	function self:unmount()
-		self.onLayout = nil
 		self:cancel()
-		if
-			self.colorAnchor and picker.isOpen(self.colorAnchor)
-			or self.stopColorAnchor and picker.isOpen(self.stopColorAnchor)
-		then
-			picker.close(true)
-		end
-
-		for _, c in self.connections do
-			c:Disconnect()
+		self:closeColor()
+		for _, connection in self.connections do
+			connection:Disconnect()
 		end
 
 		table.clear(self.connections)
-		if self.panel then
-			self.panel:Destroy()
-			self.panel = nil
-		end
-
-		self.exposureDocument = nil
-		self.drawingRows = nil
-		self.exposureLayer = nil
-		self.exposureKey = nil
-		self.fields = nil
-		self.labels = nil
-		self.statusLabel = nil
-		self.colorAnchor = nil
 	end
 
 	function self:destroy()

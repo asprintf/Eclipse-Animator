@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -78,7 +86,7 @@ function audio.toggle(id, changed, options, owner)
 	sound.TimePosition = offset
 	sound.Volume = (data.Volume or 0.5) * gain
 	local elapsed = 0
-	session.connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+	session.connection = frameProbeConnect("audio:81", game:GetService("RunService").Heartbeat, function(dt)
 		if playing ~= session then
 			return
 		end

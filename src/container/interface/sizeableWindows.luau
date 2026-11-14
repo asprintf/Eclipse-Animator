@@ -1,9 +1,7 @@
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("container").requireModule)
-
 local motion = require("motion")
-
 local data = require("projectData")
 
 local defaultMinSize = Vector2.new(584, 137)

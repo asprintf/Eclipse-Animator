@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local FlipbookQuad = require(script.Parent.FlipbookQuad)
@@ -29,6 +37,9 @@ ParticleSnapshot.staticProperties = {
 	"Orientation",
 	"ZOffset",
 	"FlipbookLayout",
+	"FlipbookSizeX",
+	"FlipbookSizeY",
+	"FlipbookBlendFrames",
 	"FlipbookMode",
 	"FlipbookFramerate",
 	"FlipbookStartRandom",
@@ -768,7 +779,6 @@ function ParticleSnapshot:renderParticle(pool, source: ParticleEmitter, pair, pa
 	end
 end
 
-
 function ParticleSnapshot:getSquashedSize(size: number, squash: number): (number, number)
 	if squash > 0 then
 		return size / (1 + squash), size * (1 + squash)
@@ -788,12 +798,14 @@ function ParticleSnapshot:showQuad(pair, source: ParticleEmitter, particle, posi
 	end
 
 	local progress = particle.progress
-	local size = ParticleSnapshot.evaluateNumber(source.Size, progress) * 2
+	local size = ParticleSnapshot.evaluateNumber(source.Size, progress)
 	local width, height = self:getSquashedSize(size, ParticleSnapshot.evaluateNumber(source.Squash, progress))
+	local gridX, gridY = FlipbookQuad.getGridDimensions(source)
 
 	quad:show({
 		texture = source.Texture,
-		grid = FlipbookQuad.getGridSize(source),
+		gridX = gridX,
+		gridY = gridY,
 		frame = FlipbookQuad.getFrameIndex(source, particle.age, particle.life, particle.flipbookSeed),
 		color = ParticleSnapshot.evaluateColor(source.Color, progress),
 		transparency = math.clamp(ParticleSnapshot.evaluateNumber(source.Transparency, progress), 0, 1),
@@ -825,7 +837,7 @@ function ParticleSnapshot:bindFacing()
 		return
 	end
 
-	self.facingConnection = runService.Heartbeat:Connect(function()
+	self.facingConnection = frameProbeConnect("ParticleSnapshot:833", runService.Heartbeat, function()
 		local camera = workspace.CurrentCamera
 
 		if next(self.activeQuads) == nil then

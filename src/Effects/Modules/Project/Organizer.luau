@@ -18,6 +18,7 @@ function Organizer.new(project: Instance)
 	self.owners = {}
 	self.members = {}
 	self.anchors = {}
+	self.knownParents = setmetatable({}, { __mode = "k" })
 
 	self:load()
 
@@ -150,6 +151,42 @@ function Organizer:load()
 			if not self.owners[member] then
 				self.owners[member] = record
 			end
+		end
+	end
+
+	self:releaseMoved()
+end
+
+function Organizer:releaseMoved()
+	for record, members in self.members do
+		local changed = false
+
+		for index = #members, 1, -1 do
+			local member = members[index]
+			local known = self.knownParents[member]
+
+			if known ~= nil and known ~= member.Parent and not self:isFolder(member) then
+				table.remove(members, index)
+
+				if self.owners[member] == record then
+					self.owners[member] = nil
+				end
+
+				self.knownParents[member] = nil
+				changed = true
+			end
+		end
+
+		if changed then
+			self:write(record)
+		end
+	end
+
+	table.clear(self.knownParents)
+
+	for member in self.owners do
+		if not self:isFolder(member) then
+			self.knownParents[member] = member.Parent
 		end
 	end
 end

@@ -1,9 +1,7 @@
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("container").requireModule)
-
 local coreGui = game:GetService("CoreGui")
-
 local config = require("config")
 
 local ui = {}
@@ -109,6 +107,9 @@ local function resolve(eclipseScript: Instance)
 	ui.ProjectNameTextBox.PlaceholderText = "Eclipse Animation"
 	ui.ProjectNameTextBox.ClearTextOnFocus = false
 
+	if ui.AddRigButton then
+		require("theme").setToolbarRole(ui.AddRigButton, "AddBtn")
+	end
 	local header = animatorFrames.Main.Content.LeftDiv.TopContainer
 	header.LeftDiv.AutomaticSize = Enum.AutomaticSize.None
 	header.LeftDiv.Size = UDim2.new(0, 80, 1, 0)

@@ -12,7 +12,7 @@ function poseSpace.getRigScale(rig: Instance?): number
 	if rig and rig:IsA("Model") then
 		for _, property in propertiesModule.list(rig, true) do
 			if property.PropertyId == "Scale" then
-				return property.DefaultValue
+				return propertiesModule.scaleBasis(property)
 			end
 		end
 

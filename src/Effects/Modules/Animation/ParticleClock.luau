@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local configuration = require(script.Parent.Parent.Utility.configuration)
@@ -218,10 +226,10 @@ function ParticleClock:start(emitters: { ParticleEmitter })
 	self.lastTarget = nil
 	self.lastAdvance = 0
 	self.frozenValid = false
-	self.connection = runService.Heartbeat:Connect(function()
+	self.connection = frameProbeConnect("ParticleClock:221", runService.Heartbeat, function()
 		self:update()
 	end)
-	self.renderConnection = runService.RenderStepped:Connect(function(deltaTime)
+	self.renderConnection = frameProbeConnect("ParticleClock:224", runService.RenderStepped, function(deltaTime)
 		self.snapshot:setFrameTime(deltaTime)
 	end)
 end

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -503,7 +511,7 @@ function subtitles.init(options)
 			end
 		end)
 	)
-	table.insert(connections, game:GetService("RunService").RenderStepped:Connect(subtitles.step))
+	table.insert(connections, frameProbeConnect("subtitles:506", game:GetService("RunService").RenderStepped, subtitles.step))
 	table.insert(connections, options.ScreenGui.Destroying:Once(subtitles.destroy))
 	table.insert(connections, options.Plugin.Unloading:Once(subtitles.destroy))
 	table.insert(

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -151,7 +159,7 @@ end
 function handles.init(options)
 	handles.destroy()
 	refs = options
-	connection = game:GetService("RunService").RenderStepped:Connect(handles.step)
+	connection = frameProbeConnect("markerHandles:154", game:GetService("RunService").RenderStepped, handles.step)
 	options.Plugin.Unloading:Once(handles.destroy)
 	options.ScreenGui.Destroying:Once(handles.destroy)
 end

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -1213,7 +1221,6 @@ function window.open(track, id)
 		syncing = false
 	end
 
-	 
 	local pageGeometry = setmetatable({}, { __mode = "k" })
 	layout = function()
 		if current.closed then
@@ -1318,7 +1325,7 @@ function window.open(track, id)
 	local elapsed = 0
 	table.insert(
 		current.connections,
-		game:GetService("RunService").RenderStepped:Connect(function(dt)
+		frameProbeConnect("subtitleEditor:1321", game:GetService("RunService").RenderStepped, function(dt)
 			if current.closed then
 				return
 			end

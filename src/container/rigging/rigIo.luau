@@ -663,6 +663,41 @@ function storage.prepareRead(sequence, budget)
 	return nil
 end
 
+local function retargetScaleLayers(sequence, rig, raw, budget)
+	if not rig:IsA("Model") or rig.Parent == game then return end
+	local node = sequence:FindFirstChild("EclipseProperties")
+	if not node then return end
+	local ok, saved = pcall(function()
+		return document.unpackArchive(dataModule.read(node), budget)
+	end)
+	if not ok or type(saved) ~= "table" or type(saved.tracks) ~= "table" then return end
+	local sourceDefault
+	for _, row in saved.tracks do
+		if type(row) == "table" and row.id == "Scale" then
+			sourceDefault = row.default
+			break
+		end
+	end
+	if typeof(sourceDefault) ~= "number" or sourceDefault <= 0 or sourceDefault >= math.huge then return end
+	local properties = require("properties")
+	for _, motor in properties.list(rig, true, true) do
+		if motor.PropertyId ~= "Scale" then continue end
+		local ratio = motor.DefaultValue / sourceDefault
+		if ratio == 1 or ratio <= 0 or ratio >= math.huge or ratio ~= ratio then return end
+		local function values(key)
+			if typeof(key.PropertyValue) == "number" then key.PropertyValue *= ratio end
+			if key.PhysicsLead then values(key.PhysicsLead) end
+		end
+		for _, layer in raw.AnimationLayers.layers do
+			for _, key in layer.keys[motor] or {} do
+				require("poseSpace").retargetKey(key, ratio)
+				values(key)
+			end
+		end
+		return
+	end
+end
+
 function storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 	local node = sequence:FindFirstChild(nameValue)
 	if not node then
@@ -686,6 +721,7 @@ function storage.read(sequence, rig, timeline, budget, prepared, targetPivot)
 	local raw = timeline:GetState()
 	raw._LayerLoadActive = raw._LayerLoadActive or {}
 	raw._LayerLoadActive[rig] = active
+	retargetScaleLayers(sequence, rig, raw, budget)
 	local propertiesModule = require("properties")
 	local placement = propertiesModule.shift(sequence)
 	if placement then

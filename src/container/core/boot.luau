@@ -176,6 +176,7 @@ local function start(plugin: any, eclipseScript: Instance, launcher)
 	ui.resolve(eclipseScript)
 
 	local function shutdown()
+		pcall(helperMenu.destroy)
 		pcall(pluginShell.destroy)
 		pcall(function()
 			if state.CameraPreview then

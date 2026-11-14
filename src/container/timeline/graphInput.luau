@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local motion = require("motion")
@@ -512,7 +520,7 @@ return function(Timeline)
 			timelineState._TimelineInputBound = true
 
 			local scrollConnection
-			scrollConnection = runService.Heartbeat:Connect(function(dt)
+			scrollConnection = frameProbeConnect("graphInput:515", runService.Heartbeat, function(dt)
 				local root = self.refs.PluginGui
 				if root and not root.Parent then
 					scrollConnection:Disconnect()

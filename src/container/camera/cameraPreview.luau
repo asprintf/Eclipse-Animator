@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -14,6 +22,8 @@ local visibility = require("visibility")
 local selectionService = game:GetService("Selection")
 local sceneModule = require("environment")
 local chrome = require("chrome")
+local framing = require("cameraFraming")
+local framingSettings = {}
 local surface = require("surface")
 local sizeable = require("sizeableWindows")
 local fx = require("windowFx")
@@ -70,7 +80,7 @@ local previewPlaying = false
 local titleState = {}
 
 local function maskTransparency()
-	return 1 - (preferences.get("CameraPreviewMaskOpacity") or 45) / 100
+	return 1 - (preferences.get("CameraPreviewMaskOpacity") or 65) / 100
 end
 
 local function make(class, parent, name, properties)
@@ -998,8 +1008,8 @@ function preview.setDocked(enabled)
 					true,
 					560,
 					390,
-					460,
-					230
+					180,
+					190
 				)
 			)
 		end)
@@ -1164,7 +1174,7 @@ function preview.fitSize(width, height)
 		return UDim2.fromScale(1, 1)
 	end
 
-	local ratio = 1920 / 1080
+	local ratio = framing.ratio(framingSettings)
 	if width / height > ratio then
 		return UDim2.fromScale(height * ratio / width, 1)
 	end
@@ -1173,20 +1183,7 @@ function preview.fitSize(width, height)
 end
 
 function preview.frameGeometry(width, height, fov, fit)
-	fov = cameraRig.clamp(fov)
-	if width <= 0 or height <= 0 or not fit then
-		return 1, 1, fov
-	end
-
-	local size = preview.fitSize(width, height)
-	local x, y = size.X.Scale * 0.92, size.Y.Scale * 0.92
-	local tangent = math.tan(math.rad(fov) * 0.5)
-	local minimumHeight = tangent / math.tan(math.rad(120) * 0.5)
-	if y < minimumHeight then
-		x, y = x * minimumHeight / y, minimumHeight
-	end
-
-	return x, y, math.deg(2 * math.atan(tangent / y))
+	return framing.geometry(width, height, cameraRig.clamp(fov), fit, framing.ratio(framingSettings))
 end
 
 local layoutState
@@ -1203,18 +1200,21 @@ local function layoutView()
 		and layoutState.size == size
 		and layoutState.authored == authoredPreviewFov
 		and layoutState.fitted == fitted
+		and layoutState.ratio == framing.ratio(framingSettings)
 	then
 		return layoutState.fov
 	end
 
-	local x, y, fov = preview.frameGeometry(size.X, size.Y, authoredPreviewFov, fitted)
+	local x, y, fov, height = preview.frameGeometry(size.X, size.Y, authoredPreviewFov, fitted)
 	layoutState = {
 		viewport = viewport,
+		ratio = framing.ratio(framingSettings),
 		size = size,
 		authored = authoredPreviewFov,
 		fitted = fitted,
 		fov = fov,
 	}
+	viewport.Size = UDim2.fromScale(1, height)
 	previewGate.Size = UDim2.fromScale(x, y)
 	local left, top = math.max(0, (1 - x) * 0.5), math.max(0, (1 - y) * 0.5)
 	local layouts = {
@@ -1263,6 +1263,36 @@ function preview.finishViewRotation(cancel)
 	return viewRotate and viewRotate.finish(cancel)
 end
 
+function preview.hasBoneTarget()
+	if not full or preview.isViewRotating() then
+		return false
+	end
+
+	local state = refs.State
+	local bone = state.Axis and state.Axis:GetSelectedBone()
+	if not bone or not bone.Parent or not state.currentRig then
+		return false
+	end
+
+	if cameraRig.isRig(state.currentRig) then
+		local part = state.Rig:GetPartFromBone(state.currentRig, bone)
+		return part ~= nil and not cameraRig.isFov(state.Rig:GetMotorForPart(state.currentRig, part))
+	end
+
+	return true
+end
+
+function preview.hasTransformSelection()
+	if not full or preview.isViewRotating() then
+		return false
+	end
+	local state = refs.State
+	return preview.hasBoneTarget()
+		or state.PropertyGizmo and state.PropertyGizmo.hasTarget()
+		or state.EffectHandles and state.EffectHandles.hasTarget()
+		or require("sceneSync").hasTarget()
+end
+
 function preview.fullInput(input)
 	if not full or not viewRotate then
 		return false
@@ -1276,6 +1306,10 @@ function preview.fullInput(input)
 	local shortcuts = require("shortcuts")
 	local rotate = shortcuts.matches("ToggleBlenderGrab", input)
 	local fov = shortcuts.matches("StartBlenderRotate", input)
+	if (rotate or fov) and preview.hasTransformSelection() then
+		return false
+	end
+
 	if rotate or fov then
 		local axis = refs.State.Axis
 		if
@@ -1299,7 +1333,6 @@ function preview.fullInput(input)
 			end
 
 			viewRotate.finish(false)
-			preview.setLinked(true)
 			return controls.begin(cameraRig.motor(full.rig, "FovPart"), "view")
 		end
 
@@ -1337,6 +1370,7 @@ function preview.exitFull(fromVisibility)
 
 	full = nil
 	refs.State.CameraPoseMode = nil
+	refs.State.CameraAnimatorVisible = nil
 	refs.State.CameraBonesHidden = nil
 	previous.view.stop()
 	local restoring = refs.State.ignoreSelectionChanged
@@ -1393,10 +1427,12 @@ function preview.toggleFull()
 	refs.State.CameraPoseMode = true
 	refs.State.CameraBonesHidden = full.hidden or preferences.get("ShowBonesInCamera") == false
 	visibility.setHidden(true, true)
-	local restoring = refs.State.ignoreSelectionChanged
-	refs.State.ignoreSelectionChanged = true
-	selectionService:Set({})
-	refs.State.ignoreSelectionChanged = restoring
+	if not preview.hasTransformSelection() then
+		local restoring = refs.State.ignoreSelectionChanged
+		refs.State.ignoreSelectionChanged = true
+		selectionService:Set({})
+		refs.State.ignoreSelectionChanged = restoring
+	end
 	if
 		not full.view.step(
 			refs.State.CameraControls
@@ -1640,11 +1676,16 @@ function preview.open()
 
 		inputField.Text = tostring(static)
 	end)
+	framing.controls(frame, chrome, framingSettings, function(settings, ratioChanged)
+		data.setSetting("CameraFramingV1", settings)
+		if ratioChanged and not fitted then preview.toggleFit() end
+		layoutView()
+	end, 232)
 	local well = make("Frame", frame, "View", {
 		BackgroundColor3 = Color3.fromRGB(5, 9, 11),
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(8, 70),
-		Size = UDim2.new(1, -16, 1, -78),
+		Position = UDim2.fromOffset(8, 68),
+		Size = UDim2.new(1, -16, 1, -76),
 		ZIndex = 223,
 		ClipsDescendants = true,
 	})
@@ -1664,7 +1705,7 @@ function preview.open()
 		ZIndex = 225,
 	})
 	make("UIStroke", previewGate, "Outline", {
-		Color = Color3.fromRGB(235, 232, 217),
+		Color = Color3.new(1, 1, 1),
 		Thickness = 1,
 		Transparency = 0.15,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -1916,6 +1957,7 @@ updateView = function(cameras)
 		local cf, renderFov, _, effectFov, effectView = cameraRig.renderFrame(rig, fov)
 		authoredPreviewFov = renderFov
 		scene.setHideAccessories(accessoryState and accessoryState.hidden)
+		scene.setShowDecals(framingSettings.decals ~= false)
 		local viewFov = layoutView()
 		scene.update(cf, viewFov, refs.State.getAllRigs())
 		if not effectPreview then
@@ -1997,10 +2039,6 @@ function preview.syncCamera(dt)
 		updateView()
 	end
 
-	 
-	 
-	 
-	 
 	if not full then
 		return
 	end
@@ -2023,6 +2061,7 @@ function preview.init(options)
 	end
 
 	refs = options
+	framingSettings = readCompositionSetting("CameraFramingV1", {})
 	composition = normalizeComposition(readCompositionSetting("EclipseCompositionGridV1", {}))
 	if composition.kind == "Custom Image" and composition.image == "" then
 		composition.kind = "Thirds"
@@ -2093,19 +2132,66 @@ function preview.init(options)
 		Visible = false,
 		Active = false,
 	})
+	local hintBottom = boneHint.Position
+	local hintStep = UDim2.fromOffset(0, 22)
+	local hintScale
+	local uiHint = make("TextLabel", overlay, "CameraUIHint", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = hintBottom - hintStep,
+		Size = UDim2.fromOffset(350, 22),
+		TextSize = 13,
+		Font = Enum.Font.Code,
+		TextColor3 = Color3.fromRGB(180, 180, 180),
+		TextTransparency = 0.35,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Visible = false,
+		Active = false,
+	})
+	boneHint:SetAttribute("ThemeTxt", "Txt")
+	uiHint:SetAttribute("ThemeTxt", "Txt")
+	local animatorHint = uiHint:Clone()
+	animatorHint.Name = "CameraAnimatorHint"
+	animatorHint.Parent = overlay
+	local exitHint = uiHint:Clone()
+	exitHint.Name = "CameraExitHint"
+	exitHint.Parent = overlay
+	local function colorHints()
+		theme.applyInstance(exitHint)
+		theme.applyInstance(animatorHint)
+		theme.applyInstance(boneHint)
+		theme.applyInstance(uiHint)
+	end
+	colorHints()
+	table.insert(lifetime, { Disconnect = theme.onChanged(colorHints) })
 	screenGrid = preview.grid(overlay, "CameraCompositionGrid", 1)
 	screenGrid.Visible = false
-	local connection = runService.RenderStepped:Connect(function(dt)
+	local connection = frameProbeConnect("cameraPreview:2113", runService.RenderStepped, function(dt)
 		local active = refs.Active()
-		boneHint.Visible = full ~= nil
-			and refs.ScreenGui.Enabled
-			and not refs.State.CameraBonesHidden
-		if boneHint.Visible then
-			local chord = require("shortcuts").format("TogglePresentation")
-			boneHint.Text = chord
-				.. (refs.State.CameraBonesHidden and " to show bones" or " to hide bones")
+		local shortcuts = require("shortcuts")
+		local showing = full ~= nil and refs.ScreenGui.Enabled
+		if showing then
+			local scale = refs.ScreenGui:FindFirstChildOfClass("UIScale")
+			local factor = scale and scale.Scale or 1
+			if factor ~= hintScale then
+				hintScale = factor
+				hintBottom = UDim2.new(1, -math.ceil(124 * factor), 1, -math.ceil(14 * factor))
+			end
 		end
-
+		local bottom = hintBottom
+		local function hint(label, action, caption, enabled)
+			local chord = if showing and not refs.State.HUDHidden and enabled then shortcuts.format(action) else ""
+			label.Visible = chord ~= "" and chord ~= "Unbound"
+			if label.Visible then
+				label.Position = bottom
+				label.Text = chord .. caption
+				bottom -= hintStep
+			end
+		end
+		hint(exitHint, "CycleCamera", " to exit camera mode", true)
+		hint(boneHint, "TogglePresentation", " to hide bones", not refs.State.CameraBonesHidden)
+		hint(uiHint, "ToggleHUD", " to hide UI", true)
+		hint(animatorHint, "CameraAnimator", if refs.State.CameraAnimatorVisible then " to hide animator" else " to show animator", true)
 		local cameras
 		if full then
 			viewRotate.step(full.rig, dt)

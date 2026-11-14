@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -141,6 +149,7 @@ local function posingRoot(root)
 		or root.Name == "_EclipseAnimator_DragGuides"
 		or root:GetAttribute("EclipseAnimator_BonesFolder") == true
 		or root:GetAttribute("EclipseArmatureBone") == true
+		or root:GetAttribute("EclipsePropertyGizmo") == true
 end
 
 function visibility.watch(root, gui)
@@ -167,7 +176,14 @@ function visibility.watch(root, gui)
 	end
 
 	if gui then
+		local animator = stateModule.CameraAnimatorVisible and require("ui").AnimatorFrame
 		local function child(item)
+			if animator == item then return end
+			if animator and animator:IsDescendantOf(item) then
+				for _, nested in item:GetChildren() do child(nested) end
+				table.insert(connections, item.ChildAdded:Connect(child))
+				return
+			end
 			if item:IsA("GuiObject") then
 				hideProperty(item, "Visible", false)
 			else
@@ -303,6 +319,7 @@ function visibility.setHidden(hidden, refresh)
 				or item:GetAttribute("EclipseAnimator_BonesFolder") == true
 				or item:GetAttribute("EclipseCameraDisplay") == true
 				or item:GetAttribute("EclipseArmatureBone") == true
+				or item:GetAttribute("EclipsePropertyGizmo") == true
 				or cameraRig.isRig(item)
 			then
 				visibility.watch(item)
@@ -355,7 +372,7 @@ function visibility.setHidden(hidden, refresh)
 		do
 			if controller and controller.presentationWidget then
 				local panel = controller.presentationWidget()
-				if panel then
+				if panel and not (controller == stateModule.AnimatorDock and stateModule.CameraAnimatorVisible) then
 					hideProperty(panel, "Enabled", false)
 				end
 			end
@@ -474,7 +491,9 @@ function visibility.toggleHUD()
 	if stateModule.LimbPointSetupActive then
 		return
 	end
-	if stateModule.PresentationHidden then
+	local camera = stateModule.CameraPreview
+	local cameraView = camera ~= nil and camera.isFull ~= nil and camera.isFull()
+	if stateModule.PresentationHidden and not cameraView then
 		visibility.setHidden(false)
 	end
 
@@ -553,6 +572,11 @@ function visibility.input(input, heldKeys)
 	local camera = stateModule.CameraPreview
 	local action
 	if camera and camera.isFull() and shortcuts.matches("Cancel", input, modifiers) then
+		local pencil = stateModule.GreasePencil
+		if pencil and pencil.claimsCancel and pencil.claimsCancel(input) then
+			return false
+		end
+
 		if
 			stateModule.Axis
 			and (
@@ -567,6 +591,12 @@ function visibility.input(input, heldKeys)
 		action = camera.isViewRotating() and function()
 			camera.finishViewRotation(true)
 		end or camera.exitFull
+	elseif camera and camera.isFull() and shortcuts.matches("CameraAnimator", input, modifiers) then
+		action = function()
+			if stateModule.HUDHidden then visibility.setHUDHidden(false) end
+			stateModule.CameraAnimatorVisible = not stateModule.CameraAnimatorVisible
+			visibility.setHidden(true, true)
+		end
 	elseif camera and camera.isFull() and shortcuts.matches("TogglePlayback", input, modifiers) then
 		action = camera.togglePlayback
 	elseif (stateModule.PresentationHidden or stateModule.HUDHidden) and shortcuts.matches("TogglePlayback", input, modifiers) then
@@ -645,7 +675,7 @@ function visibility.init(plugin, screen, helpers)
 	)
 	table.insert(
 		permanent,
-		game:GetService("RunService").Heartbeat:Connect(function()
+		frameProbeConnect("visibility:657", game:GetService("RunService").Heartbeat, function()
 			for key, since in keyLatch do
 				if not native:IsKeyDown(key) and os.clock() - since > 0.12 then
 					keyLatch[key] = nil
@@ -664,6 +694,7 @@ function visibility.init(plugin, screen, helpers)
 				{
 					"TogglePresentation",
 					"ToggleHUD",
+					"CameraAnimator",
 					"CycleCamera",
 					"ToggleCameraView",
 					"TogglePlayback",

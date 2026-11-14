@@ -87,7 +87,7 @@ function Field:getLabelText(): string
 	return self.descriptor.label or self.descriptor.id or ""
 end
 
-function Field:commit(value, final: boolean?, component: string?)
+function Field:commit(value, final: boolean?, component: string?, typed: number?)
 	self.value = value
 
 	if not component then
@@ -100,7 +100,7 @@ function Field:commit(value, final: boolean?, component: string?)
 	local handler = self.descriptor.onChange
 
 	if handler then
-		handler(value, final ~= false, component)
+		handler(value, final ~= false, component, typed)
 	end
 end
 
@@ -301,7 +301,9 @@ function ComponentField:bind()
 				return
 			end
 
-			self:commit(self:withComponent(self.value, component, self:snap(number)), true, component)
+			local typed = self:snap(number)
+
+			self:commit(self:withComponent(self.value, component, typed), true, component, typed)
 			self:display(self.value, self.mixed)
 		end)
 	end

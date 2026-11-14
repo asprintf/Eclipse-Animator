@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -324,7 +332,7 @@ function onionSkin:Toggle(recapture)
 
 	if not watcher then
 		local elapsed = 0
-		watcher = game:GetService("RunService").Heartbeat:Connect(function(dt)
+		watcher = frameProbeConnect("onionSkinStatic:327", game:GetService("RunService").Heartbeat, function(dt)
 			elapsed += dt
 			if elapsed < 0.1 then
 				return
@@ -874,7 +882,7 @@ function onionSkin:InitializeAutomatic()
 	local elapsed = 0
 	table.insert(
 		lifetime,
-		game:GetService("RunService").Heartbeat:Connect(function(dt)
+		frameProbeConnect("onionSkinStatic:877", game:GetService("RunService").Heartbeat, function(dt)
 			elapsed += dt
 			if elapsed < 0.03 then
 				return

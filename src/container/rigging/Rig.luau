@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local rigTraversal = require("rigTraversal")
@@ -1964,7 +1972,7 @@ function Rig:StartSelectionSync(currentRig)
 
 	self._lastObservedSelectedBone = self.refs.Axis and self.refs.Axis:GetSelectedBone() or nil
 
-	self._selectionSyncConn = runService.Heartbeat:Connect(function()
+	self._selectionSyncConn = frameProbeConnect("Rig:1967", runService.Heartbeat, function()
 		if not currentRig then
 			self:StopSelectionSync()
 			return
@@ -2848,7 +2856,15 @@ function Rig:_BuildRigHierarchy(rig, buildToken)
 			raw.DefaultPose[motor], raw.MotorByPart[motor.Part1], raw.ParentingDefaults[motor] = propertiesModule.encode(motor.DefaultValue), motor, true
 			trackIndexRef += 1
 			local row = self.refs.Timeline:CreateTrackRow(motor.Part1, trackIndexRef * 100, self.refs.UIHelpers.SanitizeName)
-			local item = initializeItem(rigTemplate:Clone(), "Smear", require("smearConfig").ICON, row, false, targetRig, "property")
+			local item = initializeItem(
+				rigTemplate:Clone(),
+				"Smear",
+				require("smearConfig").ICON,
+				row,
+				false,
+				targetRig,
+				"property"
+			)
 			item.linkedMotor, item.organizationKey, item.grandpa, item.smearTrack = motor, targetRig, item, true
 			item.disabled = motor:GetAttribute("EclipseDisabled") == true
 			item:_repaintDisable()

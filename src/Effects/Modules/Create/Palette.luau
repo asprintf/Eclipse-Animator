@@ -54,7 +54,6 @@ function Palette:createItem(id: string, order: number, grid: Frame)
 	self.context.icons:apply(button.Icon, item.icon)
 	button.Parent = grid
 
-
 	self:connect(button.Activated, function()
 		self.builder:add(id)
 	end)

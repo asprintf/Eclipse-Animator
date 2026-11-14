@@ -1,4 +1,19 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local shortcuts = require("shortcuts")
@@ -142,7 +157,8 @@ local function trash(session, item)
 			button,
 			settings and "Item settings"
 				or item.trackIsMaster and "Remove camera"
-				or item.smearTrack and "Remove smear" or "Remove folder"
+				or item.smearTrack and "Remove smear"
+				or "Remove folder"
 		)
 	end
 
@@ -933,8 +949,6 @@ local function paintDrop(session, point)
 		)
 	end
 
-	 
-	 
 	if target and require("afterimageBinding").validTarget(keyFor(target)) then
 		local onlyAfterimages = #drag.keys > 0
 		for _, key in drag.keys do
@@ -1038,7 +1052,7 @@ local function startDrag(session, point)
 
 	rig:RefreshSelectionFilter()
 	paintDrop(session, point)
-	session.render = runService.RenderStepped:Connect(function(dt)
+	session.render = frameProbeConnect("hierarchy:1042", runService.RenderStepped, function(dt)
 		if session.dead or not visible(rig.refs.RigListScroll) then
 			finishDrag(session, false)
 			return
@@ -1381,8 +1395,6 @@ function hierarchy.build(rig, baseItem, saved)
 		local targets = require("targets")
 		local targetModule = require("target")
 
-		 
-		 
 		for _, entry in natural do
 			if require("afterimageBinding").is(entry.key) then
 				entry.parent = require("afterimageBinding").naturalParent(
@@ -1851,7 +1863,7 @@ function hierarchy.build(rig, baseItem, saved)
 		end
 	end)
 	hierarchy.layout(rig)
-	connect(session, runService.RenderStepped, function()
+	connect(session, frameProbeSignal("hierarchy:1866", runService.RenderStepped), function()
 		if not session.dead then
 			stepLayout(session)
 		end

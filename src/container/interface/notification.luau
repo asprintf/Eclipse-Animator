@@ -167,8 +167,6 @@ local noticePreferences = {
 	["LEGACY ARMATURE ADDED"] = "NotifyImportSuccess",
 }
 
- 
- 
 function notification.message(value)
 	local text = tostring(value or "")
 	for _ = 1, 8 do

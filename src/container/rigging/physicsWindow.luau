@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -1383,7 +1391,7 @@ function windowValue.open()
 	local elapsed = 0
 	table.insert(
 		host.connections,
-		runService.Heartbeat:Connect(function(dt)
+		frameProbeConnect("physicsWindow:1386", runService.Heartbeat, function(dt)
 			elapsed += dt
 			if elapsed > 0.2 then
 				elapsed = 0

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -6,6 +14,7 @@ local http = game:GetService("HttpService")
 local runService = game:GetService("RunService")
 local selection = game:GetService("Selection")
 local codec = require("sceneCodec")
+local retarget = require("r15Retarget")
 local bones = require("bones")
 local rigExport = require("rigExport")
 local bridge = { ICON = "rbxassetid://83623854422962" }
@@ -220,6 +229,96 @@ local function allowed()
 	return selected
 end
 
+local function findItem(items, key, value)
+	for _, item in items do
+		if item[key] == value then
+			return item
+		end
+	end
+end
+
+local function normalized(name)
+	return (name:lower():gsub("[^%w]", ""))
+end
+
+local function matchRank(rig, object)
+	if object.kind ~= rig.kind then
+		return nil
+	end
+	if rig.kind == "camera" then
+		return 1
+	end
+	local bones = {}
+	for _, name in object.bones or {} do
+		local key = normalized(name)
+		bones[key] = (bones[key] or 0) + 1
+	end
+	for _, track in rig.tracks do
+		if bones[normalized(track.name)] ~= 1 then
+			return retarget.rigidMapping(rig, object) and 1 or nil
+		end
+	end
+	return #rig.tracks > 0 and 2 or nil
+end
+
+function bridge.suggestObject(rig, catalog, pairings)
+	if not rig then
+		return nil
+	end
+	local occupied = {}
+	for _, pair in pairings do
+		if pair.rig == rig.id then
+			return findItem(catalog, "name", pair.object)
+		end
+		occupied[pair.object] = true
+	end
+	local best, bestScore = nil, 0
+	for _, object in catalog do
+		local rank = not occupied[object.name] and matchRank(rig, object)
+		if rank then
+			local score = 4 * rank
+			if normalized(object.name) == normalized(rig.name) then
+				score += 2
+			elseif object.kind == "rig" and object.name:lower() == "armature" then
+				score += 1
+			end
+			if score > bestScore then
+				best, bestScore = object, score
+			elseif score == bestScore then
+				best = nil
+			end
+		end
+	end
+	return best
+end
+
+local function refreshRetargets()
+	for _, entry in bindings do
+		entry.rigidR6 = nil
+	end
+	for _, pair in pairs do
+		local entry = bindings[pair.rig]
+		if entry then
+			local rig = findItem(manifest.rigs, "id", pair.rig)
+			local object = findItem(objects, "name", pair.object)
+			entry.rigidR6 = retarget.rigidPlan(rig, object, pair, entry, codec.unpack)
+			if entry.rigidR6 and direction == "eclipse" then
+				direction, live = "blender", false
+				pendingTake, pendingKeys, pendingParts, pendingTransfer, partIndex = nil, nil, nil, nil, nil
+			end
+		end
+	end
+end
+
+local function importOnly()
+	for _, entry in bindings or {} do
+		if entry.rigidR6 then
+			return true
+		end
+	end
+	return false
+end
+
 function bridge.status()
 	return {
 		connected = session ~= nil,
@@ -230,6 +329,7 @@ function bridge.status()
 		live = live,
 		groupImportedKeys = groupImportedKeys,
 		direction = direction,
+		importOnly = session ~= nil and importOnly(),
 		pairs = pairs,
 		objects = objects,
 		rigs = manifest and manifest.rigs or {},
@@ -347,6 +447,7 @@ function bridge.connect()
 		session, context, manifest, bindings, ack = owner, start, data, targets, 0
 		memberCount = #refs.State.getAllRigs()
 		objects, pairs = result.objects or {}, result.pairs or {}
+		refreshRetargets()
 		message = "Connected - Blender " .. (result.version or "")
 	end)
 end
@@ -368,11 +469,12 @@ function bridge.pair(rig, object, mapping, units, automatic)
 			error("Choose a Blender object first, or click Auto.", 0)
 		end
 
+		local preset = retarget.rigidMapping(findItem(manifest.rigs, "id", rig), findItem(objects, "name", object))
 		local result = request("/pair", {
 			session = owner,
 			rig = rig,
 			object = object,
-			mapping = mapping,
+			mapping = mapping or preset,
 			units = units,
 			auto = automatic == true and object == nil,
 		})
@@ -382,6 +484,7 @@ function bridge.pair(rig, object, mapping, units, automatic)
 
 		pairs = result.pairs
 		objects = result.objects or objects
+		refreshRetargets()
 		for _, paired in pairs do
 			if paired.rig == rig then
 				message = "Paired " .. paired.object
@@ -402,6 +505,7 @@ function bridge.unpair(rig)
 		local result = request("/unpair", { session = owner, rig = rig })
 		if valid(owner) then
 			pairs = result.pairs
+			refreshRetargets()
 			message = "Pair removed"
 		end
 	end)
@@ -421,6 +525,7 @@ function bridge.mode(value, enabled)
 			"Leave Eclipse Live before enabling Blender Live."
 		)
 		assert(#pairs > 0 or not enabled, "pair a rig or camera first")
+		assert(value ~= "eclipse" or not importOnly(), "R6 to R15 pairing imports from Blender only.")
 		refs.Finalize()
 		if bridge.isFollowing() and (not enabled or value ~= "blender") then
 			refs.State.Timeline:GetState().Playing = false
@@ -454,6 +559,7 @@ function bridge.push()
 	local owner = session
 	operation(function()
 		assert(valid(owner) and #pairs > 0, "pair a rig or camera first")
+		assert(not importOnly(), "R6 to R15 pairing imports from Blender only.")
 		message = "Sampling Eclipse animation..."
 		changed()
 		refs.Finalize()
@@ -501,6 +607,7 @@ function bridge.syncBones(id)
 	local owner = session
 	operation(function()
 		assert(valid(owner) and bindings[id], "Choose a paired rig first.")
+		assert(not bindings[id].rigidR6, "The R15 rig already has its output joints.")
 		version += 1
 		live = false
 		request("/mode", { session = owner, direction = direction, live = false })
@@ -519,6 +626,7 @@ function bridge.syncBones(id)
 		end
 
 		pairs, objects = result.pairs, result.objects
+		refreshRetargets()
 		message = count > 0
 				and ("Added " .. count .. " output bones. Pairing updated; Live is off.")
 			or "Output bones are already in sync."
@@ -739,7 +847,7 @@ function bridge.init(options)
 	closing = false
 	refs = options
 	refs.State.BlenderBridge = bridge
-	connection = runService.Heartbeat:Connect(function()
+	connection = frameProbeConnect("blenderBridge:742", runService.Heartbeat, function()
 		if not session then
 			return
 		end

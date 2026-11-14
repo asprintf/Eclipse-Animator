@@ -76,22 +76,50 @@ function cleanup.owned(object)
 	return false
 end
 
+local candidateClasses = {
+	Model = true,
+	Folder = true,
+	Bone = true,
+	Part = true,
+	MeshPart = true,
+	WedgePart = true,
+	Decal = true,
+}
+
+local function excluded(object, scope)
+	local parent = object.Parent
+	while parent and parent ~= scope do
+		if parent.Name == "AnimSaves" or parent:IsA("KeyframeSequence") then
+			return true
+		end
+
+		parent = parent.Parent
+	end
+
+	return false
+end
+
 function cleanup.run(scope)
 	scope = scope or workspace
 	local targets = {}
-	for _, object in rigTraversal.descendants(scope) do
-		if not protected(object, scope) then
-			if object:IsA("Decal") then
-				local texture = object:GetAttribute("EclipseFaceOriginalTexture")
-				if object:GetAttribute("EclipseFaceCreated") == true then
+	for _, object in scope:GetDescendants() do
+		if not candidateClasses[object.ClassName] then
+			continue
+		end
+
+		if object.ClassName == "Decal" then
+			local texture = object:GetAttribute("EclipseFaceOriginalTexture")
+			local created = object:GetAttribute("EclipseFaceCreated") == true
+			if (created or type(texture) == "string") and not protected(object, scope) and not excluded(object, scope) then
+				if created then
 					table.insert(targets, object)
-				elseif type(texture) == "string" then
+				else
 					object.Texture = texture
 					object:SetAttribute("EclipseFaceOriginalTexture", nil)
 				end
-			elseif cleanup.owned(object) then
-				table.insert(targets, object)
 			end
+		elseif cleanup.owned(object) and not protected(object, scope) and not excluded(object, scope) then
+			table.insert(targets, object)
 		end
 	end
 

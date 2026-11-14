@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local shortcuts = require("shortcuts")
@@ -142,6 +150,10 @@ local function available()
 		and not refs.State.Timeline:GetState().Playing
 		and refs.ScreenGui.Enabled
 		and (refs.AnimatorFrame.Visible or refs.State.CameraPoseMode)
+end
+
+function gizmo.hasTarget()
+	return target ~= nil and target.Parent ~= nil and target.Rig.Parent ~= nil
 end
 
 function gizmo.isEditing()
@@ -774,11 +786,16 @@ local function step()
 		visual.CFrame = target.Rig:IsA("Attachment") and target.Rig.WorldCFrame
 			or tracks.readValue(target.Rig, "CFrame")
 		visual.Parent = camera
-		visual.CFrameHandle.Size = Vector3.new(
+		local markerSize = Vector3.new(
 			math.max(0.2, size.X * 0.28),
 			math.max(0.2, size.Y * 0.28),
 			math.max(0.2, size.Z * 0.28)
 		)
+		local depth = math.max(0.01, -camera.CFrame:PointToObjectSpace(visual.Position).Z)
+		local maxSize = 2 * depth * math.tan(math.rad(camera.FieldOfView) * 0.5)
+			* 96 / math.max(1, camera.ViewportSize.Y)
+		visual.CFrameHandle.Size = markerSize
+			* math.min(1, maxSize / math.max(markerSize.X, markerSize.Y, markerSize.Z))
 		visual.CFrameHandle.Transparency = (preferences.get("HandleBoneTransparency") or 55) / 100
 		return
 	end
@@ -905,7 +922,7 @@ function gizmo.init(options)
 	gizmo.destroy()
 	refs = options
 	options.State.PropertyGizmo = gizmo
-	connection = run.RenderStepped:Connect(step)
+	connection = frameProbeConnect("propertyGizmo:913", run.RenderStepped, step)
 	table.insert(
 		connections,
 		inputModule.InputEnded:Connect(function(input)

@@ -389,7 +389,7 @@ function editor.open()
 		resolve.Visible = true
 		resolve.Text = "CANCEL"
 		inputModule.setKeyCapture(function(input)
-			if input.KeyCode == Enum.KeyCode.Escape then
+			if input.KeyCode == Enum.KeyCode.Escape and id ~= "Cancel" then
 				task.defer(function()
 					if active == s then
 						inputModule.setKeyCapture(nil)

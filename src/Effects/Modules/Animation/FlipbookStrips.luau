@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local FlipbookQuad = require(script.Parent.FlipbookQuad)
@@ -32,6 +40,9 @@ FlipbookStrips.appearance = {
 	"Orientation",
 	"ZOffset",
 	"FlipbookLayout",
+	"FlipbookSizeX",
+	"FlipbookSizeY",
+	"FlipbookBlendFrames",
 }
 
 function FlipbookStrips.new()
@@ -56,9 +67,8 @@ function FlipbookStrips.supports(source: ParticleEmitter): boolean
 end
 
 function FlipbookStrips.getFrameCount(source: ParticleEmitter): number
-	local grid = FlipbookQuad.getGridSize(source) or 1
-
-	return grid * grid
+	local x, y = FlipbookQuad.getGridDimensions(source)
+	return (x or 1) * (y or 1)
 end
 
 function FlipbookStrips.getWindow(frames: number): number
@@ -89,7 +99,8 @@ function FlipbookStrips:isBusy(): boolean
 end
 
 function FlipbookStrips:getSignature(source: ParticleEmitter, life: number, rotation: number, rotSpeed: number): string
-	return string.format("%s|%.3f|%.1f|%.1f", source.FlipbookLayout.Name, life, rotation, rotSpeed)
+	local x, y = FlipbookQuad.getGridDimensions(source)
+	return string.format("%s|%s|%s|%.3f|%.1f|%.1f", source.FlipbookLayout.Name, tostring(x), tostring(y), life, rotation, rotSpeed)
 end
 
 function FlipbookStrips:destroyStrip(strip)
@@ -338,7 +349,7 @@ function FlipbookStrips:bind()
 		return
 	end
 
-	self.connection = runService.RenderStepped:Connect(function(deltaTime)
+	self.connection = frameProbeConnect("FlipbookStrips:344", runService.RenderStepped, function(deltaTime)
 		self:step(deltaTime)
 	end)
 end

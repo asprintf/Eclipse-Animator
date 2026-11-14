@@ -17,6 +17,7 @@ local rigPrefix = "Rig:"
 local keys = {}
 local listeners = {}
 local revision = 0
+local orderedKeys
 
 local function frameNumber(value)
 	value = tonumber(value) or 0
@@ -134,6 +135,7 @@ local function markDirty()
 end
 
 local function notify(dirty)
+	orderedKeys = nil
 	revision += 1
 	if dirty then
 		markDirty()
@@ -158,7 +160,10 @@ function fxKeys.revision()
 	return revision
 end
 
-function fxKeys.list()
+local function sortedKeys()
+	if orderedKeys then
+		return orderedKeys
+	end
 	local result = {}
 	for _, key in keys do
 		table.insert(result, key)
@@ -171,13 +176,18 @@ function fxKeys.list()
 
 		return a.Frame < b.Frame
 	end)
+	orderedKeys = result
 	return result
 end
 
+function fxKeys.list()
+	return table.clone(sortedKeys())
+end
+
 function fxKeys.lastFrame()
-	local last
-	for _, key in keys do last = math.max(last or 0, key.Frame) end
-	return last
+	local ordered = sortedKeys()
+	local last = ordered[#ordered]
+	return last and last.Frame
 end
 
 function fxKeys.get(id)
@@ -209,6 +219,16 @@ function fxKeys.add(frame)
 	keys[key.Id] = key
 	notify(true)
 	return key, true
+end
+
+local function snapshotKey(key)
+	return {
+		Id = key.Id,
+		Frame = key.Frame,
+		Targets = table.clone(key.Targets),
+		TargetPaths = table.clone(key.TargetPaths or {}),
+		MissingPaths = table.clone(key.MissingPaths or {}),
+	}
 end
 
 function fxKeys.remove(id)
@@ -249,7 +269,7 @@ function fxKeys.move(id, frame)
 	return true
 end
 
-function fxKeys.targets(id)
+function fxKeys.targets(id, pathsByTarget)
 	local key = keys[id]
 	if not key then
 		return {}
@@ -270,7 +290,9 @@ function fxKeys.targets(id)
 	for index = #key.Targets, 1, -1 do
 		local target = key.Targets[index]
 		if alive(target) then
-			key.TargetPaths[target] = fxKeys.pathOf(target)
+			local path = pathsByTarget and pathsByTarget[target] or fxKeys.pathOf(target)
+			if pathsByTarget then pathsByTarget[target] = path end
+			key.TargetPaths[target] = path
 			table.insert(result, 1, target)
 		else
 			local path = key.TargetPaths[target]
@@ -311,23 +333,29 @@ end
 
 function fxKeys.between(from, to, inclusiveStart)
 	local result = {}
-	for _, key in keys do
-		local after = if inclusiveStart then key.Frame >= from else key.Frame > from
-		if after and key.Frame <= to then
-			table.insert(result, key)
+	local ordered = sortedKeys()
+	local low, high = 1, #ordered + 1
+	while low < high do
+		local middle = math.floor((low + high) / 2)
+		local frame = ordered[middle].Frame
+		if frame < from or (not inclusiveStart and frame == from) then
+			low = middle + 1
+		else
+			high = middle
 		end
 	end
-
-	table.sort(result, function(a, b)
-		return a.Frame < b.Frame
-	end)
+	for index = low, #ordered do
+		local key = ordered[index]
+		if key.Frame > to then break end
+		table.insert(result, key)
+	end
 	return result
 end
 
 function fxKeys.snapshot()
 	local result = {}
 	for _, key in keys do
-		table.insert(result, { Id = key.Id, Frame = key.Frame, Targets = table.clone(key.Targets), TargetPaths = table.clone(key.TargetPaths or {}), MissingPaths = table.clone(key.MissingPaths or {}) })
+		table.insert(result, snapshotKey(key))
 	end
 
 	return result
@@ -336,7 +364,7 @@ end
 function fxKeys.restore(snapshot)
 	table.clear(keys)
 	for _, entry in snapshot or {} do
-		keys[entry.Id] = { Id = entry.Id, Frame = entry.Frame, Targets = table.clone(entry.Targets), TargetPaths = table.clone(entry.TargetPaths or {}), MissingPaths = table.clone(entry.MissingPaths or {}) }
+		keys[entry.Id] = snapshotKey(entry)
 	end
 
 	notify(true)

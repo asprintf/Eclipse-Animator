@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -338,7 +346,7 @@ function panel.open()
 	local elapsed = 0
 	table.insert(
 		session.connections,
-		game:GetService("RunService").Heartbeat:Connect(function(dt)
+		frameProbeConnect("ikPanel:341", game:GetService("RunService").Heartbeat, function(dt)
 			if not alive() then
 				session:close(true)
 				return

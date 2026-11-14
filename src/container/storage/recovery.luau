@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local recovery = {}
@@ -1762,6 +1770,10 @@ function recovery.checkpoint()
 				"EclipseAnimationId"
 			)
 			or raw.Keyframes
+		local recoveredOpen = state.ProjectLoadFailure ~= nil and state.ProjectLoadFailure == state.currentProjectSave
+		if recoveredOpen and type(identity) == "string" then
+			identity = string.sub(identity, 1, 110) .. "_recovered"
+		end
 		if session.identity ~= identity then
 			session.identity = identity
 			session.document = type(identity) == "string"
@@ -1817,7 +1829,12 @@ function recovery.checkpoint()
 
 		archive = refs.Archive(budget)
 		current()
-		return session.journal:write(session.document, refs.Name(), archive, budget)
+		local name = tostring(refs.Name())
+		if recoveredOpen then
+			name ..= " (recovered)"
+		end
+
+		return session.journal:write(session.document, name, archive, budget)
 	end, debug.traceback)
 	if archive and not (session.journal.ownsArchive and session.journal:ownsArchive(archive)) then
 		archive:Destroy()
@@ -2072,7 +2089,7 @@ function recovery.initAutosave(refs)
 		session.revision += 1
 		session.due = math.min(session.due, math.max(os.clock() + 5, session.lastWrite + 30))
 	end)
-	local connection = game:GetService("RunService").Heartbeat:Connect(function()
+	local connection = frameProbeConnect("recovery:2084", game:GetService("RunService").Heartbeat, function()
 		if type(session.busy) == "thread" and coroutine.status(session.busy) == "dead" then
 			session.busy = false
 		end

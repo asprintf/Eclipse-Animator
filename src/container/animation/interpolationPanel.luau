@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -546,7 +554,7 @@ function window.open(kind)
 	table.insert(tool.connections, scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(render))
 	table.insert(
 		tool.connections,
-		game:GetService("RunService").Heartbeat:Connect(function()
+		frameProbeConnect("interpolationPanel:549", game:GetService("RunService").Heartbeat, function()
 			local clock = os.clock()
 			for _, thumbnail in thumbnails do
 				thumbnail:step(clock)
@@ -888,7 +896,7 @@ function window.openImpact()
 	end)
 	table.insert(
 		tool.connections,
-		game:GetService("RunService").Heartbeat:Connect(function(dt)
+		frameProbeConnect("interpolationPanel:891", game:GetService("RunService").Heartbeat, function(dt)
 			label.Text = s.playing and "PAUSE" or "PLAY"
 			if not s.playing then
 				return

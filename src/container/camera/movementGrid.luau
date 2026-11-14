@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local dataModule = require("projectData")
@@ -475,7 +483,7 @@ function grid.init(options)
 		end
 		settings.direction = 0
 	end
-	connection = game:GetService("RunService").RenderStepped:Connect(grid.refresh)
+	connection = frameProbeConnect("movementGrid:478", game:GetService("RunService").RenderStepped, grid.refresh)
 	options.ScreenGui.Destroying:Once(grid.destroy)
 	options.Plugin.Unloading:Once(grid.destroy)
 end

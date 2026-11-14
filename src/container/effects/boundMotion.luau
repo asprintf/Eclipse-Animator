@@ -51,7 +51,7 @@ function bound.apply(rig, pivot)
 		return true
 	end
 	local parts, frames = {}, {}
-	for _, part in rig:IsA("Model") and rig:GetDescendants() or { rig } do
+	for _, part in rig:IsA("Model") and require("rigTraversal").descendants(rig) or { rig } do
 		if part:IsA("BasePart") then
 			table.insert(parts, part)
 			table.insert(frames, delta * part.CFrame)

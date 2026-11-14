@@ -7,6 +7,7 @@ local partBehaviour = { title = "Behaviour", properties = { "Anchored", "CanColl
 local lightBasics = { title = "Light", properties = { "Enabled", "Brightness", "Range", "Color", "Shadows" } }
 local lightCone = { title = "Cone", properties = { "Angle", "Face" } }
 local decalMapping = { title = "Mapping", properties = { "UVOffset", "UVScale", "Rotation" }, collapsed = true }
+local emitLoop = { title = "Loop", properties = { "EmitLoop", "EmitLoopDuration", "EmitLoopInterval" } }
 
 schema.classes = {
 	ParticleEmitter = {
@@ -32,10 +33,11 @@ schema.classes = {
 		{ title = "Texture", properties = { "Texture", "TextureLength", "TextureMode" } },
 	},
 
-	BasePart = { partTransform, partAppearance, partBehaviour },
+	BasePart = { partTransform, emitLoop, partAppearance, partBehaviour },
 
 	Model = {
 		{ title = "Transform", properties = { "Position", "Orientation", "Scale" } },
+		emitLoop,
 		{ title = "Model", properties = { "PrimaryPart" }, collapsed = true },
 	},
 
@@ -174,6 +176,9 @@ schema.labels = {
 	RollOffMode = "Roll Off",
 	RollOffMinDistance = "Min Distance",
 	RollOffMaxDistance = "Max Distance",
+	EmitLoop = "Loop",
+	EmitLoopDuration = "Duration",
+	EmitLoopInterval = "Interval",
 }
 
 schema.tips = {
@@ -181,6 +186,9 @@ schema.tips = {
 	PlayDelay = "Seconds to wait after Emit before the sound starts.",
 	PlayLength = "Seconds the sound plays before it is cut off. 0 plays the whole sound.",
 	Looped = "Keep repeating the sound. Give it a Play Length so it stops again.",
+	EmitLoop = "Keep re-emitting this mesh or part every Interval for the length of Duration. Works with Emit and emit keyframes.",
+	EmitLoopDuration = "How long the loop keeps emitting, in seconds.",
+	EmitLoopInterval = "Seconds between each emit while looping.",
 }
 
 schema.sequenceMaximums = {

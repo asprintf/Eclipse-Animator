@@ -1,5 +1,13 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local runService = game:GetService("RunService")
@@ -12,6 +20,7 @@ local cameraRig = require("cameraRig")
 local history = require("history")
 local tool = require("tool")
 local theme = require("theme")
+local attributeIndex = require("attributeIndex")
 
 local cameraParts = {}
 
@@ -202,6 +211,7 @@ function cameraParts.reference(object, camera)
 	if type(id) ~= "string" then
 		id = httpService:GenerateGUID(false)
 		object:SetAttribute(cameraParts.idAttribute, id)
+		attributeIndex.note(cameraParts.idAttribute, object)
 	end
 
 	local link = {
@@ -229,12 +239,7 @@ function cameraParts.resolve(link)
 	if not (object and object:GetAttribute(cameraParts.idAttribute) == link.id) then
 		object = nil
 		if (misses[link.id] or 0) < os.clock() then
-			for _, candidate in workspace:GetDescendants() do
-				if candidate:GetAttribute(cameraParts.idAttribute) == link.id then
-					object = candidate
-					break
-				end
-			end
+			object = attributeIndex.get(cameraParts.idAttribute):find(link.id)[1]
 
 			if not object then
 				misses[link.id] = os.clock() + 2
@@ -691,7 +696,7 @@ function cameraParts.init(options)
 
 	refs = options
 	pcall(cameraParts.recover)
-	local connection = runService.RenderStepped:Connect(cameraParts.safeStep)
+	local connection = frameProbeConnect("cameraParts:691", runService.RenderStepped, cameraParts.safeStep)
 
 	local function shutdown()
 		connection:Disconnect()

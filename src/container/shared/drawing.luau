@@ -44,7 +44,69 @@ function drawing.style()
 		reveal = 0,
 		fadeIn = 0,
 		fadeOut = 0,
+		stroke = "Pen",
+		onTop = false,
 	}
+end
+
+drawing.strokes = { "Pen", "Ink", "Marker", "Pencil", "Neon", "Dashed" }
+drawing.strokePresets = {
+	Pen = { taperStart = 0, taperEnd = 0, opacity = 1 },
+	Ink = { taperStart = 0.3, taperEnd = 0.4, opacity = 1 },
+	Marker = { taperStart = 0, taperEnd = 0, opacity = 0.55 },
+	Pencil = { taperStart = 0.08, taperEnd = 0.12, opacity = 0.85 },
+	Neon = { taperStart = 0.05, taperEnd = 0.05, opacity = 1 },
+	Dashed = { taperStart = 0, taperEnd = 0, opacity = 1 },
+}
+
+drawing.strokeScale = { Marker = 2.2, Pencil = 0.7 }
+
+function drawing.strokeKind(style)
+	local kind = type(style) == "table" and style.stroke or nil
+	return drawing.strokePresets[kind] and kind or "Pen"
+end
+
+function drawing.applyPreset(style, kind)
+	local preset = assert(drawing.strokePresets[kind], "Unknown stroke type")
+	style.stroke = kind
+	style.taperStart = preset.taperStart
+	style.taperEnd = preset.taperEnd
+	style.opacity = preset.opacity
+end
+
+function drawing.hash(n)
+	local value = math.sin(n * 12.9898) * 43758.5453
+	return value - math.floor(value)
+end
+
+function drawing.grain(kind, index)
+	if kind ~= "Pencil" then
+		return 1
+	end
+
+	return 0.55 + 0.45 * drawing.hash(index)
+end
+
+function drawing.shade(kind, index)
+	if kind ~= "Pencil" then
+		return 1
+	end
+
+	return 0.65 + 0.35 * drawing.hash(index + 7.31)
+end
+
+function drawing.dashOn(kind, distance, width)
+	if kind ~= "Dashed" then
+		return true
+	end
+
+	local dash = math.max(width * 4, 0.04)
+	local gap = math.max(width * 2.5, 0.03)
+	return distance % (dash + gap) < dash
+end
+
+function drawing.glow(kind)
+	return kind == "Neon"
 end
 
 function drawing.validate(value)
@@ -121,6 +183,8 @@ function drawing.validate(value)
 				number(s.reveal, 0, 1000000, "reveal")
 				number(s.fadeIn, 0, 1000000, "fade in")
 				number(s.fadeOut, 0, 1000000, "fade out")
+				assert(s.stroke == nil or drawing.strokePresets[s.stroke] ~= nil, "Invalid stroke type")
+				assert(s.onTop == nil or type(s.onTop) == "boolean", "Invalid on top flag")
 				assert(s.space == "World" or s.space == "Camera", "Invalid drawing space")
 				assert(
 					s.gradient == "Path" or s.gradient == "Linear" or s.gradient == "Radial",
@@ -235,7 +299,7 @@ function drawing.width(style, t)
 		scale = math.min(scale, (1 - t) / style.taperEnd)
 	end
 
-	return style.width * math.clamp(scale, 0, 1)
+	return style.width * math.clamp(scale, 0, 1) * (drawing.strokeScale[style.stroke] or 1)
 end
 
 local function gradientCoordinates(stroke)
@@ -305,11 +369,139 @@ function drawing.new(parent)
 		self.root:Destroy()
 	end
 
+	local function clearBeams(entry)
+		for _, beam in entry.beams do
+			beam:Destroy()
+		end
+
+		for _, attachment in entry.attachments do
+			attachment:Destroy()
+		end
+
+		table.clear(entry.beams)
+		table.clear(entry.attachments)
+		entry.viewNormal = nil
+	end
+
+	local function clearTop(entry)
+		for _, cylinder in entry.cylinders do
+			cylinder:Destroy()
+		end
+
+		for _, sphere in entry.spheres do
+			sphere:Destroy()
+		end
+
+		table.clear(entry.cylinders)
+		table.clear(entry.spheres)
+		entry.top = false
+	end
+
+	local function topWidth(entry, index)
+		return drawing.width(entry.stroke.style, entry.path[index]) * drawing.grain(entry.kind, index)
+	end
+
+	local function adornment(className, holder)
+		local object = Instance.new(className)
+		object.AlwaysOnTop = true
+		object.ZIndex = 5
+		object.Adornee = holder
+		object.Parent = holder
+		return object
+	end
+
+	local function updateTop(entry, stroke)
+		entry.top = true
+		local holder = entry.root
+		local points = stroke.points
+		for i, point in points do
+			local sphere = entry.spheres[i]
+			if not sphere then
+				sphere = adornment("SphereHandleAdornment", holder)
+				entry.spheres[i] = sphere
+			end
+
+			sphere.CFrame = CFrame.new(point)
+			sphere.Radius = math.max(topWidth(entry, i) / 2, 0.0005)
+			if i > 1 then
+				local cylinder = entry.cylinders[i]
+				if not cylinder then
+					cylinder = adornment("CylinderHandleAdornment", holder)
+					entry.cylinders[i] = cylinder
+				end
+
+				cylinder.Radius = math.max((topWidth(entry, i - 1) + topWidth(entry, i)) / 4, 0.0005)
+			end
+		end
+
+		for i = #entry.spheres, #points + 1, -1 do
+			entry.spheres[i]:Destroy()
+			entry.spheres[i] = nil
+			if entry.cylinders[i] then
+				entry.cylinders[i]:Destroy()
+				entry.cylinders[i] = nil
+			end
+		end
+	end
+
+	local function paintTop(entry, opacity, reveal)
+		local stroke = entry.stroke
+		local style = stroke.style
+		local points = stroke.points
+		local glows = drawing.glow(entry.kind)
+		local segmentOn = {}
+		for i = 2, #points do
+			local cylinder = entry.cylinders[i]
+			local from, to = entry.path[i - 1], entry.path[i]
+			local on = opacity > 0
+				and from < reveal
+				and drawing.dashOn(entry.kind, (entry.distance[i - 1] + entry.distance[i]) / 2, style.width)
+			segmentOn[i] = on
+			cylinder.Visible = on
+			if on then
+				local fraction = math.clamp((reveal - from) / math.max(1e-8, to - from), 0, 1)
+				local a, b = points[i - 1], points[i]
+				local finish = a:Lerp(b, fraction)
+				local length = (finish - a).Magnitude
+				cylinder.Height = length
+				cylinder.CFrame = length > 1e-6 and CFrame.lookAt((a + finish) / 2, finish) or CFrame.new(a)
+				local color, alpha = drawing.color(style, (entry.gradient[i - 1] + entry.gradient[i]) / 2)
+				cylinder.Color3 = glows and color:Lerp(Color3.new(1, 1, 1), 0.35) or color
+				cylinder.Transparency = 1 - opacity * alpha * drawing.shade(entry.kind, i)
+			end
+		end
+
+		for i, sphere in entry.spheres do
+			local on = (segmentOn[i] and entry.path[i] <= reveal) or segmentOn[i + 1] == true
+			sphere.Visible = on == true
+			if on then
+				local color, alpha = drawing.color(style, entry.gradient[i])
+				sphere.Color3 = glows and color:Lerp(Color3.new(1, 1, 1), 0.35) or color
+				sphere.Transparency = 1 - opacity * alpha * drawing.shade(entry.kind, i)
+			end
+		end
+	end
+
 	local function update(entry, stroke)
 		local holder = entry.root
 		entry.stroke = stroke
+		entry.kind = drawing.strokeKind(stroke.style)
 		entry.gradient, entry.path, entry.center, entry.radius = gradientCoordinates(stroke)
+		entry.distance = { 0 }
+		for i = 2, #stroke.points do
+			entry.distance[i] = entry.distance[i - 1] + (stroke.points[i] - stroke.points[i - 1]).Magnitude
+		end
 		entry.painted = {}
+		entry.renderOpacity, entry.renderReveal = nil, nil
+		if stroke.style.onTop == true then
+			clearBeams(entry)
+			updateTop(entry, stroke)
+			return
+		end
+
+		if entry.top then
+			clearTop(entry)
+		end
 		entry.renderOpacity, entry.renderReveal = nil, nil
 		entry.viewNormal = nil
 		for i, point in stroke.points do
@@ -361,8 +553,10 @@ function drawing.new(parent)
 				beam.Segments = math.clamp(math.ceil(bend * 48), 1, 32)
 				beam.CurveSize0 = length / 3
 				beam.CurveSize1 = length / 3
-				beam.Width0 = drawing.width(stroke.style, entry.path[i - 1])
-				beam.Width1 = drawing.width(stroke.style, entry.path[i])
+				beam.Width0 = drawing.width(stroke.style, entry.path[i - 1]) * drawing.grain(entry.kind, i - 1)
+				beam.Width1 = drawing.width(stroke.style, entry.path[i]) * drawing.grain(entry.kind, i)
+				beam.LightEmission = drawing.glow(entry.kind) and 1 or 0
+				beam.Brightness = drawing.glow(entry.kind) and 2.5 or 1
 			end
 		end
 
@@ -415,7 +609,7 @@ function drawing.new(parent)
 		holder.Locked = true
 		holder.Archivable = false
 		holder.CFrame = CFrame.identity
-		local entry = { root = holder, attachments = {}, beams = {} }
+		local entry = { root = holder, attachments = {}, beams = {}, cylinders = {}, spheres = {}, top = false }
 		update(entry, stroke)
 		holder.Parent = root
 		return entry
@@ -428,6 +622,7 @@ function drawing.new(parent)
 		end
 
 		entry.painted[index] = { fraction = fraction, opacity = opacity }
+		opacity *= drawing.shade(entry.kind, index)
 		local style = entry.stroke.style
 		local g0, g1 = entry.gradient[index - 1], entry.gradient[index]
 		local a, b = entry.stroke.points[index - 1], entry.stroke.points[index]
@@ -486,10 +681,11 @@ function drawing.new(parent)
 		beam.CurveSize1 = length / 3
 		beam.Color = ColorSequence.new(colors)
 		beam.Transparency = NumberSequence.new(alphas)
+		local grainFrom, grainTo = drawing.grain(entry.kind, index - 1), drawing.grain(entry.kind, index)
 		beam.Width1 = drawing.width(
 			style,
 			entry.path[index - 1] + (entry.path[index] - entry.path[index - 1]) * fraction
-		)
+		) * (grainFrom + (grainTo - grainFrom) * fraction)
 	end
 
 	function self:step(value, frame, cameraFrame, enabled, onionLayer)
@@ -608,8 +804,15 @@ function drawing.new(parent)
 						end
 
 						entry.renderOpacity, entry.renderReveal = opacity, reveal
+						if entry.top then
+							paintTop(entry, opacity, reveal)
+							continue
+						end
+
 						for i, beam in entry.beams do
-							beam.Enabled = opacity > 0 and entry.path[i - 1] < reveal
+							beam.Enabled = opacity > 0
+								and entry.path[i - 1] < reveal
+								and drawing.dashOn(entry.kind, (entry.distance[i - 1] + entry.distance[i]) / 2, s.width)
 							if beam.Enabled then
 								local fraction = math.clamp(
 									(reveal - entry.path[i - 1])

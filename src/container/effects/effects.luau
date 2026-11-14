@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local shake = require("shake")
@@ -1078,6 +1086,31 @@ function effects.step()
 	end
 end
 
+local function archivedClone(model)
+	if model.Archivable then
+		return model:Clone()
+	end
+
+	local ok, clone = pcall(function()
+		model.Archivable = true
+		local copy = model:Clone()
+		model.Archivable = false
+		return copy
+	end)
+	if not ok then
+		pcall(function()
+			model.Archivable = false
+		end)
+		return nil
+	end
+
+	if clone then
+		clone.Archivable = true
+	end
+
+	return clone
+end
+
 function effects.write(save)
 	for _, model in refs.State.getAllRigs() do
 		if require("afterimageBinding").is(model) then
@@ -1094,8 +1127,8 @@ function effects.write(save)
 	local objects = Instance.new("Folder")
 	objects.Name = "EclipseEffectObjects"
 	for _, model in refs.State.getAllRigs() do
-		if objectsModule.is(model) then
-			local clone = model:Clone()
+		local clone = objectsModule.is(model) and archivedClone(model)
+		if clone then
 			for _, node in clone:GetDescendants() do
 				if node:IsA("LuaSourceContainer") then
 					node:Destroy()
@@ -1144,7 +1177,11 @@ function effects.restoreObjects(save)
 				continue
 			end
 
-			local clone = model:Clone()
+			local clone = archivedClone(model)
+			if not clone then
+				continue
+			end
+
 			for _, node in clone:GetDescendants() do
 				if node:IsA("LuaSourceContainer") then
 					node:Destroy()
@@ -1240,7 +1277,7 @@ function effects.init(options)
 
 	suspended = false
 	effects.parkAll()
-	connection = run.RenderStepped:Connect(function()
+	connection = frameProbeConnect("effects:1295", run.RenderStepped, function()
 		if suspended or not presentationActive() then
 			effects.step()
 		end

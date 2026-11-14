@@ -1728,6 +1728,7 @@ local function buildKeyframeSequenceUnlayered(
 					parenting.keyIsParented(motor, keyData, timelineState.ParentingDefaults[motor])
 				)
 				setPoseAttribute(pose, "EclipsePivot", pivotSpace.get(motor))
+				setPoseAttribute(pose, "EclipseContinuousSample", keyData.EclipseContinuousSample)
 				setPoseAttribute(pose, "EclipseHS", keyData.HS)
 				setPoseAttribute(pose, "EclipseHSRestoreParented", keyData.HSRestoreParented)
 				setPoseAttribute(pose, "EclipseHSRotation", keyData.HSRotation)
@@ -3315,24 +3316,6 @@ local function bakeCameraCopy(camera, projectId, previousId, projectName, saveAs
 end
 
 local function bakeCameraCopies(cameras, projectId, previousId, projectName, saveAsName)
-	local pending = {}
-	for _, camera in cameras do
-		local bakes = cameraBakeFolder(camera.rig, false)
-		local previousCopy = if saveAsName
-			then nil
-			else findProjectAnimation(camera.rig, bakes, previousId)
-		if not isBakedFor(previousCopy, camera.signature) then
-			table.insert(pending, camera.rig.Name)
-		end
-	end
-
-	if #pending > 0 then
-		notification.show(
-			"BAKING CAMERA",
-			"Project saved. Updating the camera copy for " .. table.concat(pending, ", ") .. "..."
-		)
-	end
-
 	local failed = {}
 	for _, camera in cameras do
 		bakingSave = { rig = camera.rig }
@@ -4122,6 +4105,44 @@ local function openProjectSaveUnlocked(save, original)
 	project.notifyLoadIssues("project")
 end
 
+local function recentProjectKey()
+	return "EclipseRecentlyOpened_" .. tostring(game.PlaceId)
+end
+
+local recentSession = {}
+local function recentProjectIds()
+	local ok, saved = pcall(dataModule.getSetting, recentProjectKey())
+	if ok and type(saved) == "table" then
+		local list = table.clone(recentSession)
+		for _, id in saved do
+			if not table.find(list, id) then
+				table.insert(list, id)
+			end
+		end
+		return list
+	end
+	return table.clone(recentSession)
+end
+
+local function rememberOpened(save)
+	local id = getProjectId(save) or save.Name
+	local function moveFirst(saved)
+		local list = if type(saved) == "table" then table.clone(saved) else {}
+		local index = table.find(list, id)
+		if index then
+			table.remove(list, index)
+		end
+		table.insert(list, 1, id)
+		list[129] = nil
+		return list
+	end
+	recentSession = moveFirst(recentSession)
+	local ok, issue = pcall(dataModule.updateSetting, recentProjectKey(), moveFirst)
+	if not ok then
+		warn("Could not save recently opened projects: " .. tostring(issue))
+	end
+end
+
 local function openProjectSave(save)
 	require("workBudget").settle()
 	if state.LoadingProject then
@@ -4150,6 +4171,10 @@ local function openProjectSave(save)
 	state.LoadingProject, state.ProjectLoadThread, state.ProjectWorkStep =
 		beforeLoading, beforeThread, beforeStep
 	if result[1] and result[2] ~= false then
+		if state.currentProjectSave == save and not state.ProjectLoadFailure then
+			rememberOpened(save)
+			populateProjectsList()
+		end
 		project.notifyLoadVisuals()
 	end
 	if not result[1] then
@@ -4251,7 +4276,17 @@ populateProjectsList = function()
 		return
 	end
 
-	for _, save in ipairs(savesFolder:GetChildren()) do
+	local order = recentProjectIds()
+	local children = savesFolder:GetChildren()
+	table.sort(children, function(a, b)
+		local x = table.find(order, getProjectId(a) or a.Name) or math.huge
+		local y = table.find(order, getProjectId(b) or b.Name) or math.huge
+		if x ~= y then return x < y end
+		return a.Name < b.Name
+	end)
+	local layout = scroll:FindFirstChildOfClass("UIListLayout")
+	if layout then layout.SortOrder = Enum.SortOrder.LayoutOrder end
+	for index, save in ipairs(children) do
 		if save:IsA("Folder") then
 			table.insert(
 				projectListConnections,
@@ -4266,6 +4301,7 @@ populateProjectsList = function()
 		if save:IsA("Folder") and save:GetAttribute("EclipseSave") == true then
 			local btn = template:Clone()
 			btn.Name = save.Name
+			btn.LayoutOrder = index
 			btn.Visible = true
 			local title = btn:FindFirstChild("Title")
 			if title then
@@ -4693,13 +4729,14 @@ local function recoveryArmatureCopy(armature, budget)
 	return copy
 end
 
+function export.isRecoveredOpen()
+	return state.ProjectLoadFailure ~= nil and state.ProjectLoadFailure == state.currentProjectSave
+end
+
 function export.buildProjectArchive()
-	assert(
-		not state.ProjectLoadFailure or state.ProjectLoadFailure ~= state.currentProjectSave,
-		"Project opening failed; retaining the preceding recovery copy. Reopen the original project."
-	)
 	local archive = Instance.new("Folder")
 	archive.Name = "ProjectArchive"
+	archive:SetAttribute("EclipseRecoveredOpen", export.isRecoveredOpen())
 	local ok, message = xpcall(function()
 		state.Timeline:WriteProjectSettings(archive)
 		archive:SetAttribute("Loop", state.Timeline:IsLooping())

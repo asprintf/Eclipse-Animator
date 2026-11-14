@@ -3,6 +3,7 @@
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local rigTraversal = require("rigTraversal")
+local emitRuntime = require("emitRuntime")
 
 local joints = {}
 local rigs = setmetatable({}, { __mode = "k" })
@@ -175,8 +176,8 @@ function joints.prepare(rig)
 			end
 		end
 
-		table.insert(entry.connections, rig.DescendantAdded:Connect(changed))
-		table.insert(entry.connections, rig.DescendantRemoving:Connect(changed))
+		table.insert(entry.connections, rig.DescendantAdded:Connect(emitRuntime.unless(changed)))
+		table.insert(entry.connections, rig.DescendantRemoving:Connect(emitRuntime.unless(changed)))
 		table.insert(
 			entry.connections,
 			rig.Destroying:Connect(function()

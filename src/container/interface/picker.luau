@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local theme = require("theme")
@@ -1122,6 +1130,12 @@ function pickerValue2.open(refs, anchor, value, onChange, config)
 	screenGui.Parent = refs.ScreenGui.Parent
 	buildPicker()
 	picker.Visible = true
+	if options.drawing then
+		theme.addRoot(screenGui)
+		table.insert(connections, { Disconnect = theme.onChanged(function()
+			customize._refreshPicker(true)
+		end) })
+	end
 	theme.applyTree(picker)
 	customize._refreshPicker()
 	lastValue, lastStop = copy(pickerValue), pickerStop
@@ -1185,7 +1199,7 @@ function pickerValue2.open(refs, anchor, value, onChange, config)
 	if options.alive then
 		table.insert(
 			connections,
-			game:GetService("RunService").Heartbeat:Connect(function()
+			frameProbeConnect("picker:1188", game:GetService("RunService").Heartbeat, function()
 				if not options.alive() then
 					closePicker(true)
 				end

@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local boltStrike = require(script.Parent.boltStrike)
@@ -39,7 +47,7 @@ function StrikeClock:start()
 	self:stop()
 	self.dirty = true
 
-	self.connection = runService.Heartbeat:Connect(function()
+	self.connection = frameProbeConnect("StrikeClock:42", runService.Heartbeat, function()
 		self:update()
 	end)
 end

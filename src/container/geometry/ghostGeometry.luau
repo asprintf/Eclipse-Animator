@@ -110,7 +110,7 @@ function ghost.capture(object, scope, color, transparency)
 		objects = {}
 	end
 
-	for _, v in scope:GetDescendants() do
+	for _, v in (require("rigTraversal").descendants(scope)) do
 		table.insert(objects, v)
 	end
 

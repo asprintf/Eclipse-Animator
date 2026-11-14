@@ -227,7 +227,7 @@ function document.pack(value)
 end
 
 function document.unpack(value)
-	assert(type(value) == "string" and #value <= 4000000, "Invalid Live payload")
+	assert(type(value) == "string" and #value <= 64000000, "Invalid Live payload")
 	local result = decode(http:JSONDecode(value))
 	return result
 end

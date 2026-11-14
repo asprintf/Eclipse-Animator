@@ -3,6 +3,15 @@
 local launcherValue = {}
 
 function launcherValue.start(plugin, eclipseScript)
+	local assets = eclipseScript:FindFirstChild("Eclipse")
+	local axes = assets and assets:FindFirstChild("Axis")
+	if axes then
+		for _, object in axes:GetDescendants() do
+			if object:IsA("HandleAdornment") then
+				object.Visible = false
+			end
+		end
+	end
 	if game:GetService("RunService"):IsRunning() then
 		return
 	end

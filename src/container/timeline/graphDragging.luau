@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local shortcuts = require("shortcuts")
@@ -196,7 +204,7 @@ return function(Timeline)
 				self:ProcessBlenderKeyframeTransform(userInputService:GetMouseLocation())
 			end
 		end)
-		session.modifiers = game:GetService("RunService").Heartbeat:Connect(function()
+		session.modifiers = frameProbeConnect("graphDragging:199", game:GetService("RunService").Heartbeat, function()
 			if keyframeTransform.scaleSession ~= session then
 				return
 			end

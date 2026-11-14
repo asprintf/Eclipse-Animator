@@ -368,14 +368,23 @@ end
 function Inspector:finishEdit()
 	if self.editing then
 		self.editing = false
+		self.editingProperty = nil
 		self.history:finish()
 	end
 end
 
-function Inspector:apply(name: string, value, final: boolean, component: string?)
+function Inspector:apply(name: string, value, final: boolean, component: string?, typed: number?)
+	if self.editing and self.editingProperty ~= name then
+		self:finishEdit()
+	end
 	if not self.editing then
 		self.editing = true
-		self.history:begin("Edit " .. self.access:getLabel(name))
+		self.editingProperty = name
+		if name == "MeshId" then
+			self.history:begin("Edit " .. self.access:getLabel(name))
+		else
+			self.history:beginProperties("Edit " .. self.access:getLabel(name), self.access, self.targets, { name })
+		end
 	end
 
 	for _, target in self.targets do
@@ -386,7 +395,7 @@ function Inspector:apply(name: string, value, final: boolean, component: string?
 				local success, current = self.access:read(target, name)
 
 				if success and current ~= nil then
-					applied = self.access:withComponent(current, component, value[component])
+					applied = self.access:withComponent(current, component, if typed ~= nil then typed else value[component])
 				end
 			end
 
@@ -438,8 +447,8 @@ function Inspector:createDescriptor(name: string, favorite: boolean?)
 
 			return current, currentMixed, currentParts
 		end,
-		onChange = function(changed, final, component)
-			self:apply(name, changed, final, component)
+		onChange = function(changed, final, component, typed)
+			self:apply(name, changed, final, component, typed)
 		end,
 	}
 

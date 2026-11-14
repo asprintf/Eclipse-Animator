@@ -302,14 +302,98 @@ function import.isR15(rig)
 	return lower and upper
 end
 
-function import.r15Rigs(state)
+local function isR6(rig)
+	if not rig or not rig:IsA("Model") then
+		return false
+	end
+	for _, name in { "HumanoidRootPart", "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+		local part = rig:FindFirstChild(name)
+		if not part or not part:IsA("BasePart") then
+			return false
+		end
+	end
+	return not rig:FindFirstChild("LowerTorso")
+end
+
+local function convertibleRigs(state, fromR6)
+	local matches = if fromR6 then isR6 else import.isR15
 	local result = {}
 	for _, rig in state.getAllRigs() do
-		if import.isR15(rig) then
+		if matches(rig) then
 			table.insert(result, rig)
 		end
 	end
 	return result
+end
+
+function import.r15Rigs(state)
+	return convertibleRigs(state, false)
+end
+
+function import.r6Rigs(state)
+	return convertibleRigs(state, true)
+end
+
+function import.validateRig(rig, sequence)
+	if not rig or not sequence or not sequence:IsA("KeyframeSequence") then
+		return
+	end
+	if sequence:FindFirstChild("EclipseKeyframeData") then
+		return
+	end
+	local humanoid = rig:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.RigType ~= Enum.HumanoidRigType.R6 then
+		return
+	end
+	for _, name in { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+		local part = rig:FindFirstChild(name)
+		if not part or not part:IsA("BasePart") then
+			return
+		end
+	end
+	if import.isR15(rig) then
+		return
+	end
+	for _, frame in sequence:GetKeyframes() do
+		for _, pose in frame:GetDescendants() do
+			if pose:IsA("Pose") and pose.Name == "UpperTorso"
+				and pose.Parent:IsA("Pose") and pose.Parent.Name == "LowerTorso" then
+				error("This animation uses an R15 rig. Import it onto an R15 rig, then use Convert R15 to R6. Existing keys are unchanged.", 0)
+			end
+		end
+	end
+end
+
+function import.nativeSequence(sequence)
+	if not sequence or not sequence:IsA("KeyframeSequence") then
+		return nil
+	end
+	local copy = Instance.new("KeyframeSequence")
+	copy.Name, copy.Loop, copy.Priority = sequence.Name, sequence.Loop, sequence.Priority
+	local function clean(parent)
+		for name in parent:GetAttributes() do
+			parent:SetAttribute(name, nil)
+		end
+		for _, object in parent:GetChildren() do
+			if object:IsA("PoseBase") and not object:GetAttribute("EclipseR6Control") then
+				clean(object)
+			elseif object:IsA("Folder") and object.Name == "FaceControls" and parent:IsA("Pose") then
+				clean(object)
+			elseif object:IsA("KeyframeMarker") then
+				for name in object:GetAttributes() do
+					object:SetAttribute(name, nil)
+				end
+			else
+				object:Destroy()
+			end
+		end
+	end
+	for _, key in sequence:GetKeyframes() do
+		local cloned = key:Clone()
+		clean(cloned)
+		cloned.Parent = copy
+	end
+	return copy
 end
 
 function import.nativeR15(sequence)
@@ -394,9 +478,10 @@ local function rigMotion(rig, timeline)
 		start * offset
 end
 
-function import.convertR15(rig)
+local function convertRig(rig, fromR6)
+	local sourceType, targetType = if fromR6 then "R6" else "R15", if fromR6 then "R15" else "R6"
 	local stateModule = require("state")
-	assert(table.find(import.r15Rigs(stateModule), rig), "Choose an R15 rig in this file.")
+	assert(table.find(convertibleRigs(stateModule, fromR6), rig), "Choose a " .. sourceType .. " rig in this file.")
 	assert(not require("blenderEdit").blocked(), "Finish the current edit before converting.")
 	assert(
 		not stateModule.LiveSession or not stateModule.LiveSession.isJoined(),
@@ -418,18 +503,23 @@ function import.convertR15(rig)
 			game:GetService("Players").CreateHumanoidModelFromDescriptionAsync,
 			game:GetService("Players"),
 			description,
-			Enum.HumanoidRigType.R6
+			Enum.HumanoidRigType[targetType]
 		)
 		description:Destroy()
-		assert(created, "Roblox could not create the R6 copy: " .. tostring(model))
+		assert(created, "Roblox could not create the " .. targetType .. " copy: " .. tostring(model))
 		copy = model
+		local copyHumanoid = copy:FindFirstChildOfClass("Humanoid")
+		if copyHumanoid and copyHumanoid.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+			copyHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Subject
+			copyHumanoid.NameDisplayDistance = 0
+		end
 		assert(
 			stateModule.currentRig == project
 				and stateModule.Timeline == timeline
 				and table.find(stateModule.getAllRigs(), rig),
 			"The open project changed; retry conversion."
 		)
-		local baseName, suffix = rig.Name .. " R6", 1
+		local baseName, suffix = rig.Name .. " " .. targetType, 1
 		copy.Name = baseName
 		while workspace:FindFirstChild(copy.Name) do
 			suffix += 1
@@ -439,24 +529,33 @@ function import.convertR15(rig)
 			if object:IsA("BaseScript") then
 				object:Destroy()
 			elseif object:IsA("BasePart") then
-				object.Anchored = true
+				object.Anchored = not fromR6 or object == copy:FindFirstChild("HumanoidRootPart")
 			end
 		end
 		baked = require("export").bakeAnimation(rig, false)
 		local moved, motion, start = pcall(rigMotion, rig, timeline)
+		if not moved then
+			error(motion, 0)
+		end
 		local placement
-		converted, placement = import.convertR15Sequence(
-			baked,
-			rig,
-			copy,
-			timeline:GetState().DefaultPose,
-			moved and motion or nil
-		)
+		if fromR6 then
+			local retarget = require("r15Retarget")
+			local joints = retarget.sourceJoints(require("parenting").collectMotors(rig), timeline:GetState().DefaultPose)
+			converted, placement = retarget.convertR6(baked, joints, copy, {
+				rootMotion = motion,
+				sourceScale = require("poseSpace").getRigScale(rig),
+			})
+		else
+			converted, placement = import.convertR15Sequence(baked, rig, copy, timeline:GetState().DefaultPose, motion)
+			placement.sourceGround, placement.targetGround = placement.ground15, placement.ground6
+		end
+		assert(stateModule.currentRig == project and stateModule.Timeline == timeline
+			and table.find(stateModule.getAllRigs(), rig), "The open project changed; retry conversion.")
 		local sourceRoot, targetRoot =
 			rig:FindFirstChild("HumanoidRootPart", true), copy:FindFirstChild("HumanoidRootPart")
 		if sourceRoot and targetRoot then
-			local base = (moved and start or sourceRoot.CFrame)
-				* CFrame.new(5, placement.ground15 - placement.ground6, 0)
+			local base = (start or sourceRoot.CFrame)
+				* CFrame.new(5, placement.sourceGround - placement.targetGround, 0)
 			copy:PivotTo(base * targetRoot.CFrame:ToObjectSpace(copy:GetPivot()))
 		else
 			copy:PivotTo(rig:GetPivot() * CFrame.new(5, 0, 0))
@@ -469,6 +568,7 @@ function import.convertR15(rig)
 		baked:Destroy()
 	end
 	if not ok then
+		if converted then converted:Destroy() end
 		if copy then
 			copy:Destroy()
 		end
@@ -477,8 +577,16 @@ function import.convertR15(rig)
 	return copy
 end
 
-function import.selectedR15(state, selection, includeTimeline)
-	local rigs = import.r15Rigs(state)
+function import.convertR15(rig)
+	return convertRig(rig, false)
+end
+
+function import.convertR6(rig)
+	return convertRig(rig, true)
+end
+
+local function selectedRig(state, selection, includeTimeline, fromR6)
+	local rigs = convertibleRigs(state, fromR6)
 	if #rigs == 1 then
 		return rigs[1]
 	end
@@ -522,30 +630,43 @@ function import.selectedR15(state, selection, includeTimeline)
 	return rig
 end
 
-function import.openR15Converter()
+function import.selectedR15(state, selection, includeTimeline)
+	return selectedRig(state, selection, includeTimeline, false)
+end
+
+local function openConverter(fromR6)
+	local sourceType, targetType = if fromR6 then "R6" else "R15", if fromR6 then "R15" else "R6"
 	if busy then
 		return
 	end
 	local stateModule = require("state")
-	local rig = import.selectedR15(stateModule, selectionService:Get(), true)
+	local rig = selectedRig(stateModule, selectionService:Get(), true, fromR6)
 	if not rig then
 		notification.show(
-			"SELECT AN R15 RIG",
-			"Select an R15 rig in this file. Custom rigs need standard R15 part or bone names, including LowerTorso and UpperTorso."
+			"SELECT A " .. sourceType .. " RIG",
+			if fromR6 then "Select the R6 character to convert in this file." else "Select an R15 rig in this file. Custom rigs need standard R15 part or bone names, including LowerTorso and UpperTorso."
 		)
 		return
 	end
 	busy = true
 	task.spawn(function()
-		local ok, result = pcall(import.convertR15, rig)
+		local ok, result = pcall(convertRig, rig, fromR6)
 		busy = false
 		notification.show(
-			ok and "R6 COPY CREATED" or "CONVERSION NEEDS ATTENTION",
+			ok and targetType .. " COPY CREATED" or "CONVERSION NEEDS ATTENTION",
 			ok
-					and "The animation is saved in the R6 copy's AnimSaves. Exit the R15 file, then select the R6 copy to preview it. R6 has no elbows or knees."
+					and ("Select %s to open the converted animation in its AnimSaves."):format(result.Name)
 				or tostring(result)
 		)
 	end)
+end
+
+function import.openR15Converter()
+	openConverter(false)
+end
+
+function import.openR6Converter()
+	openConverter(true)
 end
 
 return import

@@ -1860,7 +1860,7 @@ return function(require)
 					holder.Name = "EclipseEventHold"
 					holder.Archivable = false
 					cleanup.visual(holder)
-					holder.Parent = workspace
+					holder.Parent = workspace:FindFirstChildOfClass("Terrain") or workspace
 					table.insert(display, { root = holder })
 				end
 				root.Parent = holder

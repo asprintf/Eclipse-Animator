@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local inputModule = require("userInputService")
@@ -84,7 +92,7 @@ local function wake()
 	end
 	for layer in targets do
 		if visible(layer) then
-			heartbeat = runService.RenderStepped:Connect(parallax.step)
+			heartbeat = frameProbeConnect("backgroundParallax:87", runService.RenderStepped, parallax.step)
 			return
 		end
 	end

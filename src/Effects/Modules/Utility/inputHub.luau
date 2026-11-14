@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local userInputService = game:GetService("UserInputService")
 local runService = game:GetService("RunService")
 
@@ -98,7 +106,7 @@ function InputHub.new()
 	self.lastPointer = nil
 	self.lastDockPosition = Vector2.zero
 
-	runService.Heartbeat:Connect(function()
+	frameProbeConnect("inputHub:101", runService.Heartbeat, function()
 		self.tick += 1
 		self:pollPointer()
 	end)
@@ -284,7 +292,6 @@ function InputHub:fromSurface(signal, input: InputObject)
 
 	signal:fire(input, processed)
 end
-
 
 function InputHub:watchObject(object: Instance)
 	if not object:IsA("GuiObject") or self.objectConnections[object] then

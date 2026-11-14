@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -595,7 +611,7 @@ function catalog.init(options)
 		end
 	end)
 	local elapsed = 0
-	connect(game:GetService("RunService").Heartbeat, function(dt)
+	connect(frameProbeSignal("catalog:598", game:GetService("RunService").Heartbeat), function(dt)
 		if not active() then
 			return
 		end

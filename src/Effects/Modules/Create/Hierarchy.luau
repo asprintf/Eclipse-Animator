@@ -3,6 +3,7 @@ local userInputService = require(script.Parent.Parent.Utility.inputHub)
 
 local configuration = require(script.Parent.Parent.Utility.configuration)
 local pinner = require(script.Parent.Parent.Utility.pinner)
+local TreeWatcher = require(script.Parent.Parent.Utility.TreeWatcher)
 local PremiumGate = require(script.Parent.Parent.Premium.PremiumGate)
 
 local Hierarchy = {}
@@ -128,13 +129,21 @@ function Hierarchy:watch()
 		return
 	end
 
-	table.insert(self.watchConnections, project.DescendantAdded:Connect(function()
+	table.insert(self.watchConnections, TreeWatcher.new(project, function()
 		self:schedule()
-	end))
+	end, Hierarchy.isEmitRuntime))
+end
 
-	table.insert(self.watchConnections, project.DescendantRemoving:Connect(function()
-		self:schedule()
-	end))
+function Hierarchy.isEmitRuntime(instance: Instance?): boolean
+	while instance do
+		if instance:GetAttribute("EclipseEmitRuntime") == true then
+			return true
+		end
+
+		instance = instance.Parent
+	end
+
+	return false
 end
 
 function Hierarchy:schedule()

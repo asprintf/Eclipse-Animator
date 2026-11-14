@@ -1195,8 +1195,6 @@ local quaternionIds = { "qrot_w", "qrot_x", "qrot_y", "qrot_z" }
 local quaternionAxes = { "w", "x", "y", "z" }
 local scaleIds = { "scale_x", "scale_y", "scale_z" }
 
- 
- 
 function curvesValue.fullTransform(bucket, time, motor, loopEndTime)
 	local entry = curvesValue.compile(bucket)
 	if

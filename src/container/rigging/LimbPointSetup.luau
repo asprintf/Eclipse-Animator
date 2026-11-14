@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local coreGui = game:GetService("CoreGui")
@@ -191,7 +199,7 @@ function SetupSession:start()
 
 	table.insert(
 		self.connections,
-		runService.Heartbeat:Connect(function()
+		frameProbeConnect("LimbPointSetup:194", runService.Heartbeat, function()
 			if not self:isValid() then
 				self:exit()
 				return

@@ -338,7 +338,6 @@ function organization.sync(entries)
 		end
 	end
 
-	 
 	local binding = require("afterimageBinding")
 	for key, entry in natural do
 		if

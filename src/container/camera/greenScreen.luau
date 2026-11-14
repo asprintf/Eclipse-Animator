@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local preferences = require("preferences")
@@ -26,8 +34,7 @@ function green.projection(cf, fov, width, height, x, y, w, h)
 end
 
 function green.attachViewport(target)
-	 
-	 
+
 	local preview = environment.attach(target, nil, { SubjectsOnly = true })
 	local alive = true
 	local removed
@@ -51,6 +58,7 @@ function green.attachViewport(target)
 			preview.update(cf, fov, rigs)
 		end,
 		setHideAccessories = preview.setHideAccessories,
+		setShowDecals = preview.setShowDecals,
 		destroy = destroy,
 	}
 end
@@ -129,7 +137,7 @@ function green.init(options)
 	green.destroy()
 	refs = options
 	options.State.GreenScreen = green
-	connection = game:GetService("RunService").RenderStepped:Connect(update)
+	connection = frameProbeConnect("greenScreen:132", game:GetService("RunService").RenderStepped, update)
 	options.ScreenGui.Destroying:Once(green.destroy)
 	options.Plugin.Unloading:Once(green.destroy)
 end

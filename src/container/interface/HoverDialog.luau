@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -191,7 +199,7 @@ function HoverDialog:_watch()
 	end
 
 	local elapsed = 0
-	self.watcher = runService.Heartbeat:Connect(function(dt)
+	self.watcher = frameProbeConnect("HoverDialog:194", runService.Heartbeat, function(dt)
 		elapsed += dt
 		if elapsed < checkInterval then
 			return

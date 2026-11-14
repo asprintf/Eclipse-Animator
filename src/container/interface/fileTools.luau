@@ -613,9 +613,15 @@ local function applyImport(rig, sequence, options)
 	local keepMaster = sequence:GetAttribute("EclipseMasterControl") == nil
 	local protected = {}
 	local properties = require("properties")
+	local nativeFaces = options.native and options.faces
+		and require("facialAnimation").read(sequence, rig, tl:GetState().FPS) or {}
+	local nativeFaceIds = {}
+	for _, row in nativeFaces do
+		nativeFaceIds[row.id] = true
+	end
 	local master = keepMaster and require("masterControl").get(rig, true)
 	for motor, bucket in before.buckets do
-		if keepProperties and properties.is(motor) or motor == master then
+		if keepProperties and properties.is(motor) and not nativeFaceIds[motor.PropertyId] or motor == master then
 			protected[motor] = bucket
 		end
 	end
@@ -636,6 +642,14 @@ local function applyImport(rig, sequence, options)
 			KeepImportMotors = protected,
 			EventOptions = { DocumentId = documentId, IgnoreRecovery = true },
 		})
+		for _, row in nativeFaces do
+			local motor = properties.enable(rig, row.id, true, tl:GetState())
+			for frame, key in row.keys do
+				key.Motor, key.Part, key.Frame = motor, motor.Part1, frame
+				key.SanitizeName = refs.UIHelpers and refs.UIHelpers.SanitizeName or tostring
+			end
+			tl:_restoreMotorBucket(motor, row.keys)
+		end
 		local incoming = snapshot({ rig })
 		for motor in protected do
 			incoming.buckets[motor] = nil
@@ -784,7 +798,9 @@ local function applyImport(rig, sequence, options)
 end
 
 function files.applyImport(rig, sequence, options)
-	local native = import.isR15(rig) and import.nativeR15(sequence)
+	import.validateRig(rig, sequence)
+	local native = options and options.native and import.nativeSequence(sequence)
+		or import.isR15(rig) and import.nativeR15(sequence)
 	local result = table.pack(pcall(applyImport, rig, native or sequence, options))
 	if native then
 		native:Destroy()
@@ -800,7 +816,7 @@ function files.openImport()
 		return
 	end
 
-	local w = create("EclipseImportToRig", "IMPORT TO RIG", Vector2.new(360, 466))
+	local w = create("EclipseImportToRig", "IMPORT TO RIG", Vector2.new(360, 528))
 	local f = w.frame
 	local target = targetModule.resolve(refs.State)
 	local status = label(f, "Source", "Choose an animation", 12, 34, 336)
@@ -1054,11 +1070,16 @@ function files.openImport()
 	getPaste, setPaste = checkbox(f, "Paste", "Paste at playhead", 174, 392, false, 174, function()
 		mode(true)
 	end)
+	local native = checkbox(f, "NativeKeys", "Native keyframes", 12, 424, false, 336)
+	local nativeHelp = label(f, "NativeKeysHelp", "Reads external editor or resizer edits as baked poses instead of Eclipse IK and layer data.", 12, 450, 336)
+	nativeHelp.Size = UDim2.fromOffset(336, 30)
+	nativeHelp.TextSize = 10
+	nativeHelp.TextWrapped = true
 	tool.button(
 		f,
 		"Cancel",
 		"CANCEL",
-		UDim2.fromOffset(140, 426),
+		UDim2.fromOffset(140, 488),
 		UDim2.fromOffset(96, 28),
 		function()
 			w:close()
@@ -1068,7 +1089,7 @@ function files.openImport()
 		f,
 		"Import",
 		"IMPORT",
-		UDim2.fromOffset(244, 426),
+		UDim2.fromOffset(244, 488),
 		UDim2.fromOffset(104, 28),
 		function()
 			if busy then
@@ -1080,7 +1101,7 @@ function files.openImport()
 				files.applyImport,
 				target,
 				staged,
-				{ paste = paste, group = group(), events = events(), faces = faces() }
+				{ paste = paste, group = group(), events = events(), faces = faces(), native = native() }
 			)
 			busy = false
 			if ok then

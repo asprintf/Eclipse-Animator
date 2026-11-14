@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local changeHistoryService = game:GetService("ChangeHistoryService")
 local runService = game:GetService("RunService")
 
@@ -59,7 +67,7 @@ function UndoScope:startGuard()
 	self.guardElapsed = 0
 	self:clear()
 
-	self.guardConnection = runService.Heartbeat:Connect(function(deltaTime)
+	self.guardConnection = frameProbeConnect("UndoScope:62", runService.Heartbeat, function(deltaTime)
 		self.guardElapsed += deltaTime
 
 		if self.guardElapsed >= UndoScope.guardInterval then

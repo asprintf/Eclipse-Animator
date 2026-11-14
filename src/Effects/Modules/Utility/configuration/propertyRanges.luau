@@ -36,6 +36,8 @@ return {
 		EmitCount = { min = 0, max = 200 },
 		EmitDuration = { min = 0, max = 5 },
 		EmitDelay = { min = 0, max = 5 },
+		EmitLoopDuration = { min = 0, max = 10 },
+		EmitLoopInterval = { min = 0.02, max = 2 },
 		PlayDelay = { min = 0, max = 5 },
 		PlayLength = { min = 0, max = 10 },
 		Volume = { min = 0, max = 3 },

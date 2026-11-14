@@ -54,7 +54,7 @@ return function(Timeline)
 
 	function Timeline:GetPoseTime(time, continuous)
 		local skip = timelineState.SkipFrames or 0
-		if (continuous or continuous == nil and timelineState.Playing) and skip <= 0 then
+		if continuous ~= false and skip <= 0 then
 			return math.max(0, time)
 		end
 		local step = math.max(0, skip) + 1

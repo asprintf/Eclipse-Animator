@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local nativeJoints = require("nativeJoints")
@@ -245,8 +253,14 @@ function PreviewClip.new(rig, sequence)
 	local originalPose = rigPose.capture(rig)
 	nativeJoints.prepare(rig)
 	local joints = require("rigTraversal").jointMap(rig)
-	local frames, _, _, detached, recovery = require("convertToTable")(sequence, joints)
-	local channels, duration = compileFrames(frames, joints)
+	local channels, duration = require("gameExportSamples").preview(sequence, joints)
+	local detached, recovery = {}, nil
+	if not channels then
+		local frames
+		local loop, priority
+		frames, loop, priority, detached, recovery = require("convertToTable")(sequence, joints)
+		channels, duration = compileFrames(frames, joints)
+	end
 	local samplers = buildPreviewSamplers(rig, sequence, joints, recovery)
 	local self = setmetatable({
 		rig = rig,
@@ -410,7 +424,7 @@ function PreviewClip.clock()
 			end
 		end
 		if self.duration > 0 then
-			self.connection = game:GetService("RunService").PreRender:Connect(function(dt) self:advance(dt) end)
+			self.connection = frameProbeConnect("PreviewClip:413", game:GetService("RunService").PreRender, function(dt) self:advance(dt) end)
 		end
 	end
 	function clock:remove(clip)

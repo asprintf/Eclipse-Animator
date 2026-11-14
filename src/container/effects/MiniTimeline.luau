@@ -1,5 +1,13 @@
 -- riftkuro & seven (from the VFX plugin Arc)
 --@sevenqor
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local runService = game:GetService("RunService")
@@ -414,12 +422,12 @@ function MiniTimeline:update()
 		self.layoutKey = key
 		self:renderTicks()
 		self:renderScrollBar()
+		self:renderKeys()
 	end
 
 	local x = self:frameToX(frame)
 	self.scrubber.Position = UDim2.new(0, x, 0.5, 0)
 	self.scrubber.Visible = x >= 0 and x <= self:trackWidth()
-	self:renderKeys()
 end
 
 function MiniTimeline:setKeys(keys, selection)
@@ -519,12 +527,13 @@ function MiniTimeline:renderKeys()
 	end
 
 	local width = self:trackWidth()
+	local pixelsPerFrame = math.max(1, width - 2 * trackPadding) * self.zoom / self:maxFrame()
 	local default, selected, hover = self:keyColors()
 	for _, key in self.keys do
 		local widget = self.keyWidgets[key.Id]
 		if widget then
 			local frame = self:previewFrame(key)
-			local x = self:frameToX(frame)
+			local x = trackPadding + frame * pixelsPerFrame - self.scroll
 			local isSelected = self.selection[key.Id] == true
 			local isHovered = self.hoverKey == key.Id
 			widget.Position = UDim2.new(0, x, 0.5, rulerHeight / 2)
@@ -992,7 +1001,7 @@ function MiniTimeline:startLoop()
 		return
 	end
 
-	self.loop = runService.Heartbeat:Connect(function()
+	self.loop = frameProbeConnect("MiniTimeline:995", runService.Heartbeat, function()
 		self:update()
 	end)
 end

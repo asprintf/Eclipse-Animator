@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local motion = require("motion")
@@ -793,7 +801,7 @@ return function(Timeline)
 			self._selectionScroll:Disconnect()
 		end
 
-		self._selectionScroll = runService.Heartbeat:Connect(function(dt)
+		self._selectionScroll = frameProbeConnect("propertyKeyframes:796", runService.Heartbeat, function(dt)
 			if not selectionState.selectionDragging then
 				self:HideSelectionBox()
 				return

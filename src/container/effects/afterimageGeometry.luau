@@ -98,7 +98,7 @@ function geometry.plan(owner, target)
 			parts[object] = true
 		end
 	end
-	 
+
 	local changed = true
 	while changed do
 		changed = false
@@ -136,8 +136,7 @@ function geometry.plan(owner, target)
 		branches[mesh] = names
 	end
 	assert(next(parts), "The selected branch contains no renderable parts")
-	 
-	 
+
 	local motionSet = table.clone(parts)
 	local expand = true
 	while expand do
@@ -164,7 +163,7 @@ function geometry.plan(owner, target)
 	for part in parts do
 		included[part] = true
 		for _, child in part:GetDescendants() do
-			 
+
 			if not child:IsA("BasePart") then
 				included[child] = true
 			end
@@ -236,7 +235,6 @@ function geometry.plan(owner, target)
 	return plan
 end
 
- 
 function geometry.capture(plan)
 	local pose = { rows = {}, meshes = {}, motion = {} }
 	local ok, issue = xpcall(function()
@@ -264,7 +262,7 @@ function geometry.capture(plan)
 					content = source.MeshContent,
 					data = mesh and require("meshData").capture(mesh),
 					branch = plan.branches[source],
-					 
+
 					prototype = Instance.fromExisting(source),
 					shared = shared,
 				}
@@ -283,7 +281,6 @@ function geometry.capture(plan)
 	return pose
 end
 
- 
 local function different(a, b)
 	if typeof(a) ~= typeof(b) then
 		return true
@@ -383,7 +380,6 @@ local function cutBranch(mesh, names)
 	assert(kept > 0, "This bone branch has no weighted mesh surface")
 end
 
- 
 function geometry.finishPose(pose)
 	for _, entry in pose.meshes do
 		if not entry.finished and (entry.data or entry.branch) then

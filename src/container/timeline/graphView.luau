@@ -1113,14 +1113,8 @@ function View:_refreshRows()
 		return
 	end
 
-	local scale = self:_scale()
-	local height = rowValue * scale
-	local offset = math.clamp(
-		math.floor(self.channels.CanvasPosition.Y / height + 1e-5),
-		0,
-		math.max(0, #self.rows - 1)
-	)
-	local visible = math.ceil(self.channels.AbsoluteSize.Y / height) + 2
+	local offset = 0
+	local visible = #self.rows
 	for index = 1, visible do
 		local item = self.rows[offset + index]
 		local row = self.rowPool[index]
@@ -1216,7 +1210,7 @@ function View:_refreshRows()
 				UDim2.new(1, -67, 0, 2),
 				UDim2.fromOffset(20, 19),
 				nil,
-				"Mute this axis during playback and export; rotation uses the joint's rest frame. Keys are preserved."
+				"Mute or unmute this axis"
 			)
 			connect(self, row.mute.Activated, function()
 				if row.channel then
@@ -1284,8 +1278,10 @@ function View:_refreshRows()
 					UDim2.new(1, channel and (hasModifiers and -120 or -98) or -52, 1, 0)
 				row.mod.Visible = hasModifiers
 				row.mute.Visible = channel ~= nil and channel.canMute == true
-				row.mute.TextTransparency = channel and channel.muted and 0 or 0.65
-				row.mute.TextColor3 = channel and channel.muted and self.colors.selection
+				row.mute.BackgroundColor3 = self.colors.selection
+				row.mute.BackgroundTransparency = if channel and channel.muted then 0.2 else 1
+				row.mute.TextTransparency = channel and channel.muted and 0 or 0.45
+				row.mute.TextColor3 = channel and channel.muted and readable(self.colors.text,self.colors.selection,4.5)
 					or self.colors.text
 				if hasModifiers then
 					row.modIcon.TextTransparency = channel.modifiersOff and 0.7 or 0
@@ -2964,9 +2960,6 @@ function graphView.create(parent, callback, options)
 		end)
 	end)
 	connect(self, self.channels:GetPropertyChangedSignal("AbsoluteSize"), function()
-		self:_refreshRows()
-	end)
-	connect(self, self.channels:GetPropertyChangedSignal("CanvasPosition"), function()
 		self:_refreshRows()
 	end)
 	if parent:IsA("GuiObject") then

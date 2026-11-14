@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -287,7 +303,7 @@ function controls.init(options)
 			controls.finish(false)
 		end
 	end)
-	connect(runService.RenderStepped, function()
+	connect(frameProbeSignal("cameraControls:290", runService.RenderStepped), function()
 		if refs.State.PresentationHidden then
 			if drag and drag.mode == "view" then
 				if refs.State.Timeline:GetState().Playing then

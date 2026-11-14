@@ -15,7 +15,16 @@ FlipbookQuad.facingModes = {
 }
 
 function FlipbookQuad.getGridSize(emitter: ParticleEmitter): number?
+	if emitter.FlipbookLayout == Enum.ParticleFlipbookLayout.Custom then
+		return math.max(1, emitter.FlipbookSizeX)
+	end
 	return FlipbookQuad.gridSizes[emitter.FlipbookLayout]
+end
+
+function FlipbookQuad.getGridDimensions(emitter: ParticleEmitter): (number?, number?)
+	local x = FlipbookQuad.getGridSize(emitter)
+	local y = if emitter.FlipbookLayout == Enum.ParticleFlipbookLayout.Custom then math.max(1, emitter.FlipbookSizeY) else x
+	return x, y
 end
 
 function FlipbookQuad.supports(emitter: ParticleEmitter): boolean
@@ -23,8 +32,8 @@ function FlipbookQuad.supports(emitter: ParticleEmitter): boolean
 end
 
 function FlipbookQuad.getFrameIndex(emitter: ParticleEmitter, age: number, life: number, seed: number): number
-	local grid = FlipbookQuad.getGridSize(emitter) or 1
-	local count = grid * grid
+	local x, y = FlipbookQuad.getGridDimensions(emitter)
+	local count = (x or 1) * (y or 1)
 	local random = Random.new(seed)
 	local range = emitter.FlipbookFramerate
 	local framerate = if range.Max > range.Min then random:NextNumber(range.Min, range.Max) else range.Min
@@ -99,19 +108,20 @@ function FlipbookQuad.new(name: string)
 end
 
 function FlipbookQuad:show(state)
-	local grid = state.grid
-	local column = state.frame % grid
-	local row = state.frame // grid
+	local x, y = state.gridX or state.grid, state.gridY or state.grid
+	local column = state.frame % x
+	local row = state.frame // x
 	local image = self.image
 
 	image.Image = state.texture
-	image.Size = UDim2.fromScale(grid, grid)
+	image.Size = UDim2.fromScale(x, y)
 	image.Position = UDim2.fromScale(-column, -row)
 	image.ImageColor3 = state.color
 	image.ImageTransparency = state.transparency
 	self.gui.Brightness = state.brightness
 	self.gui.LightInfluence = state.lightInfluence
-	self.part.Size = Vector3.new(math.max(state.width, 0.01), math.max(state.height, 0.01), FlipbookQuad.thickness)
+	self.dimensions = Vector3.new(math.max(state.width, 0.01), math.max(state.height, 0.01), 0)
+	self.part.Size = Vector3.new(self.dimensions.X, self.dimensions.Y, FlipbookQuad.thickness)
 	self.position = state.position
 	self.rotation = state.rotation
 	self.zOffset = state.zOffset
@@ -128,11 +138,11 @@ function FlipbookQuad:face(camera: Camera?)
 
 	local cameraFrame = camera.CFrame
 	local position = self.position
-	local toCamera = cameraFrame.Position - position
-
-	if self.zOffset ~= 0 and toCamera.Magnitude > 1e-3 then
-		position += toCamera.Unit * self.zOffset
-	end
+	local depth = (position - cameraFrame.Position):Dot(cameraFrame.LookVector)
+	local scale = depth > 1e-6 and math.max(0.001, depth - self.zOffset) / depth or 1
+	position = cameraFrame.Position + (position - cameraFrame.Position) * scale
+	local size = self.dimensions * scale
+	self.part.Size = Vector3.new(math.max(0.001, size.X), math.max(0.001, size.Y), FlipbookQuad.thickness)
 
 	local basis = cameraFrame.Rotation
 

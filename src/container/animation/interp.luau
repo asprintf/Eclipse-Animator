@@ -13,6 +13,30 @@ local poseCache = require("poseCache")
 local graphCurves
 
 local vectorHandles = { Vector = true, Free = true }
+local rawTimeline
+
+function interp.isFrameCut(prevD, nextD)
+	if prevD and prevD.EclipseContinuousSample then
+		return false
+	end
+	local prevTime, nextTime = prevD and prevD.Time, nextD and nextD.Time
+	if type(prevTime) ~= "number" or type(nextTime) ~= "number" then
+		return false
+	end
+
+	if not rawTimeline then
+		local ok, raw = pcall(require, "rawState")
+		rawTimeline = ok and raw and raw.Timeline or false
+	end
+
+	local fps = rawTimeline and rawTimeline.FPS
+	if type(fps) ~= "number" or fps <= 0 then
+		return false
+	end
+
+	local gap = nextTime - prevTime
+	return gap > 0 and gap <= 1 / fps + 1e-6
+end
 local smoothHandles = { Automatic = true, Aligned = true, AutoClamped = true }
 local fallbackHandle = "AutoClamped"
 local handleNames = {}
@@ -786,8 +810,7 @@ local function smoothedAutomaticValue(
 				}
 			)
 		end
-		 
-		 
+
 		if channel and constant then
 			channel.constant = firstValue
 		end
@@ -834,6 +857,10 @@ function interp.channel(bucket, prevD, nextD, alpha, channelId, previous, follow
 			previous = a[component]
 			following = quat.alignSign(a, b)[component]
 		end
+	end
+
+	if alpha < 1 and interp.isFrameCut(prevD, nextD) then
+		return previous
 	end
 
 	if interp.usesAutomaticBezier(prevD, nextD) then
@@ -1009,6 +1036,10 @@ function interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 	sanitizeTangents(prevD)
 	sanitizeTangents(nextD)
 
+	if rawAlpha < 1 and interp.isFrameCut(prevD, nextD) then
+		return prevCf
+	end
+
 	if
 		prevCf == nextCf
 		and prevD.Time
@@ -1152,8 +1183,6 @@ function interp.cframe(bucket, prevD, nextD, rawAlpha, field, loopEndTime)
 	)
 end
 
- 
- 
 function interp.prepare(bucket, loopEndTime, checkpoint)
 	if not bucket or not next(bucket) then
 		return true
@@ -1209,7 +1238,7 @@ function interp.prepare(bucket, loopEndTime, checkpoint)
 		end
 		for _, channel in compiled.channels do
 			if #channel > 1 then
-				 
+
 				graphCurves.prepare(channel, loopEndTime, budget)
 				graphCurves.value(channel, (channel[1].time + channel[2].time) * 0.5, loopEndTime)
 				if not checkpoint() then

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -1226,7 +1234,7 @@ function ModifierPanel:_number(parent, order, text, get, set, opts)
 		drag = { start = self.view:mousePosition(), value = get(), moved = false, connections = {} }
 		table.insert(
 			drag.connections,
-			runService.RenderStepped:Connect(function()
+			frameProbeConnect("ModifierPanel:1229", runService.RenderStepped, function()
 				if not drag then
 					return
 				end
@@ -2164,7 +2172,7 @@ function ModifierPanel:_startReorder(card, m, entry)
 
 	table.insert(
 		state.connections,
-		runService.RenderStepped:Connect(function()
+		frameProbeConnect("ModifierPanel:2167", runService.RenderStepped, function()
 			if
 				not self.view.docked
 				and not inputModule:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)

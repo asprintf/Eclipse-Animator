@@ -5,6 +5,8 @@ local require = nativeRequire(script:FindFirstAncestor("container").requireModul
 
 local theme = require("theme")
 local motion = require("motion")
+local emitRuntime = require("emitRuntime")
+local TreeWatcher = nativeRequire(script:FindFirstAncestor("container").Parent.Effects.Modules.Utility.TreeWatcher)
 
 local ArcHost = {}
 ArcHost.__index = ArcHost
@@ -584,8 +586,7 @@ function ArcHost:refreshLinked()
 	end
 
 	for _, root in linked do
-		table.insert(self.linkedWatchers, root.DescendantAdded:Connect(schedule))
-		table.insert(self.linkedWatchers, root.DescendantRemoving:Connect(schedule))
+		table.insert(self.linkedWatchers, TreeWatcher.new(root, schedule, emitRuntime.is))
 		table.insert(self.linkedWatchers, root:GetPropertyChangedSignal("Name"):Connect(schedule))
 	end
 
@@ -601,12 +602,17 @@ function ArcHost:openSceneFolder()
 	end)
 
 	local asset = self.suite.asset
-	if asset:isOpen() then
+	local current = asset:getProject()
+	if current and current.Parent == workspace and current.Name == sceneFolderName then
 		return
 	end
 
-	local existing = asset:listProjects()[1]
-	if existing then
+	local existing = workspace:FindFirstChild(sceneFolderName)
+	if not (existing and existing:IsA("Folder")) then
+		existing = asset:listProjects()[1]
+	end
+
+	if existing and existing ~= current then
 		asset:open(existing)
 	end
 end
@@ -647,21 +653,42 @@ function ArcHost:mount(name, parent)
 end
 
 function ArcHost:setBrowserTab(name)
-	if self.browserTab == name then
+	if self.browserTab == name or self.destroyed or not self.frame:IsDescendantOf(game) then
 		return
 	end
 
 	self.browserTab = name
-	if not self.frame:IsDescendantOf(game) then
-		return
-	end
-
 	local window = self.suite.window
 	window.currentTab = name or ""
 	for _, handler in window.tabHandlers do
 		local ok, problem = pcall(handler, name or "")
 		if not ok then
 			warn("[Eclipse FX] " .. tostring(problem))
+		end
+	end
+
+	self:syncBrowsers()
+end
+
+function ArcHost:syncBrowsers()
+	local suite = self.suite
+	if self.destroyed or not suite then
+		return
+	end
+
+	local open = self.browserTab ~= nil and self.browserTab ~= ""
+	for _, browser in { suite.textures, suite.meshes } do
+		if browser then
+			local ok, problem = pcall(function()
+				if open and not browser.shown then
+					browser:start()
+				elseif not open and browser.shown and not suite.shown then
+					browser:stop()
+				end
+			end)
+			if not ok then
+				warn("[Eclipse FX] " .. tostring(problem))
+			end
 		end
 	end
 end
@@ -735,16 +762,64 @@ function ArcHost:start()
 		return
 	end
 
+	self.running = true
 	local ok, problem = pcall(function()
 		self.suite:show()
+		self:watchSceneFolder()
 		self:openSceneFolder()
 	end)
 	if not ok then
 		warn("[Eclipse FX] " .. tostring(problem))
 	end
+
+	self:syncBrowsers()
+end
+
+function ArcHost:queueSceneFolder()
+	if self.sceneQueued then
+		return
+	end
+
+	self.sceneQueued = true
+	task.defer(function()
+		self.sceneQueued = false
+		if self.running and not self.destroyed then
+			local ok, problem = pcall(self.openSceneFolder, self)
+			if not ok then
+				warn("[Eclipse FX] " .. tostring(problem))
+			end
+		end
+	end)
+end
+
+function ArcHost:watchSceneFolder()
+	if self.sceneWatchers then
+		return
+	end
+
+	local function check(child)
+		if child.Name == sceneFolderName then
+			self:queueSceneFolder()
+		end
+	end
+
+	self.sceneWatchers = {
+		workspace.ChildAdded:Connect(check),
+		workspace.ChildRemoved:Connect(check),
+	}
+	for _, connection in self.sceneWatchers do
+		table.insert(self.connections, connection)
+	end
+
+	self.suite.asset:addChangedHandler(function(project)
+		if project == nil then
+			self:queueSceneFolder()
+		end
+	end)
 end
 
 function ArcHost:stop()
+	self.running = false
 	require("fxEmit").stop()
 	if self.destroyed then
 		return
@@ -766,6 +841,8 @@ function ArcHost:stop()
 		end)
 		warn("[Eclipse FX] " .. tostring(problem))
 	end
+
+	self:syncBrowsers()
 end
 
 function ArcHost:closePopups()

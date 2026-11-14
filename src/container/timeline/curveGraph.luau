@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -126,7 +134,7 @@ local function ensureHeartbeat()
 		return
 	end
 
-	heartbeatConn = runService.Heartbeat:Connect(function()
+	heartbeatConn = frameProbeConnect("curveGraph:129", runService.Heartbeat, function()
 		if transitionActive then
 			local elapsed = os.clock() - transitionStart
 			local alpha = math.min(elapsed / transitionDuration, 1)

@@ -251,7 +251,7 @@ return function(require)
 		sprite.rotation = particle.rotation + particle.spin * particle.age
 		sprite.zOffset = source.ZOffset
 		local stretch = 1 + math.abs(squash)
-		local width, height = size * 2, size * 2
+		local width, height = size, size
 		if squash >= 0 then
 			width /= stretch
 			height *= stretch

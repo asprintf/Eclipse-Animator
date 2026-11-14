@@ -1,5 +1,13 @@
 --!native
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -374,7 +382,7 @@ return function(Timeline)
 		end
 
 		local focusConnection = userInputService.WindowFocusReleased:Connect(finishDrag)
-		local renderConnection = runService.RenderStepped:Connect(function(dt)
+		local renderConnection = frameProbeConnect("keyframeBaking:377", runService.RenderStepped, function(dt)
 			self:StepPlayheadDrag(dt, userInputService:GetMouseLocation(), currentRigGetter)
 		end)
 		dragButton.Destroying:Once(function()
@@ -507,8 +515,7 @@ return function(Timeline)
 			if uniformFlag == nil then
 				uniformFlag = true
 				for _, keyData in pairs(bucket) do
-					 
-					 
+
 					if
 						keyData.Channels == nil
 						and typeof(keyData.C0) == "CFrame"
@@ -1703,9 +1710,12 @@ return function(Timeline)
 	end
 
 	function Timeline:_ApplyPoseAtTimeCached(rig, time, options)
-		return EventDependencies.withPose(function()
-			return module("layers").withPose(self, time, function()
-				return self:_ApplyPoseAtTimeUnlayered(rig, time, options)
+		local rigs = not (options and options.OnlyRig) and self.refs.GetAllRigs and self.refs.GetAllRigs()
+		return properties.withScaleState(rigs or (rig and { rig } or {}), function()
+			return EventDependencies.withPose(function()
+				return module("layers").withPose(self, time, function()
+					return self:_ApplyPoseAtTimeUnlayered(rig, time, options)
+				end)
 			end)
 		end)
 	end
@@ -1745,7 +1755,6 @@ return function(Timeline)
 		for _, target in propertyRigs do
 			placed[target] =
 				properties.beginPose(target, timelineState, time, loopEndTime, propertySamples)
-			module("faces").apply(target, time, timelineState.FPS)
 		end
 
 		local descendants = refreshPoseList(self, plan, time)
@@ -1763,6 +1772,7 @@ return function(Timeline)
 				propertySamples,
 				placed[target]
 			)
+			module("faces").apply(target, time, timelineState.FPS)
 		end
 
 		for _, target in propertyRigs do

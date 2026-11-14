@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -323,7 +331,7 @@ function window.open()
 	local elapsed = 0.2
 	table.insert(
 		session.connections,
-		game:GetService("RunService").Heartbeat:Connect(function(dt)
+		frameProbeConnect("motionPaths:326", game:GetService("RunService").Heartbeat, function(dt)
 			elapsed += dt
 			if elapsed < 0.15 then
 				return

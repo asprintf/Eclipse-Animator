@@ -2,7 +2,7 @@
 --!strict
 -- riftkuro
 return function(require)
-	 
+
 	local configValue = {}
 
 	configValue.MAX_VISIBLE = 255
@@ -33,7 +33,6 @@ return function(require)
 		AlwaysOnTop = true,
 	}
 
-	 
 	configValue.timing = {
 		StartFrame = true,
 		Amount = true,
@@ -210,7 +209,6 @@ return function(require)
 		return nil
 	end
 
-	 
 	function configValue.window(config, frame, budget)
 		if not config.Enabled or frame < config.StartFrame then
 			return 1, 0
@@ -243,8 +241,6 @@ return function(require)
 		return 1 - t * t * (3 - 2 * t)
 	end
 
-	 
-	 
 	function configValue.visible(config, frame, poses, budget, poolSize)
 		local capacity = math.min(config.MaxVisible, budget or 255, poolSize or 255)
 		if not config.Enabled or capacity <= 0 then

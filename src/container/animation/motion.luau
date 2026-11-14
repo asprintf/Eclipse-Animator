@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -434,7 +450,7 @@ function motion.begin(window, input, apply, finished, kind)
 			pending = changed.Position
 		end
 	end)
-	connect(runService.PreRender, gesture.flush)
+	connect(frameProbeSignal("motion:437", runService.PreRender), gesture.flush)
 	connect(inputModule.InputEnded, function(ended)
 		if
 			ended == input

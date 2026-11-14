@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 
 local HideManager = {}
@@ -338,7 +346,7 @@ function HideManager:ensureRunning()
 		return
 	end
 
-	self.connection = runService.RenderStepped:Connect(function()
+	self.connection = frameProbeConnect("HideManager:341", runService.RenderStepped, function()
 		self:enforce()
 	end)
 end

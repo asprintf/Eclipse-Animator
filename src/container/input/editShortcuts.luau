@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -187,8 +195,7 @@ local function nativeDockSelectAll()
 	if not userInputService.isDockKeyboardFocused() or userInputService.isPointerHeld() then
 		return false
 	end
-	 
-	 
+
 	local selected = {}
 	local selection = selectionService:Get()
 	for _, object in selection do
@@ -299,7 +306,7 @@ function editShortcuts.init(plugin)
 	)
 	table.insert(
 		connections,
-		game:GetService("RunService").Heartbeat:Connect(function()
+		frameProbeConnect("editShortcuts:302", game:GetService("RunService").Heartbeat, function()
 			local active = syncOwnership()
 			keysSelected = active and timelineKeysSelected()
 			local down = active

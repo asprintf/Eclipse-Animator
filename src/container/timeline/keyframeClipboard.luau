@@ -1055,7 +1055,44 @@ return function(Timeline)
 		self:UpdateDeleteButtonState()
 	end
 
-	function Timeline:ApplyEditedBuckets(buckets)
+	local function rigHasKeys(rig)
+		local function hasKeys(tracks)
+			for motor, bucket in tracks do
+				if next(bucket) and ownerRig(motor, mainState.currentRig) == rig then return true end
+			end
+			return false
+		end
+		if hasKeys(timelineState.Keyframes) then return true end
+		local layers = require("layers")
+		if layers.has(timelineState) then
+			for _, layer in layers.ensure(timelineState).layers do
+				if hasKeys(layer.keys) then return true end
+			end
+		end
+		return false
+	end
+
+	local function disableEmptyRigModifiers(rig, previous)
+		local mods = require("mods")
+		for motor, entries in timelineState.CurveModifiers or {} do
+			if ownerRig(motor, nil) ~= rig then continue end
+			for _, entry in entries do
+				if entry.Muted or (not entry.Off and #(entry.Stack or {}) > 0) then
+					previous[motor] = previous[motor] or mods.snapshot(motor)
+					entry.Muted = false
+					entry.Off = true
+				end
+			end
+			if previous[motor] then mods.touch(motor) end
+		end
+	end
+
+	local function restoreModifiers(previous)
+		local mods = require("mods")
+		for motor, snapshot in previous do mods.restore(motor, snapshot) end
+	end
+
+	function Timeline:ApplyEditedBuckets(buckets, deletedModifiers)
 		self:CancelTimelineKeyframeDrag()
 		table.clear(timelineState.SelectedKeyframes)
 		table.clear(timelineState.SelectedChannelKeyframes)
@@ -1063,12 +1100,13 @@ return function(Timeline)
 		keyframeDrag.hoveringKeyframe = nil
 		keyframeDrag.hoveringChannelId = nil
 		keyframeDrag.draggingKeyframe = nil
-		local rigs = {}
+		local rigs, emptied = {}, {}
 		for motor, bucket in buckets do
 			self:_restoreMotorBucket(motor, bucket, true)
 			local rig = ownerRig(motor, mainState.currentRig)
 			if rig then
 				rigs[rig] = true
+				if not next(bucket) then emptied[rig] = true end
 			end
 		end
 
@@ -1097,6 +1135,10 @@ return function(Timeline)
 		for rig in rigs do
 			if rig.Parent then
 				self:ApplyPoseAtTime(rig, timelineState.CurrentTime, { OnlyRig = true })
+				if emptied[rig] and rig:IsA("Model") and not rigHasKeys(rig) then
+					if deletedModifiers then disableEmptyRigModifiers(rig, deletedModifiers) end
+					require("rigPose").reset(rig, timelineState.DefaultPose, boneMotor)
+				end
 				for _, motor in parenting.collectMotors(rig) do
 					mainState.lastCFrames[motor] = motor.C0
 				end
@@ -1627,8 +1669,7 @@ return function(Timeline)
 					after[motor] = table.clone(before[motor])
 				end
 
-				after[motor][key.Frame] =
-					self:ResetDeletedFirstTransformKey(motor, after[motor][key.Frame])
+				after[motor][key.Frame] = nil
 				count += 1
 				first = math.min(first, key.Frame)
 			end
@@ -1638,11 +1679,18 @@ return function(Timeline)
 			return
 		end
 
-		self:ApplyEditedBuckets(after)
+		for motor, bucket in after do
+			if next(bucket) and before[motor][0] and not bucket[0] then
+				bucket[0] = self:ResetDeletedFirstTransformKey(motor, before[motor][0])
+			end
+		end
+		local deletedModifiers = {}
+		self:ApplyEditedBuckets(after, deletedModifiers)
 		history.record(function()
+			restoreModifiers(deletedModifiers)
 			self:ApplyEditedBuckets(before)
 		end, function()
-			self:ApplyEditedBuckets(after)
+			self:ApplyEditedBuckets(after, deletedModifiers)
 		end, count > 1 and "Delete " .. count .. " keyframes" or "Delete keyframe", first)
 		return count
 	end
@@ -1769,15 +1817,17 @@ return function(Timeline)
 			first = math.min(first, frame)
 		end
 
-		self:ApplyEditedBuckets(after)
+		local deletedModifiers = {}
+		self:ApplyEditedBuckets(after, deletedModifiers)
 		history.record(
 
 			function()
+				restoreModifiers(deletedModifiers)
 				self:ApplyEditedBuckets(before)
 			end,
 
 			function()
-				self:ApplyEditedBuckets(after)
+				self:ApplyEditedBuckets(after, deletedModifiers)
 			end,
 			count > 1 and "Delete " .. count .. " channel keyframes" or "Delete channel keyframe",
 			first

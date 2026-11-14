@@ -1,4 +1,12 @@
 -- riftkuro & seven (from the VFX plugin Arc)
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 local runService = game:GetService("RunService")
 local userInputService = require(script.Parent.Parent.Utility.inputHub)
 
@@ -413,7 +421,7 @@ function MeshBrowser:updateSpin()
 	local needed = self.hovered ~= nil
 
 	if needed and not self.spin then
-		self.spin = runService.Heartbeat:Connect(function(delta)
+		self.spin = frameProbeConnect("MeshBrowser:416", runService.Heartbeat, function(delta)
 			local cell = self.hovered
 
 			if cell and cell.entry then

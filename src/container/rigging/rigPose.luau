@@ -2,6 +2,7 @@
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local rigTraversal = require("rigTraversal")
+local emitRuntime = require("emitRuntime")
 
 local pose = {}
 
@@ -178,23 +179,30 @@ function pose.restoreHome(rig)
 
 	local propertiesModule = require("properties")
 	local scaled, placed = false, false
+	local restoreScale = home.scale
 	for _, motor in propertiesModule.list(rig, true, true) do
 		if motor.PropertyId == "Scale" then
 			scaled = true
+			local basis = motor.Part1:GetAttribute("EclipseScaleBasis")
+			if typeof(basis) == "number" and basis > 0 and basis < math.huge then
+				restoreScale = motor.DefaultValue
+			end
 		elseif motor.PropertyId == "CFrame" then
 			placed = not propertiesModule.inheritedTransform(rig)
 		end
 	end
 
-	if scaled and math.abs(rig:GetScale() - home.scale) > 1e-7 then
-		rig:ScaleTo(home.scale)
+	if scaled and math.abs(rig:GetScale() - restoreScale) > 1e-7 then
+		rig:ScaleTo(restoreScale)
 	end
 
 	local anchor = home.anchor
 	if anchor and anchor:IsDescendantOf(rig) and home.anchorFrame then
-		if not anchor.CFrame:FuzzyEq(home.anchorFrame, 1e-6) then
+		local offset = home.pivot:ToObjectSpace(home.anchorFrame)
+		local anchorFrame = home.pivot * (CFrame.new(offset.Position * (restoreScale / home.scale)) * offset.Rotation)
+		if not anchor.CFrame:FuzzyEq(anchorFrame, 1e-6) then
 			rig:PivotTo(
-				(home.anchorFrame * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize()
+				(anchorFrame * anchor.CFrame:Inverse() * rig:GetPivot()):Orthonormalize()
 			)
 		end
 	elseif placed and not rig:GetPivot():FuzzyEq(home.pivot, 1e-6) then
@@ -357,8 +365,8 @@ local function layout(rig)
 		end
 	end
 
-	table.insert(entry.connections, rig.DescendantAdded:Connect(dirty))
-	table.insert(entry.connections, rig.DescendantRemoving:Connect(dirty))
+	table.insert(entry.connections, rig.DescendantAdded:Connect(emitRuntime.unless(dirty)))
+	table.insert(entry.connections, rig.DescendantRemoving:Connect(emitRuntime.unless(dirty)))
 	layouts[rig] = entry
 	return entry
 end

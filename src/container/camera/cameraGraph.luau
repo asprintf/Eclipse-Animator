@@ -689,7 +689,7 @@ return function(Timeline)
 			hover:latchToInstance(filter, "Only Show Selected")
 			hover:latchToInstance(library, "Library")
 			hover:latchToInstance(blender, "Blender Import")
-			hover:latchToInstance(pencil, "Annotate / Grease Pencil")
+			hover:latchToInstance(pencil, "Annotate path (Grease Pencil is in camera view, Ctrl + B)")
 			hover:latchToInstance(camera, "Camera Preview")
 			hover:latchToInstance(live, "Live")
 			hover:latchToInstance(graph, function()
@@ -833,7 +833,9 @@ return function(Timeline)
 
 			if drag.rig == appState.currentRig then
 				if commit and not self:IsExportLocked() and require("ui").isAnimatorActive() then
-					if not drag.moved then
+					if not drag.moved and drag.side == "right" then
+						self:SetTimelineEnd(math.max(1, self:GetLastKeyframeFrame() or 0, drag.before.frame - timelineState.FPS), drag.before, false, false)
+					elseif not drag.moved then
 						self:ExtendTimeline()
 					else
 						self:SetTimelineEnd(
@@ -862,7 +864,7 @@ return function(Timeline)
 		end
 
 		if hover then
-			hover:latchToInstance(endHandle, "Click to add 1 second; drag left to shorten")
+			hover:latchToInstance(endHandle, "Click to remove 1 second; drag left to shorten")
 		end
 
 		if hover then

@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local colorPicker = require("picker")
@@ -874,7 +890,7 @@ local function buildFeaturedBanner(session, row, onActivated)
 
 	local elapsed, current = 0, 0
 	showFrame(current)
-	connect(session, runService.Heartbeat, function(deltaTime)
+	connect(session, frameProbeSignal("preferencesEditor:877", runService.Heartbeat), function(deltaTime)
 		if session.closing or not row.Visible then
 			return
 		end
@@ -1572,7 +1588,6 @@ function editor.open()
 				"Strk"
 			)
 		end
-
 
 		if option.key == "ImagePreviewerNativeImageScale" then
 			optionLabel.TextWrapped = true

@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -247,7 +255,7 @@ function animatorLayout.keepVisible(ui)
 		end
 	end
 
-	local connection = game:GetService("RunService").Heartbeat:Connect(function(dt)
+	local connection = frameProbeConnect("animatorLayout:250", game:GetService("RunService").Heartbeat, function(dt)
 		elapsed += dt
 		if elapsed < 0.5 then
 			return

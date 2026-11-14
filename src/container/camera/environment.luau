@@ -5,6 +5,7 @@ local lighting = game:GetService("Lighting")
 local runService = game:GetService("RunService")
 local cameraRig = require("cameraRig")
 local scene = {}
+local framing = require("cameraFraming")
 
 local cellValue, range, contactValue, envLimit, subjectLimit = 64, 256, 24, 2048, 1024
 local slice, buildLimit = 0.001, 24
@@ -231,6 +232,8 @@ function scene.attach(viewport, sourceRoot, options)
 	local records, cells, large, changed, moving = {}, {}, {}, {}, {}
 	local copies, original, watchers, written = {}, {}, {}, {}
 	local dirty, partCopies, boneCopies = {}, {}, {}
+	local faceViews, showDecals = {}, true
+	local movingCopies, movedCopies = {}, {}
 	local discovery, queued = {}, {}
 	local boneHolders = setmetatable({}, { __mode = "k" })
 	local discoveryJob
@@ -350,6 +353,8 @@ function scene.attach(viewport, sourceRoot, options)
 				written[d] = nil
 				dirty[s] = nil
 				partCopies[s] = nil
+				movingCopies[s], movedCopies[s] = nil, nil
+				faceViews[s] = nil
 				boneCopies[s] = nil
 			end
 		end
@@ -368,6 +373,8 @@ function scene.attach(viewport, sourceRoot, options)
 		written[c] = nil
 		dirty[o] = nil
 		partCopies[o] = nil
+		movingCopies[o], movedCopies[o] = nil, nil
+		faceViews[o] = nil
 		boneCopies[o] = nil
 		c:Destroy()
 	end
@@ -473,6 +480,10 @@ function scene.attach(viewport, sourceRoot, options)
 		dirty[source] = c
 		if source:IsA("BasePart") then
 			partCopies[source] = c
+			movingCopies[source] = if source.Anchored then nil else c
+			movedCopies[source] = c
+			faceViews[source] = framing.faces(source, c)
+			faceViews[source](showDecals)
 		elseif source:IsA("Bone") then
 			boneCopies[source] = c
 		end
@@ -481,6 +492,10 @@ function scene.attach(viewport, sourceRoot, options)
 		session.copied += 1
 		builds += 1
 		watchers[source] = source.Changed:Connect(function(p)
+			if partCopies[source] and (p == "Anchored" or p == "CFrame" or p == "Position" or p == "Orientation") then
+				movingCopies[source] = if source.Anchored then nil else c
+				movedCopies[source] = c
+			end
 			if source:IsA("FaceControls") and p ~= "Parent" then
 				pcall(function()
 					c[p] = source[p]
@@ -569,7 +584,18 @@ function scene.attach(viewport, sourceRoot, options)
 	end
 
 	local function visible(part)
-		return part.Transparency < 1 and part.LocalTransparencyModifier < 1
+		if part.LocalTransparencyModifier >= 1 then
+			return false
+		end
+		if part.Transparency < 1 then
+			return true
+		end
+		for _, child in part:GetChildren() do
+			if child:IsA("Decal") and child.Transparency < 1 and child.LocalTransparencyModifier < 1 then
+				return true
+			end
+		end
+		return false
 	end
 
 	local function addBoneHolders(wanted, scanned)
@@ -1027,6 +1053,15 @@ function scene.attach(viewport, sourceRoot, options)
 		skyView = nil
 	end
 
+	function session.setShowDecals(visible)
+		if visible == showDecals then return end
+		showDecals = visible
+		for _, setVisible in faceViews do setVisible(visible) end
+		for source, copy in copies do
+			if source:IsA("Decal") then dirty[source] = copy end
+		end
+	end
+
 	function session.setHideAccessories(enabled)
 		enabled = enabled == true
 		if hideAccessories == enabled then
@@ -1115,13 +1150,22 @@ function scene.attach(viewport, sourceRoot, options)
 			write(sky.camera, "FieldOfView", viewFov)
 		end
 
-		for source, c in partCopies do
+		local function moveCopy(source, c)
 			local frame = source.CFrame
 			if frame ~= c.CFrame then
 				table.insert(parts, c)
 				table.insert(frames, frame)
 				session.writes += 1
 			end
+		end
+
+		for source, c in movingCopies do
+			moveCopy(source, c)
+			movedCopies[source] = nil
+		end
+		for source, c in movedCopies do
+			moveCopy(source, c)
+			movedCopies[source] = nil
 		end
 
 		for source, c in boneCopies do
@@ -1212,7 +1256,7 @@ function scene.attach(viewport, sourceRoot, options)
 						"ZIndex",
 					}
 				do
-					write(c, p, source[p])
+					write(c, p, if p == "LocalTransparencyModifier" and not showDecals then 1 else source[p])
 				end
 
 				if source:IsA("Texture") then

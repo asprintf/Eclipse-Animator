@@ -1,6 +1,7 @@
 -- riftkuro
 
 local require = require(script:FindFirstAncestor("container").requireModule)
+local emitRuntime = require("emitRuntime")
 
 local tree = {}
 
@@ -172,7 +173,6 @@ local function passiveMotors(rig, objects)
 			table.insert(incoming[b], motor)
 		end
 
-		 
 		if motor:IsA("Motor6D") and (not motor.Part0 or not motor.Part1) then
 			external[motor] = true
 		end
@@ -326,8 +326,8 @@ function tree.passiveMotors(rig, objects)
 	if rig:IsA("Model") then
 		watch(rig, "PrimaryPart")
 	end
-	table.insert(cached.connections, rig.DescendantAdded:Connect(dirty))
-	table.insert(cached.connections, rig.DescendantRemoving:Connect(dirty))
+	table.insert(cached.connections, rig.DescendantAdded:Connect(emitRuntime.unless(dirty)))
+	table.insert(cached.connections, rig.DescendantRemoving:Connect(emitRuntime.unless(dirty)))
 	table.insert(
 		cached.connections,
 		rig.Destroying:Connect(function()

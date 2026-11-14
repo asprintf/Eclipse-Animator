@@ -1,4 +1,20 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
+
+local function frameProbeSignal(label, signal)
+	return {
+		Connect = function(_, callback)
+			return frameProbeConnect(label, signal, callback)
+		end,
+	}
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -659,7 +675,7 @@ function editor.open()
 	end
 
 	local nextRefresh = 0
-	connect(session, runService.Heartbeat, function()
+	connect(session, frameProbeSignal("armaturePropertiesEditor:662", runService.Heartbeat), function()
 		if os.clock() < nextRefresh or session.closing then
 			return
 		end

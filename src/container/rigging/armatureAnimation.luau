@@ -3,6 +3,7 @@
 local require = require(script:FindFirstAncestor("container").requireModule)
 
 local runtime = require("armatureRuntime")
+local emitRuntime = require("emitRuntime")
 local storage = require("chunkStore")
 local http = game:GetService("HttpService")
 local animation = {}
@@ -118,9 +119,9 @@ local function armature(rig)
 		miss.valid, miss.at = true, os.clock()
 	else
 		local entry = { valid = true, at = os.clock() }
-		entry.connection = rig.DescendantAdded:Connect(function()
+		entry.connection = rig.DescendantAdded:Connect(emitRuntime.unless(function()
 			entry.valid = false
-		end)
+		end))
 		armMisses[rig] = entry
 	end
 end

@@ -126,4 +126,3 @@ eclipseEmit.EvaluateSequence = utilities.sequence
 eclipseEmit.MeshParticle = meshParticle
 
 return eclipseEmit
-

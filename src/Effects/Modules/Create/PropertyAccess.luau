@@ -5,6 +5,7 @@ local configuration = require(script.Parent.Parent.Utility.configuration)
 local valueCodec = require(script.Parent.Parent.Utility.valueCodec)
 local assetId = require(script.Parent.Parent.Utility.assetId)
 local emitStyle = require(script.Parent.Parent.Utility.emitStyle)
+local emitLoop = require(script.Parent.Parent.Utility.emitLoop)
 
 local PropertyAccess = {}
 PropertyAccess.__index = PropertyAccess
@@ -44,7 +45,23 @@ local function emitAttribute(name: string)
 		set = function(instance: Instance, value: number)
 			local number = math.max(value, 0)
 
+			if name ~= "EmitCount" and typeof(instance:GetAttribute("EmitCount")) ~= "number" then
+				instance:SetAttribute("EmitCount", emitStyle.getValue(instance, "EmitCount"))
+			end
+
 			instance:SetAttribute(name, if name == "EmitCount" then math.round(number) else number)
+		end,
+	}
+end
+
+local function loopAttribute(field: string)
+	return {
+		applies = emitLoop.supports,
+		get = function(instance: Instance)
+			return emitLoop.read(instance, field)
+		end,
+		set = function(instance: Instance, value)
+			emitLoop.write(instance, field, value)
 		end,
 	}
 end
@@ -104,6 +121,9 @@ PropertyAccess.virtual = {
 	EmitDuration = emitAttribute("EmitDuration"),
 	PlayDelay = cueAttribute("EmitDelay"),
 	PlayLength = cueAttribute("EmitDuration"),
+	EmitLoop = loopAttribute("enabled"),
+	EmitLoopDuration = loopAttribute("duration"),
+	EmitLoopInterval = loopAttribute("interval"),
 }
 
 function PropertyAccess.new(history)
@@ -298,13 +318,7 @@ function PropertyAccess:withComponent(value, component: string, number: number)
 		local minimum = if component == "Min" then number else value.Min
 		local maximum = if component == "Max" then number else value.Max
 
-		if component == "Min" then
-			maximum = math.max(maximum, minimum)
-		else
-			minimum = math.min(minimum, maximum)
-		end
-
-		return NumberRange.new(minimum, maximum)
+		return NumberRange.new(math.min(minimum, maximum), math.max(minimum, maximum))
 	end
 
 	return value

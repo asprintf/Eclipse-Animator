@@ -8,8 +8,6 @@ local runs = {}
 local steps = setmetatable({}, { __mode = "k" })
 local watcher
 
-local grace = 0.08
-local sliceValue = 1 / 30
 local stall = 5
 local watchValue = 0.25
 
@@ -103,7 +101,7 @@ function workBudget.wait(timeout, stop)
 	return not workBudget.busy()
 end
 
-function workBudget.run(callback, ...)
+local function runWithBudget(grace, sliceValue, callback, ...)
 	if not coroutine.isyieldable() then
 		return callback(...)
 	end
@@ -168,6 +166,14 @@ function workBudget.run(callback, ...)
 	end
 
 	return table.unpack(result, 2, result.n)
+end
+
+function workBudget.run(callback, ...)
+	return runWithBudget(0.08, 1 / 30, callback, ...)
+end
+
+function workBudget.runInteractive(callback, ...)
+	return runWithBudget(0.005, 0.004, callback, ...)
 end
 
 return workBudget

@@ -294,7 +294,7 @@ function cleanup.recover(target)
 			and object.Parent == workspace.Terrain
 		local holder = object:IsA("Folder")
 			and object.Name == "EclipseEventHold"
-			and object.Parent == workspace
+			and (object.Parent == workspace or object.Parent == workspace.Terrain)
 		if native or particle or holder then
 			pcall(function()
 				object:Destroy()

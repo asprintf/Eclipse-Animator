@@ -1,40 +1,61 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 local drawingModule = require(script:FindFirstAncestor("container").shared.drawing)
 local drawingEditorModule = require(script:FindFirstAncestor("container").shared.drawingEditor)
 local colorPicker = require("picker")
+local GreasePencilPanels = require("GreasePencilPanels")
 local drawingEditor
-local drawingTab = "Annotate"
-local introductionShown = false
-
-local function introduce()
-	if introductionShown then
-		return
-	end
-
-	local data = require("projectData")
-	if data.getSetting("GreasePencilIntroductionV1") == true then
-		introductionShown = true
-		return
-	end
-
-	local notice = require("notification").show(
-		"GREASE PENCIL",
-		"Grease pencil is INCREDIBLY new. It was a last minute addition. You may encounter issues!! -riftkuro",
-		7,
-		"GreasePencilFirstOpen"
-	)
-	if notice then
-		introductionShown = true
-		data.setSetting("GreasePencilIntroductionV1", true)
-	end
-end
+local panels
+local cancelClaims = setmetatable({}, { __mode = "k" })
+local modeKeys = {
+	[Enum.KeyCode.Z] = "Draw",
+	[Enum.KeyCode.O] = "Erase",
+}
+local keyLatch = {}
+local modifierKeys = {
+	Enum.KeyCode.LeftControl,
+	Enum.KeyCode.RightControl,
+	Enum.KeyCode.LeftShift,
+	Enum.KeyCode.RightShift,
+	Enum.KeyCode.LeftAlt,
+	Enum.KeyCode.RightAlt,
+	Enum.KeyCode.LeftMeta,
+	Enum.KeyCode.RightMeta,
+}
 
 local timing = require("timing")
 local timingEditor = require("timingEditor")
 local shortcuts = require("shortcuts")
 local inputService = game:GetService("UserInputService")
+local eclipseInput = require("userInputService")
+local refs
+
+local function typing()
+	return eclipseInput:GetFocusedTextBox() ~= nil
+end
+
+local function claimViewport()
+	local state = refs and refs.State
+	if state and state.WorkspaceSelection and state.claimViewport then
+		pcall(state.claimViewport)
+	end
+end
+
+local function keyDown(key)
+	local ok, down = pcall(function()
+		return eclipseInput:IsKeyDown(key)
+	end)
+	return ok and down == true or inputService:IsKeyDown(key)
+end
 local http = game:GetService("HttpService")
 local tool = require("tool")
 local path = require("path")
@@ -54,7 +75,7 @@ local keyDefaults = require("keyframeDefaults")
 local recovery = require("recovery")
 local run = game:GetService("RunService")
 local pencil = {}
-local refs, window, host, wire, highlight, selected, stroke
+local window, host, wire, highlight, selected, stroke
 local strokeCamera
 local strokeRender = "EclipseStrokeCamera-" .. http:GenerateGUID(false)
 
@@ -62,6 +83,19 @@ local function releaseStrokeCamera()
 	if strokeCamera then
 		strokeCamera.release()
 	end
+end
+
+local function cameraView()
+	local preview = refs and refs.State.CameraPreview
+	return preview ~= nil and preview.isFull ~= nil and preview.isFull() == true
+end
+
+local function viewActive()
+	if refs == nil or not refs.ScreenGui.Enabled then
+		return false
+	end
+	local active = refs.Active() or (refs.State.HUDHidden == true and require("ui").isTransportActive())
+	return active == true and (refs.AnimatorFrame.Visible or cameraView())
 end
 
 local function lockStrokeCamera(camera)
@@ -98,9 +132,7 @@ local function lockStrokeCamera(camera)
 		if
 			not camera.Parent
 			or workspace.CurrentCamera ~= camera
-			or not refs.Active()
-			or not refs.ScreenGui.Enabled
-			or not refs.AnimatorFrame.Visible
+			or not viewActive()
 			or raw.Playing
 			or raw.Exporting
 			or refs.State.PhysicsSimulating
@@ -161,6 +193,24 @@ local smoothing = 50
 local hidden = false
 local connections = {}
 local notification = require("notification")
+local settings = require("projectData")
+local seenTips = {}
+
+local function firstUseTip(key, title, message)
+	if seenTips[key] then
+		return
+	end
+	local ok, seen = pcall(settings.getSetting, key)
+	if not ok then
+		return
+	end
+	if seen then
+		seenTips[key] = true
+	elseif notification.show(title, message, 5) then
+		seenTips[key] = true
+		pcall(settings.setSetting, key, true)
+	end
+end
 
 local function data()
 	local raw = refs.State.Timeline:GetState()
@@ -407,7 +457,7 @@ local function overUi(point)
 end
 
 local function beginStroke()
-	if drawingEditor and drawingEditor.visible then
+	if drawingEditor and drawingEditor.visible and drawingEditor.mode then
 		drawingEditor:begin()
 		return
 	end
@@ -421,7 +471,7 @@ local function beginStroke()
 		return
 	end
 
-	if not drawing or not refs.Active() or inputService:GetFocusedTextBox() then
+	if not drawing or not refs.Active() or typing() then
 		return
 	end
 
@@ -454,7 +504,7 @@ local function beginStroke()
 end
 
 local function moveStroke()
-	if drawingEditor and drawingEditor.visible then
+	if drawingEditor and drawingEditor.pending then
 		drawingEditor:move()
 		return
 	end
@@ -494,7 +544,7 @@ local function moveStroke()
 end
 
 local function finishStroke()
-	if drawingEditor and drawingEditor.visible then
+	if drawingEditor and drawingEditor.pending then
 		drawingEditor:finish()
 		return
 	end
@@ -739,10 +789,59 @@ function pencil.closePhysics()
 	end
 end
 
-function pencil.close()
-	if drawingEditor then
-		drawingEditor:cancel()
+function pencil.claimsKey(input)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard or not modeKeys[input.KeyCode] then
+		return false
 	end
+
+	if not drawingEditor or not drawingEditor.visible or not panels or not panels.openPanels.pencil or typing() or (refs and refs.State.HUDHidden == true) then
+		return false
+	end
+
+	for _, key in modifierKeys do
+		if keyDown(key) then
+			return false
+		end
+	end
+
+	return true
+end
+
+function pencil.switchTool(mode)
+	if not drawingEditor then
+		return
+	end
+
+	local nextMode = if drawingEditor.mode == mode then nil else mode
+	if panels then
+		panels:run(function()
+			drawingEditor:setMode(nextMode)
+		end)
+	else
+		drawingEditor:setMode(nextMode)
+	end
+end
+
+local function pollToolKeys()
+	for key, mode in modeKeys do
+		local down = keyDown(key)
+		if down and not keyLatch[key] and pencil.claimsKey({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = key }) then
+			pencil.switchTool(mode)
+		end
+
+		keyLatch[key] = down
+	end
+end
+
+function pencil.claimsCancel(input)
+	return cancelClaims[input] == true or pencil.isDrawing()
+end
+
+function pencil.isPanelShown()
+	return panels ~= nil and panels:isShown()
+end
+
+function pencil.close()
 	timingEditor.close()
 	physicsTarget, physicsApply, physicsOptions = nil, nil, nil
 	physicsTargets = {}
@@ -806,17 +905,12 @@ function pencil.open(guideMotor, onGuide, options)
 	window = tool.new(
 		refs,
 		"EclipseGreasePencilWindow",
-		physicsApply and "ANNOTATE - PHYSICS" or "DRAWING",
-		physicsApply and Vector2.new(320, 240) or Vector2.new(320, 344),
+		physicsApply and "ANNOTATE - PHYSICS" or "ANNOTATE",
+		physicsApply and Vector2.new(320, 240) or Vector2.new(320, 312),
 		false,
 
 		function()
 			timingEditor.close()
-			if drawingEditor then
-				drawingEditor:setVisible(false)
-				drawingEditor:unmount()
-			end
-
 			window = nil
 			drawing = false
 			drawingTarget = nil
@@ -838,87 +932,14 @@ function pencil.open(guideMotor, onGuide, options)
 	end
 
 	if not physicsApply then
+		firstUseTip("EclipseAnnotateCameraTipV1", "ANNOTATE", "Grease pencil has been moved to camera view. Use ctrl + B")
 		frame = tool.make("Frame", rootFrame, "AnnotationPanel", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(0, 34),
-			Size = UDim2.fromOffset(320, 310),
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.fromScale(1, 1),
 		})
-		drawingEditor:mount(rootFrame)
-
-		local function resizeDrawing()
-			local grease = drawingTab == "Grease Pencil"
-			local size = grease and Vector2.new(412, drawingEditor.advanced and 564 or 484)
-				or Vector2.new(320, 344)
-			rootFrame.MinimumSize.MinSize = size
-			rootFrame.Size = UDim2.fromOffset(size.X, size.Y)
-			local tabWidth = (size.X - 30) / 2
-			rootFrame.TabBar.AnnotateTab.Size = UDim2.fromOffset(tabWidth, 26)
-			rootFrame.TabBar.GreaseTab.Size = UDim2.fromOffset(tabWidth, 26)
-			rootFrame.TabBar.GreaseTab.Position = UDim2.fromOffset(3 + tabWidth, 3)
-			for _, name in { "AnnotateTab", "GreaseTab" } do
-				local button = rootFrame.TabBar[name]
-				local active = (name == "GreaseTab") == grease
-				button:SetAttribute("ThemeBgTransparency", active and 0 or 1)
-				button:SetAttribute("Primary", active)
-				button.TextLabel:SetAttribute("ThemeTxtTransparency", active and 0 or 0.35)
-				button.BackgroundTransparency = active and 0 or 1
-				button.TextLabel.TextTransparency = active and 0 or 0.35
-			end
-
-			header.Title.Text = grease and "GREASE PENCIL" or "ANNOTATE"
-		end
-
-		drawingEditor.onLayout = resizeDrawing
-
-		local function selectTab(tab)
-			pencil.cancelStroke()
-			drawingTab = tab
-			frame.Visible = tab == "Annotate"
-			drawingEditor:setVisible(tab == "Grease Pencil")
-			resizeDrawing()
-			if tab == "Grease Pencil" then
-				introduce()
-			end
-		end
-
-		local tabBar = tool.make("Frame", rootFrame, "TabBar", {
-			Position = UDim2.fromOffset(12, 32),
-			Size = UDim2.new(1, -24, 0, 32),
-			BackgroundTransparency = 0.5,
-			BorderSizePixel = 0,
-		})
-		tabBar:SetAttribute("ThemeBg", "Top")
-		tabBar:SetAttribute("EclipseTabBar", true)
-		tool.make("UICorner", tabBar, "Corner", { CornerRadius = UDim.new(0, 5) })
-		local outline = tool.make("UIStroke", tabBar, "Outline", { Thickness = 1 })
-		outline:SetAttribute("ThemeStrk", "Strk")
-		tool.button(
-			tabBar,
-			"AnnotateTab",
-			"ANNOTATE",
-			UDim2.fromOffset(3, 3),
-			UDim2.fromOffset(190, 26),
-
-			function()
-				selectTab("Annotate")
-			end
-		)
-		tool.button(
-			tabBar,
-			"GreaseTab",
-			"GREASE PENCIL",
-			UDim2.fromOffset(193, 3),
-			UDim2.fromOffset(190, 26),
-
-			function()
-				selectTab("Grease Pencil")
-			end
-		)
-		frame.Visible = drawingTab == "Annotate"
-		drawingEditor:setVisible(drawingTab == "Grease Pencil")
-		resizeDrawing()
-		if drawingTab == "Grease Pencil" then
-			introduce()
+		if header then
+			header.Title.Text = "ANNOTATE"
 		end
 	end
 
@@ -1334,16 +1355,29 @@ function pencil.toggle()
 	end
 end
 
+local unreadDrawings
+
 function pencil.write(save)
 	local value = drawingModule.validate(refs.State.Timeline:GetState().GreaseDrawings or drawingModule.empty())
 	if #value.layers == 0 then
 		local old = save:FindFirstChild("EclipseDrawingsV1")
-		if old then
+		if unreadDrawings then
+			if old ~= unreadDrawings then
+				if old then
+					old:Destroy()
+				end
+
+				local kept = unreadDrawings:Clone()
+				kept.Name = "EclipseDrawingsV1"
+				kept.Parent = save
+			end
+		elseif old then
 			old:Destroy()
 		end
 	end
 
 	if #value.layers > 0 then
+		unreadDrawings = nil
 		chunks.write(save, "EclipseDrawingsV1", document.pack(value))
 	end
 
@@ -1354,8 +1388,27 @@ end
 
 function pencil.load(save)
 	local visual = save and save:FindFirstChild("EclipseDrawingsV1")
-	local value = visual and drawingModule.validate(document.unpack(chunks.read(visual)))
-		or drawingModule.empty()
+	local value = drawingModule.empty()
+	unreadDrawings = nil
+	if visual then
+		local ok, result = pcall(function()
+			return drawingModule.validate(document.unpack(chunks.read(visual)))
+		 end)
+		if ok then
+			value = result
+		else
+			unreadDrawings = visual:Clone()
+			warn("[Eclipse Grease Pencil] Could not read this project's drawings: " .. tostring(result))
+			pcall(function()
+				require("notification").show(
+					"GREASE PENCIL",
+					"This project's drawings could not be read. They are kept in the save and will not be overwritten.",
+					8
+				)
+			end)
+		end
+	end
+
 	refs.State.Timeline:GetState().GreaseDrawings = value
 	if drawingEditor then
 		drawingEditor:cancel()
@@ -1384,6 +1437,11 @@ function pencil.load(save)
 end
 
 function pencil.destroy()
+	if panels then
+		panels:destroy()
+		panels = nil
+	end
+
 	if drawingEditor then
 		drawingEditor:destroy()
 		drawingEditor = nil
@@ -1418,14 +1476,48 @@ function pencil.init(options)
 		Path = path,
 		overUI = overUi,
 		lockCamera = lockStrokeCamera,
+		viewActive = viewActive,
+		typing = typing,
+		claimViewport = claimViewport,
 		notify = function(message)
-			notification.showOnce("DRAWING", message, 5)
+			notification.showOnce("GREASE PENCIL", message, 5)
+		end,
+	})
+	local brush = drawingEditor.brush
+	local initialInk = require("theme").get("Ph", brush.stops[1].color)
+	for _, stop in brush.stops do
+		stop.color = initialInk
+	end
+	panels = GreasePencilPanels.new({
+		refs = refs,
+		editor = drawingEditor,
+		isCameraView = cameraView,
+		cameraTip = function()
+			firstUseTip("EclipseCameraDrawingTipV1", "GREASE PENCIL", "Disable grease pencil and the frames view in the bottom right!")
+		end,
+		viewActive = viewActive,
+		notify = function(message)
+			notification.showOnce("GREASE PENCIL", message, 4)
 		end,
 	})
 	table.insert(
 		connections,
-		game:GetService("RunService").RenderStepped:Connect(function()
+		frameProbeConnect("greasePencil:1436", game:GetService("RunService").RenderStepped, function()
+			if panels then
+				local ok, err = pcall(panels.step, panels)
+				if not ok then
+					warn("[Grease Pencil] " .. tostring(err))
+				end
+			end
+
 			if drawingEditor then
+				if drawingEditor.visible and refs.State.HUDHidden ~= true then
+					pollToolKeys()
+					if drawingEditor.mode then
+						claimViewport()
+					end
+				end
+
 				drawingEditor:step()
 			end
 		end)
@@ -1456,7 +1548,25 @@ function pencil.init(options)
 	table.insert(
 		connections,
 		inputService.InputBegan:Connect(function(input)
-			if shortcuts.matches("Cancel", input) and pencil.isDrawing() then
+			if pencil.claimsKey(input) then
+				if not keyLatch[input.KeyCode] then
+					keyLatch[input.KeyCode] = true
+					pencil.switchTool(modeKeys[input.KeyCode])
+				end
+				return
+			end
+
+			if not shortcuts.matches("Cancel", input) or typing() then
+				return
+			end
+
+			if drawingEditor and drawingEditor.pending then
+				cancelClaims[input] = true
+				pencil.cancelStroke()
+			elseif drawingEditor and drawingEditor.visible and drawingEditor.mode then
+				cancelClaims[input] = true
+				drawingEditor:setMode(nil)
+			elseif pencil.isDrawing() then
 				pencil.cancelStroke()
 			end
 		end)

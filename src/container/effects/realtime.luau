@@ -1,4 +1,12 @@
 -- riftkuro
+local function frameProbeConnect(label, signal, callback)
+	local active = shared.EclipseFrameProbe
+	if active then
+		return active.connect(label, signal, callback)
+	end
+
+	return signal:Connect(callback)
+end
 
 local require = require(script:FindFirstAncestor("container").requireModule)
 
@@ -94,7 +102,7 @@ local function ensure()
 		current.revision = clock.dependencies.revision
 	end
 
-	current.connection = runService.Heartbeat:Connect(function()
+	current.connection = frameProbeConnect("realtime:97", runService.Heartbeat, function()
 		if session ~= current then
 			return
 		end
