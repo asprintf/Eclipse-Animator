@@ -64,6 +64,24 @@ function audio.preload(sounds, isCurrent, timeout)
 		return false
 	end
 
+	local function allLoaded()
+		for _, sound in sounds do
+			if not sound.IsLoaded then
+				return false
+			end
+		end
+
+		return true
+	end
+
+	while not allLoaded() and isCurrent() and os.clock() < deadline do
+		task.wait()
+	end
+
+	if not isCurrent() then
+		return false
+	end
+
 	for _, sound in sounds do
 		if not sound.IsLoaded then
 			warn("couldnt preload audio " .. sound.SoundId)

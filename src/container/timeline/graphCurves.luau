@@ -988,15 +988,22 @@ function curvesValue.loopModifier(channel, entry)
 		view.smoothed = nil
 		view.loopModifierView = true
 		view.loopEntry = nil
-		for i, key in channel do
-			if type(i) == "number" then
+		local count = #channel
+		local seamRows = { [1] = true, [count - 1] = true, [count] = true }
+		for i in seamRows do
+			local key = channel[i]
+			local style = key and key.point and (key.point.Interpolation or "Bezier")
+			if style == "Legacy" or style == "Bezier" then
 				local row = table.clone(key)
 				row.point = table.clone(key.point)
-				row.point.HandleType = "Automatic"
 				row.point.Interpolation = "Bezier"
-				row.point.In = nil
-				row.point.Out = nil
-				row.point.BlenderHandles = nil
+				row.point.Easing = nil
+				if (i == 1 or i == count) and row.point.BlenderHandles then
+					row.point.BlenderHandles = nil
+					row.point.In, row.point.Out = nil, nil
+					row.point.HandleType = "Automatic"
+				end
+
 				view[i] = row
 			end
 		end

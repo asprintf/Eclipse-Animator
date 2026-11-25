@@ -109,6 +109,9 @@ function drawing.glow(kind)
 	return kind == "Neon"
 end
 
+drawing.topGlowScale = 2.6
+drawing.topGlowStrength = 0.4
+
 function drawing.validate(value)
 	assert(
 		type(value) == "table" and value.version == 1 and type(value.layers) == "table",
@@ -394,7 +397,30 @@ function drawing.new(parent)
 
 		table.clear(entry.cylinders)
 		table.clear(entry.spheres)
+		for _, halo in entry.haloCylinders do
+			halo:Destroy()
+		end
+
+		for _, halo in entry.haloSpheres do
+			halo:Destroy()
+		end
+
+		table.clear(entry.haloCylinders)
+		table.clear(entry.haloSpheres)
 		entry.top = false
+	end
+
+	local function clearHalos(entry)
+		for _, halo in entry.haloCylinders do
+			halo:Destroy()
+		end
+
+		for _, halo in entry.haloSpheres do
+			halo:Destroy()
+		end
+
+		table.clear(entry.haloCylinders)
+		table.clear(entry.haloSpheres)
 	end
 
 	local function topWidth(entry, index)
@@ -410,10 +436,26 @@ function drawing.new(parent)
 		return object
 	end
 
+	local function haloFor(list, index, className, holder)
+		local halo = list[index]
+		if not halo then
+			halo = adornment(className, holder)
+			halo.ZIndex = 4
+			list[index] = halo
+		end
+
+		return halo
+	end
+
 	local function updateTop(entry, stroke)
 		entry.top = true
 		local holder = entry.root
 		local points = stroke.points
+		local glows = drawing.glow(entry.kind)
+		if not glows then
+			clearHalos(entry)
+		end
+
 		for i, point in points do
 			local sphere = entry.spheres[i]
 			if not sphere then
@@ -432,6 +474,16 @@ function drawing.new(parent)
 
 				cylinder.Radius = math.max((topWidth(entry, i - 1) + topWidth(entry, i)) / 4, 0.0005)
 			end
+
+			if glows then
+				local halo = haloFor(entry.haloSpheres, i, "SphereHandleAdornment", holder)
+				halo.CFrame = sphere.CFrame
+				halo.Radius = sphere.Radius * drawing.topGlowScale
+				if i > 1 then
+					local haloCylinder = haloFor(entry.haloCylinders, i, "CylinderHandleAdornment", holder)
+					haloCylinder.Radius = entry.cylinders[i].Radius * drawing.topGlowScale
+				end
+			end
 		end
 
 		for i = #entry.spheres, #points + 1, -1 do
@@ -440,6 +492,15 @@ function drawing.new(parent)
 			if entry.cylinders[i] then
 				entry.cylinders[i]:Destroy()
 				entry.cylinders[i] = nil
+			end
+		end
+
+		for i = #entry.haloSpheres, #points + 1, -1 do
+			entry.haloSpheres[i]:Destroy()
+			entry.haloSpheres[i] = nil
+			if entry.haloCylinders[i] then
+				entry.haloCylinders[i]:Destroy()
+				entry.haloCylinders[i] = nil
 			end
 		end
 	end
@@ -469,6 +530,18 @@ function drawing.new(parent)
 				cylinder.Color3 = glows and color:Lerp(Color3.new(1, 1, 1), 0.35) or color
 				cylinder.Transparency = 1 - opacity * alpha * drawing.shade(entry.kind, i)
 			end
+
+			local haloCylinder = entry.haloCylinders[i]
+			if haloCylinder then
+				haloCylinder.Visible = on
+				if on then
+					haloCylinder.Height = cylinder.Height
+					haloCylinder.CFrame = cylinder.CFrame
+					local color, alpha = drawing.color(style, (entry.gradient[i - 1] + entry.gradient[i]) / 2)
+					haloCylinder.Color3 = color
+					haloCylinder.Transparency = 1 - opacity * alpha * drawing.topGlowStrength
+				end
+			end
 		end
 
 		for i, sphere in entry.spheres do
@@ -478,6 +551,16 @@ function drawing.new(parent)
 				local color, alpha = drawing.color(style, entry.gradient[i])
 				sphere.Color3 = glows and color:Lerp(Color3.new(1, 1, 1), 0.35) or color
 				sphere.Transparency = 1 - opacity * alpha * drawing.shade(entry.kind, i)
+			end
+
+			local halo = entry.haloSpheres[i]
+			if halo then
+				halo.Visible = on == true
+				if on then
+					local color, alpha = drawing.color(style, entry.gradient[i])
+					halo.Color3 = color
+					halo.Transparency = 1 - opacity * alpha * drawing.topGlowStrength
+				end
 			end
 		end
 	end
@@ -609,7 +692,16 @@ function drawing.new(parent)
 		holder.Locked = true
 		holder.Archivable = false
 		holder.CFrame = CFrame.identity
-		local entry = { root = holder, attachments = {}, beams = {}, cylinders = {}, spheres = {}, top = false }
+		local entry = {
+			root = holder,
+			attachments = {},
+			beams = {},
+			cylinders = {},
+			spheres = {},
+			haloCylinders = {},
+			haloSpheres = {},
+			top = false,
+		}
 		update(entry, stroke)
 		holder.Parent = root
 		return entry

@@ -494,7 +494,8 @@ function windowValue.open()
 		ui.Name = "CleanupTooltip"
 		ui.Visible = false
 		ui.ZIndex = 200
-		local previousLimit = ui.Information:FindFirstChild("TooltipSizeLimit")
+		local information = ui:FindFirstChild("Information")
+		local previousLimit = information and information:FindFirstChild("TooltipSizeLimit")
 		if previousLimit then
 			previousLimit:Destroy()
 		end

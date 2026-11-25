@@ -811,7 +811,7 @@ function preview.stream(adapter)
 			peer:SetAttribute("PoseActive", true)
 		end
 
-		if not force and os.clock() - self.last < 1 / 30 then
+		if not force and os.clock() - self.last < 1 / 20 then
 			return true
 		end
 

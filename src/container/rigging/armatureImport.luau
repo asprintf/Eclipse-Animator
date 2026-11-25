@@ -1265,7 +1265,7 @@ local function importData(data, target)
 			.. " solver bones). "
 		if #diagnostics > 0 then
 			notification.show("ARMATURE IMPORT NOTES", linked .. diagnostics[1])
-			warn("[Eclipse Armature] " .. table.concat(diagnostics, "\n"))
+			warn(table.concat(diagnostics, "\n"))
 		else
 			notification.show("ARMATURE ADDED", linked .. "Linked to " .. rigRoot.Name .. ".")
 		end

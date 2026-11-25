@@ -232,8 +232,7 @@ function storage.claimIdentity(object)
 
 	migrateIdentity(object, id, httpService:GenerateGUID(false))
 	warn(
-		"[Eclipse] "
-			.. object:GetFullName()
+		object:GetFullName()
 			.. " shared its identity with "
 			.. holders[1]:GetFullName()
 			.. ", so saved animations could be matched to the wrong copy. It now has its own identity; the other rig is unchanged. Animations copied inside its AnimSaves stay there unchanged."

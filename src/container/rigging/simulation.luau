@@ -12,6 +12,8 @@ local restSpeed = 0.05
 local collapseSpin = 1.2
 local warmStep = 1 / 60
 local warmTime = 3
+local groupThreshold = 400
+local constraintLimit = 20000
 
 local function finite(value, low, high)
 	return typeof(value) == "number" and value == value and value >= low and value <= high
@@ -347,14 +349,33 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 				table.insert(byKey[key], parts[index])
 			end
 
+			local weights, total = {}, 0
 			for _, key in order do
-				local size = #byKey[key]
-				pairCount += if key == false then size * (#parts - 1) else size * (size - 1) / 2
+				local weight = 0
+				for _, part in byKey[key] do
+					weight += 1 + #extras[part]
+				end
+
+				weights[key] = weight
+				total += weight
+			end
+
+			for _, key in order do
+				local weight = weights[key]
+				pairCount += if key == false then weight * (total - weight) + weight * (weight - 1) / 2
+					else weight * (weight - 1) / 2
 			end
 
 			local free = physicsService:GetMaxCollisionGroups()
 				- #physicsService:GetRegisteredCollisionGroups()
-			if pairCount > 3000 and #order <= free then
+			if pairCount > groupThreshold and #order > free then
+				assert(
+					pairCount <= constraintLimit,
+					"Too many separate physics objects to keep apart (Studio has no free collision groups left). Turn on Self Collision, or simulate fewer objects at once."
+				)
+			end
+
+			if pairCount > groupThreshold and #order <= free then
 				local tag = string.sub(game:GetService("HttpService"):GenerateGUID(false), 1, 8)
 				for index, key in order do
 					local name = "EclipseSim" .. index .. "_" .. tag
@@ -380,9 +401,15 @@ function simulation.run(bodies, links, settings, checkpoint, step, colliders)
 			else
 				for i, a in parts do
 					for j = i + 1, #parts do
-						if bodies[i].group ~= nil and bodies[i].group ~= bodies[j].group then
+						if
+							bodies[i].group ~= nil
+							and bodies[j].group ~= nil
+							and bodies[i].group ~= bodies[j].group
+						then
 							continue
 						end
+
+						budget(settings.first)
 
 						local ignore = Instance.new("NoCollisionConstraint")
 

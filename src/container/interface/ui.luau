@@ -240,6 +240,16 @@ local function isAnimatorActive(loading, transport)
 		)
 end
 
+function ui.cameraTimelineOwnsKeyboard()
+	local state = require("state")
+	if not state.isCameraTimelineShown() or not isAnimatorActive(false, false) then
+		return false
+	end
+	local timeline = state.Timeline
+	return timeline ~= nil and (timeline:IsBlenderKeyframeTransformActive() or timeline:IsMouseOverPluginAnimator()
+		or require("userInputService").isDockKeyboardFocused())
+end
+
 ui.resolve = resolve
 ui.isAnimatorActive = isAnimatorActive
 ui.isTransportActive = function()

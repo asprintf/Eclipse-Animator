@@ -729,7 +729,7 @@ return function(Timeline)
 	end
 
 	function Timeline:IsSelectionCaptureVisible()
-		if require("state").PresentationHidden or userInputService:GetFocusedTextBox() then
+		if require("state").isTimelineSuppressed() or userInputService:GetFocusedTextBox() then
 			return false
 		end
 

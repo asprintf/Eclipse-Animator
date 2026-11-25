@@ -144,7 +144,7 @@ function import.load(id, emote)
 		end
 	end
 	if not sequence then
-		for _, issue in failures do warn("[Eclipse] Animation import: " .. issue) end
+		for _, issue in failures do warn("Animation import: " .. issue) end
 		error(curveFound
 			and "This asset contains curve animation data, but Roblox did not return an editable KeyframeSequence. The animation has not been changed."
 			or "Roblox did not return an editable animation. Check the asset ID and animation access, or insert its KeyframeSequence in Studio and import it from Explorer.", 0)

@@ -116,7 +116,8 @@ function windowValue.open()
 		local tipUi = shared.ui:Clone()
 		tipUi.Name = "LayerTooltip"
 		tipUi.Parent = view.gui
-		local oldLimit = tipUi.Information:FindFirstChild("TooltipSizeLimit")
+		local information = tipUi:FindFirstChild("Information")
+		local oldLimit = information and information:FindFirstChild("TooltipSizeLimit")
 		if oldLimit then
 			oldLimit:Destroy()
 		end

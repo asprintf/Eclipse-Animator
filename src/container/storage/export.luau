@@ -62,7 +62,7 @@ local function saveFailure(message)
 	local committed = saveProgress and saveProgress.committed
 	local reason = notification.message(message):match("[^\n]+") or "Unknown error"
 	local stage = saveProgress and saveProgress.stage or "Saving animation"
-	warn("[Eclipse save] " .. stage .. ": " .. tostring(message))
+	warn(stage .. ": " .. tostring(message))
 	if committed and committed.Parent then
 		notification.show(
 			"SAVED - FOLLOW-UP FAILED",
@@ -1168,12 +1168,13 @@ local function buildKeyframeSequenceUnlayered(
 			armatureRuntime.withSampling(rig, function()
 				local function sample(frame)
 					checkpoint()
-					local time = state.Timeline:GetPoseTime(state.Timeline:FrameToTime(frame), nativeExport)
+					local continuous = if nativeExport then true else nil
+					local time = state.Timeline:GetPoseTime(state.Timeline:FrameToTime(frame), continuous)
 					if not direct then
 						state.Timeline:ApplyPoseAtTime(
 							rig,
 							time,
-							{ OnlyRig = true, SkipControls = true, ContinuousSample = nativeExport }
+							{ OnlyRig = true, SkipControls = true, ContinuousSample = continuous }
 						)
 					end
 
@@ -1993,7 +1994,38 @@ local function writeCameraFov(rig, sequence, includeSampler)
 	end
 end
 
+local function warnDuplicateBoneNames(rig)
+	local seen, duplicates = {}, {}
+	for _, object in rig:GetDescendants() do
+		if object:IsA("Bone") and not r6Controls.isControl(object) then
+			if seen[object.Name] and seen[object.Name] ~= object then
+				duplicates[object.Name] = true
+			else
+				seen[object.Name] = object
+			end
+		end
+	end
+
+	local names = {}
+	for name in duplicates do
+		table.insert(names, '"' .. name .. '"')
+	end
+
+	if #names == 0 then
+		return
+	end
+
+	table.sort(names)
+	local message = "Roblox matches bones by name, so bones that share a name will all play the same animation in game: "
+		.. table.concat(names, ", ", 1, math.min(#names, 5))
+		.. (#names > 5 and " and more" or "")
+		.. ". Give each bone a unique name."
+	warn(message)
+	pcall(notification.show, "DUPLICATE BONE NAMES", message, 8)
+end
+
 local function validateNativePoseNames(rig)
+	warnDuplicateBoneNames(rig)
 	local siblings = {}
 	for _, motor in parenting.collectMotors(rig) do
 		local part, parent = motor.Part1, parenting.realPart0(motor)
@@ -2394,7 +2426,7 @@ local function exportCurrentAnimation(options)
 	for _, result in results do
 		if result.error then
 			complete = false
-			warn("[Eclipse export] " .. result.rigName .. ": " .. result.error)
+			warn(result.rigName .. ": " .. result.error)
 		end
 	end
 
@@ -2796,7 +2828,22 @@ local function carryMissingRigs(rigsFolder, order)
 			table.insert(names, rig.Name)
 		end)
 		if not ok then
-			error("Could not store the missing rig " .. rig.Name .. ": " .. tostring(err), 0)
+			if entry then
+				carry(entry)
+				warn(
+					"Kept the last saved keys of the deleted "
+						.. rig.Name
+						.. " because its newer keys could not be stored. The rest of the project was saved.\n"
+						.. tostring(err)
+				)
+			else
+				warn(
+					"Could not store the keys of the deleted "
+						.. rig.Name
+						.. ". The rest of the project was saved.\n"
+						.. tostring(err)
+				)
+			end
 		end
 	end
 
@@ -3783,8 +3830,7 @@ local function openProjectSaveUnlocked(save, original)
 		local fallback, label = fallbackProjectSave(save)
 		if fallback then
 			warn(
-				"[Eclipse] "
-					.. save.Name
+				save.Name
 					.. " is missing its rig data; opening "
 					.. label
 					.. " instead. The original save is unchanged."
@@ -3817,8 +3863,7 @@ local function openProjectSaveUnlocked(save, original)
 		local sequence = entry:FindFirstChild("Animation")
 		if not sequence or not sequence:IsA("KeyframeSequence") then
 			warn(
-				"[Eclipse] "
-					.. save.Name
+				save.Name
 					.. ": the saved entry "
 					.. entry.Name
 					.. " has no readable animation. It is kept unchanged in the project."
@@ -3983,7 +4028,7 @@ local function openProjectSaveUnlocked(save, original)
 		local message = tostring(ok and problem or result)
 		firstError = firstError or message
 		warn(
-			"[Eclipse] Could not read the saved animation of "
+			"Could not read the saved animation of "
 				.. candidate.rig.Name
 				.. "; it is kept unchanged in the project: "
 				.. message
@@ -4034,7 +4079,7 @@ local function openProjectSaveUnlocked(save, original)
 			)
 			if not added or addError ~= true then
 				warn(
-					"[Eclipse] Could not add the saved rig "
+					"Could not add the saved rig "
 						.. info.rig.Name
 						.. " to the timeline; its saved animation is kept unchanged in the project: "
 						.. tostring(addError)
@@ -4048,7 +4093,7 @@ local function openProjectSaveUnlocked(save, original)
 					pcall(project.importKeyframesFromSequence, info.rig, info.sequence)
 				if not imported then
 					warn(
-						"[Eclipse] Could not read the saved animation of "
+						"Could not read the saved animation of "
 							.. info.rig.Name
 							.. "; it is kept unchanged in the project: "
 							.. tostring(importError)
@@ -4185,7 +4230,7 @@ local function openProjectSave(save)
 		end
 
 		warn(
-			"[Eclipse] Could not reopen "
+			"Could not reopen "
 				.. tostring(save and save.Name)
 				.. ": "
 				.. tostring(result[2])

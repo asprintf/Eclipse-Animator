@@ -303,7 +303,12 @@ local function advanceNative(session, timeline, time, posedRig, posedTime)
 		end
 
 		local onFrame = math.abs(nextTime - frameTime) < 1e-8
-		if due and due.time <= nextTime + 1e-8 or job and job.due <= nextTime + 1e-8 or onFrame then
+		local nearTarget = time - nextTime <= clock.step * 2 + 1e-8
+		if
+			due and due.time <= nextTime + 1e-8
+			or job and job.due <= nextTime + 1e-8
+			or onFrame and nearTarget
+		then
 			pose(nextTime)
 		end
 

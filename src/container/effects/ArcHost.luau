@@ -663,7 +663,7 @@ function ArcHost:setBrowserTab(name)
 	for _, handler in window.tabHandlers do
 		local ok, problem = pcall(handler, name or "")
 		if not ok then
-			warn("[Eclipse FX] " .. tostring(problem))
+			warn(tostring(problem))
 		end
 	end
 
@@ -687,7 +687,7 @@ function ArcHost:syncBrowsers()
 				end
 			end)
 			if not ok then
-				warn("[Eclipse FX] " .. tostring(problem))
+				warn(tostring(problem))
 			end
 		end
 	end
@@ -769,7 +769,7 @@ function ArcHost:start()
 		self:openSceneFolder()
 	end)
 	if not ok then
-		warn("[Eclipse FX] " .. tostring(problem))
+		warn(tostring(problem))
 	end
 
 	self:syncBrowsers()
@@ -786,7 +786,7 @@ function ArcHost:queueSceneFolder()
 		if self.running and not self.destroyed then
 			local ok, problem = pcall(self.openSceneFolder, self)
 			if not ok then
-				warn("[Eclipse FX] " .. tostring(problem))
+				warn(tostring(problem))
 			end
 		end
 	end)
@@ -839,7 +839,7 @@ function ArcHost:stop()
 		pcall(function()
 			self.suite.selection:stop()
 		end)
-		warn("[Eclipse FX] " .. tostring(problem))
+		warn(tostring(problem))
 	end
 
 	self:syncBrowsers()
@@ -860,7 +860,7 @@ function ArcHost:emit()
 		for _, root in self:getLinked() do table.insert(roots, root) end
 	end
 	local ok, fired = pcall(require("fxEmit").fire, roots, self.suite.preview)
-	if not ok then warn("[Eclipse FX] " .. tostring(fired)); return 0 end
+	if not ok then warn(tostring(fired)); return 0 end
 	return fired
 end
 
@@ -895,7 +895,7 @@ function ArcHost:emitMeshes(roots)
 
 	local ok, fired = pcall(fxEmit.fire, meshes)
 	if not ok then
-		warn("[Eclipse FX] " .. tostring(fired))
+		warn(tostring(fired))
 		return 0
 	end
 
@@ -1103,7 +1103,7 @@ function ArcHost:shutdownSuite()
 	end
 
 	if self.frame and self.frame.Parent and self.frame:IsDescendantOf(game) then
-		warn("[Eclipse FX] " .. tostring(problem))
+		warn(tostring(problem))
 	end
 
 	for _, key in {

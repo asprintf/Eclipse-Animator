@@ -44,7 +44,7 @@ function access.open(content, options)
 		.. ". Ask the asset owner to grant mesh access to your Studio account or the experience owner/group, or use a mesh you own. Reload Eclipse after access is granted. Basic posing can continue; exact mesh deformation is unavailable."
 	denied[key] = message
 	if not warned then
-		warn("[Eclipse Armature] " .. message)
+		warn(message)
 		warned = true
 	end
 

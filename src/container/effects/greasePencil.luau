@@ -78,6 +78,7 @@ local pencil = {}
 local window, host, wire, highlight, selected, stroke
 local strokeCamera
 local strokeRender = "EclipseStrokeCamera-" .. http:GenerateGUID(false)
+local drawingRender = "EclipseGreaseDrawing-" .. http:GenerateGUID(false)
 
 local function releaseStrokeCamera()
 	if strokeCamera then
@@ -798,6 +799,10 @@ function pencil.claimsKey(input)
 		return false
 	end
 
+	if require("ui").cameraTimelineOwnsKeyboard() then
+		return false
+	end
+
 	for _, key in modifierKeys do
 		if keyDown(key) then
 			return false
@@ -1398,7 +1403,7 @@ function pencil.load(save)
 			value = result
 		else
 			unreadDrawings = visual:Clone()
-			warn("[Eclipse Grease Pencil] Could not read this project's drawings: " .. tostring(result))
+			warn("Could not read this project's drawings: " .. tostring(result))
 			pcall(function()
 				require("notification").show(
 					"GREASE PENCIL",
@@ -1459,6 +1464,7 @@ function pencil.destroy()
 	stroke = nil
 	releaseStrokeCamera()
 	teardown()
+	pcall(run.UnbindFromRenderStep, run, drawingRender)
 	for _, connection in connections do
 		connection:Disconnect()
 	end
@@ -1506,7 +1512,7 @@ function pencil.init(options)
 			if panels then
 				local ok, err = pcall(panels.step, panels)
 				if not ok then
-					warn("[Grease Pencil] " .. tostring(err))
+					warn(tostring(err))
 				end
 			end
 
@@ -1517,11 +1523,18 @@ function pencil.init(options)
 						claimViewport()
 					end
 				end
-
-				drawingEditor:step()
 			end
 		end)
 	)
+	pcall(run.UnbindFromRenderStep, run, drawingRender)
+	run:BindToRenderStep(drawingRender, Enum.RenderPriority.Last.Value + 25, function()
+		if drawingEditor then
+			local ok, err = pcall(drawingEditor.step, drawingEditor)
+			if not ok then
+				warn(tostring(err))
+			end
+		end
+	end)
 	refs.State.GreasePencil = pencil
 	for _, camera in workspace:GetChildren() do
 		if camera:IsA("Camera") then

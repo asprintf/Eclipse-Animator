@@ -8,6 +8,15 @@ local tree = require("rigTraversal")
 local flag, restValue, inputValue = "EclipseMasterControl", "EclipseMasterRest", "EclipseMasterInput"
 local stamp = "EclipseAnimatorDefaultC0"
 
+local function reverting()
+	local ok, value = pcall(function()
+		local history = require("history")
+		return history.isApplying() or history.revertingNative()
+	end)
+
+	return ok and value == true
+end
+
 function masterValue.root(rig)
 	if not rig or not rig:IsA("Model") then
 		return nil
@@ -129,7 +138,21 @@ function masterValue.get(rig, includeDisabled)
 			return entry.poseBase
 		end
 		if root.CFrame ~= entry.last then
-			entry.base = (root.CFrame * entry.last:Inverse() * entry.base):Orthonormalize()
+			if reverting() and rig.Parent then
+				local held = (
+					entry.base
+					* (
+						entry.enabled and entry.input * entry.rest:Inverse()
+						or CFrame.identity
+					)
+				):Orthonormalize()
+				if not root.CFrame:FuzzyEq(held, 1e-5) then
+					rig:PivotTo((held * root.CFrame:Inverse() * rig:GetPivot()):Orthonormalize())
+				end
+			else
+				entry.base = (root.CFrame * entry.last:Inverse() * entry.base):Orthonormalize()
+			end
+
 			entry.last = root.CFrame
 		end
 

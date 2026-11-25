@@ -63,12 +63,18 @@ function Toolbox:build()
 	local sections = {}
 
 	for _, tool in self.tools do
-		table.insert(sections, {
-			title = tool.title,
-			key = "Tool." .. tool.id,
-			collapsed = tool.collapsed,
-			fields = tool:getFields(),
-		})
+		local ok, fields = pcall(tool.getFields, tool)
+
+		if ok and type(fields) == "table" then
+			table.insert(sections, {
+				title = tool.title,
+				key = "Tool." .. tool.id,
+				collapsed = tool.collapsed,
+				fields = fields,
+			})
+		elseif not ok then
+			warn("Tool " .. tostring(tool.title or tool.id) .. " could not load: " .. tostring(fields))
+		end
 	end
 
 	self.form:setSections(sections)
@@ -80,7 +86,9 @@ function Toolbox:getSignature(): string
 	local parts = {}
 
 	for _, tool in self.tools do
-		table.insert(parts, tool:getSignature())
+		local ok, signature = pcall(tool.getSignature, tool)
+
+		table.insert(parts, if ok then tostring(signature) else "!")
 	end
 
 	return table.concat(parts, "|")

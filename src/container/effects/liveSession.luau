@@ -44,6 +44,7 @@ local liveUndo, liveRedo = {}, {}
 local stepping = false
 local retry = "Eclipse Live retry"
 local remoteGrace = 0.5
+local captureInterval = 0.5
 local remoteDrivenAt = -math.huge
 
 local function now()
@@ -830,7 +831,7 @@ local function finishForLive()
 end
 
 local function readPacket(peer, budget)
-	local records, revision = documentModule.receive(peer, consumed[peer], budget)
+	local records, revision = documentModule.receive(peer, consumed[peer], budget, true)
 	if not records then
 		return nil
 	end
@@ -931,7 +932,7 @@ local function synchronizeOnce(forceCapture)
 		if os.clock() >= deadline then
 			task.wait()
 			deadline = os.clock() + 0.004
-			if token ~= generation or version ~= editVersion or busy() then
+			if token ~= generation or busy() then
 				error(retry, 0)
 			end
 		end
@@ -951,18 +952,19 @@ local function synchronizeOnce(forceCapture)
 	local raw = refs.State.Timeline:GetState()
 	if
 		forceCapture
-		or changed and (#incoming > 0 or pendingSince ~= nil or os.clock() - lastCapture >= 0.2)
+		or changed and (#incoming > 0 or pendingSince ~= nil or os.clock() - lastCapture >= captureInterval)
 		or (not raw.Playing and os.clock() - lastCapture >= 10)
 	then
 		local captured = adapter:capture(budget)
-		if version ~= editVersion or busy() then
+		if busy() then
 			return
 		end
 
 		retainUnresolved(captured)
 		local before, userEdit = document.observed, changed
 		lastCapture = os.clock()
-		changed = false
+		changed = version ~= editVersion
+		version = editVersion
 		if document:edit(captured) and userEdit and not stepping then
 			remember(before, captured)
 		end
@@ -994,12 +996,14 @@ local function synchronizeOnce(forceCapture)
 
 		local shown = adapter:capture(budget)
 		if version ~= editVersion then
-			error(retry, 0)
+			document.observed = retainUnresolved(document.observed)
+			changed = true
+		else
+			document.observed = retainUnresolved(shown)
+			changed = false
 		end
 
-		document.observed = retainUnresolved(shown)
 		lastCapture = os.clock()
-		changed = false
 		status = nil
 		pendingSince = nil
 		live.afterAdvance()
@@ -1007,7 +1011,9 @@ local function synchronizeOnce(forceCapture)
 	end
 
 	for peer, revision in revisions do
-		consumed[peer] = revision
+		if revision.complete ~= false then
+			consumed[peer] = revision
+		end
 	end
 end
 
@@ -1190,7 +1196,7 @@ function live.leave(saved)
 			end
 		end)
 		if not ok then
-			warn("[Eclipse Live] Final synchronization: " .. tostring(issue))
+			warn("Final synchronization: " .. tostring(issue))
 			notification.show(
 				"LIVE",
 				"Live ended with unsynchronized edits. Your loaded animation is retained; save a recovery copy before closing."
@@ -1280,7 +1286,7 @@ function live.leave(saved)
 	table.clear(liveRedo)
 	refresh()
 	if not previewOk then
-		warn("[Eclipse Live] Preview restoration: " .. tostring(previewError))
+		warn("Preview restoration: " .. tostring(previewError))
 	end
 end
 

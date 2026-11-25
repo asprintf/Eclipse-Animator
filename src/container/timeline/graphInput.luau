@@ -80,7 +80,7 @@ return function(Timeline)
 			direction == 0
 			or userInputService:GetFocusedTextBox()
 			or require("numericInput").contains(userInputService:GetMouseLocation())
-			or presentationState.PresentationHidden
+			or presentationState.isTimelineSuppressed()
 			or presentationState.LoadingProject
 			or presentationState.PhysicsSimulating
 			or timelineState.Playing
@@ -133,7 +133,7 @@ return function(Timeline)
 			direction == 0
 			or userInputService:GetFocusedTextBox()
 			or require("numericInput").contains(userInputService:GetMouseLocation())
-			or presentationState.PresentationHidden
+			or presentationState.isTimelineSuppressed()
 			or presentationState.LoadingProject
 			or self:IsExportLocked()
 			or keyframeDrag.draggingKeyframe
@@ -314,7 +314,7 @@ return function(Timeline)
 		if
 			not info
 			or not info.IsRealDrag
-			or presentationState.PresentationHidden
+			or presentationState.isTimelineSuppressed()
 			or presentationState.LoadingProject
 			or timelineState.Playing
 			or self:IsExportLocked()
@@ -1066,7 +1066,7 @@ return function(Timeline)
 			end)
 
 			userInputService.InputChanged:Connect(function(input)
-				if presentationState.PresentationHidden then
+				if presentationState.isTimelineSuppressed() then
 					return
 				end
 
@@ -1208,7 +1208,7 @@ return function(Timeline)
 				end
 
 				userInputService.InputBegan:Connect(function(input, gameProcessed)
-					if presentationState.PresentationHidden then
+					if presentationState.isTimelineSuppressed() then
 						return
 					end
 

@@ -339,7 +339,7 @@ function Rig:DestroyHierarchyItems(buildToken)
 		if row.destroy then
 			local ok, err = pcall(row.destroy, row)
 			if not ok then
-				warn("[Eclipse hierarchy cleanup] " .. tostring(err))
+				warn(tostring(err))
 			end
 		end
 
@@ -1274,14 +1274,77 @@ function Rig:CreateBonesForRig(rig)
 	end
 end
 
-function Rig:UpdateBonesFollowRig(currentRig, skipMarkers)
+function Rig:UpdateBonesFollowRig(currentRig, skipMarkers, allowSettled)
 	return require("poseCache").withPose(function()
-		self:_UpdateBonesFollowRig(currentRig, skipMarkers)
+		self:_UpdateBonesFollowRig(currentRig, skipMarkers, allowSettled)
 		require("organization").applyCollectionVisibility(currentRig, self)
 	end)
 end
 
-function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
+local markerRefreshInterval = 0.25
+local markerSourceRefresh = 2
+
+function Rig:_markersSettled(cache, currentRig)
+	local now = os.clock()
+	local sources = cache.markerSources
+	if not sources or now >= (cache.markerSourcesAt or 0) then
+		sources = {}
+		local function addSource(object)
+			if object:IsA("BasePart") then
+				table.insert(sources, { object = object, bone = false })
+			elseif object:IsA("Bone") then
+				table.insert(sources, { object = object, bone = true })
+			end
+		end
+
+		for _, object in rigTraversal.rigDescendants(currentRig) do
+			addSource(object)
+		end
+
+		for _, part in self:GetExternalAttachedParts(currentRig) do
+			addSource(part)
+		end
+
+		cache.markerSources = sources
+		cache.markerSourcesAt = now + markerSourceRefresh
+		cache.markerPose = nil
+	end
+
+	local camera = self:GetCamera()
+	local view = camera and camera.CFrame
+	local lens = camera and Vector3.new(camera.FieldOfView, camera.ViewportSize.X, camera.ViewportSize.Y)
+	local pose = cache.markerPose
+	local settled = pose ~= nil
+		and #pose == #sources
+		and cache.markerCount == #cache.folder:GetChildren()
+		and cache.markerView == view
+		and cache.markerLens == lens
+		and now - (cache.markerFullAt or 0) < markerRefreshInterval
+	cache.markerView = view
+	cache.markerLens = lens
+	if not pose then
+		pose = table.create(#sources)
+		cache.markerPose = pose
+	end
+
+	for index, source in sources do
+		local object = source.object
+		local value = object.Parent and (source.bone and object.TransformedWorldCFrame or object.CFrame)
+		if pose[index] ~= value then
+			pose[index] = value
+			settled = false
+		end
+	end
+
+	if not settled then
+		cache.markerFullAt = now
+		cache.markerCount = #cache.folder:GetChildren()
+	end
+
+	return settled
+end
+
+function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers, allowSettled)
 	require("partRig").flush(currentRig)
 	require("nativeJoints").flush(currentRig)
 	if not currentRig then
@@ -1307,6 +1370,16 @@ function Rig:_UpdateBonesFollowRig(currentRig, skipMarkers)
 	require("handles").bindDepth(bonesFolder)
 	if skipMarkers and bonesFolder:GetAttribute("EclipsePlaybackHidden") then
 		armatureRuntime.evaluate(currentRig)
+		return
+	end
+
+	if
+		(skipMarkers or allowSettled)
+		and not cameraRig.isRig(currentRig)
+		and not armatureRuntime.isRig(currentRig)
+		and not bonesFolder:GetAttribute("EclipseArmatureMode")
+		and self:_markersSettled(cache, currentRig)
+	then
 		return
 	end
 

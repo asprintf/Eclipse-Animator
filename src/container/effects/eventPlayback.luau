@@ -292,13 +292,14 @@ function playback.prepare(timeline, time, posedRig, posedTime, isCurrent)
 		return ready and not closed and version == preparationVersion and isCurrent()
 	end
 
+	local waitLimit = os.clock() + 2
 	while not closed and version == preparationVersion and isCurrent() do
 		if not playback.preview(timeline, time, true, true, posedRig, posedTime) then
 			return false
 		end
 
 		local status = previewModule.status()
-		if not status or status.ready then
+		if not status or status.ready or os.clock() >= waitLimit then
 			return not closed and version == preparationVersion and isCurrent()
 		end
 

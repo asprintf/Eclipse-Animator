@@ -591,12 +591,24 @@ local function restoreVirtual(session)
 		item._virtualBounds = nil
 		item._virtualMounted = nil
 		item._virtualized = nil
-		root.Position = saved.position
-		root.Size = saved.size
-		root.AutomaticSize = saved.automatic
-		item.childContainer.Parent = saved.childParent
-		root.Parent = saved.parent
-		item.trackElement.Parent = saved.trackParent
+		if item._destroyed then
+			continue
+		end
+
+		pcall(function()
+			root.Position = saved.position
+			root.Size = saved.size
+			root.AutomaticSize = saved.automatic
+		end)
+		pcall(function()
+			item.childContainer.Parent = saved.childParent
+		end)
+		pcall(function()
+			root.Parent = saved.parent
+		end)
+		pcall(function()
+			item.trackElement.Parent = saved.trackParent
+		end)
 	end
 
 	if v.list then
@@ -1589,7 +1601,11 @@ function hierarchy.build(rig, baseItem, saved)
 		index = displayOrders[displayOwner]
 		item.parentItem = parent
 		if entries[key] and entries[key].dynamic and parent then
-			parent.openedState = true
+			session.dynamicOpened = session.dynamicOpened or {}
+			if session.dynamicOpened[key] ~= parent then
+				session.dynamicOpened[key] = parent
+				parent.openedState = true
+			end
 		end
 
 		targets.bindObjectRow(item)
@@ -1656,6 +1672,10 @@ function hierarchy.build(rig, baseItem, saved)
 		end
 
 		item:refreshMoreButtonVisibility()
+		local arrow = item.moreButton and item.moreButton:FindFirstChild("ActualImage")
+		if arrow then
+			arrow.Image = item.openedState and "rbxassetid://78782944463908" or "rbxassetid://71039333513245"
+		end
 	end
 
 	for _, item in rig._subtitleItems or {} do

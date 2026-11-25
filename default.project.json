@@ -7,13 +7,12 @@
       }
     },
     "$attributes": {
-      "EclipseBuild": "v10987-main-2026-11-14",
+      "EclipseBuild": "v10988-main-2026-11-22",
       "EclipseBuildSchema": 103.0,
-      "EclipseBuildVersion": "v1.0987",
+      "EclipseBuildVersion": "v1.0988",
       "EclipseEventRigId": "e7cf325c-2eeb-42e3-a61a-6925e5a02297",
       "EclipseLayoutRevision": 6.0,
-      "EclipseReleaseVersion": "v1.0987",
-      "__SIGNATURE": "ACdQnS9j48C+hm6f9npzWj5f3ElbOUv3iiFQMp28XfV6f2rdqfl4E6O55WkdCBYFvgxnxita7sEziwpINgVkiA4="
+      "EclipseReleaseVersion": "v1.0988"
     },
     "$path": "src"
   }

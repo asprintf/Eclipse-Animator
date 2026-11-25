@@ -49,6 +49,19 @@ local joints = setmetatable({}, { __mode = "k" })
 local restValue = "EclipsePoseBeforePreview"
 local jointValue = "EclipseJointBeforePreview"
 
+function recovery.restingCameraType(kind)
+	local editing = not game:GetService("RunService"):IsRunning()
+	if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.CameraType then
+		return editing and Enum.CameraType.Fixed or Enum.CameraType.Custom
+	end
+
+	if editing and (kind == Enum.CameraType.Custom or kind == Enum.CameraType.Scriptable) then
+		return Enum.CameraType.Fixed
+	end
+
+	return kind
+end
+
 local function cameraType(name)
 	for _, value in Enum.CameraType:GetEnumItems() do
 		if value.Name == name then
@@ -56,7 +69,7 @@ local function cameraType(name)
 		end
 	end
 
-	return Enum.CameraType.Custom
+	return recovery.restingCameraType(nil)
 end
 
 function recovery.captureJoint(joint)
@@ -249,8 +262,9 @@ local function restore(camera, expected)
 	end
 
 	if camera.Parent and camera.CameraType == Enum.CameraType.Scriptable then
-		camera.CameraType =
+		camera.CameraType = recovery.restingCameraType(
 			cameraType(lease and lease:GetAttribute("Before") or camera:GetAttribute(typeValue))
+		)
 	end
 
 	local fov = camera:GetAttribute(fovValue)
@@ -424,7 +438,7 @@ function recovery.recover(scope, localOnly)
 		if restore(object) then
 			restored += 1
 		elseif legacy and object.CameraType == Enum.CameraType.Scriptable then
-			object.CameraType = Enum.CameraType.Custom
+			object.CameraType = recovery.restingCameraType(nil)
 			restored += 1
 		end
 	end
@@ -1859,7 +1873,7 @@ function recovery.checkpoint()
 			.. "\nExisting recovery copies were kept. Use Save in Eclipse, then save the Studio place. Automatic recovery will retry."
 		if not session.stopped then
 			if not session.warned then
-				warn("[Eclipse recovery] " .. tostring(result))
+				warn(tostring(result))
 			end
 			session.warned = true
 			require("notification").show("RECOVERY COPY NOT SAVED", session.status, nil, "recoveryFailure")
@@ -1924,7 +1938,7 @@ function recovery.openAutosaves()
 			rows, errors = found, issues
 		else
 			errors = 1
-			warn("[Eclipse recovery] " .. tostring(found))
+			warn(tostring(found))
 		end
 	else
 		status.Text = session.status
@@ -2082,7 +2096,7 @@ function recovery.initAutosave(refs)
 		session.due = math.huge
 		session.status =
 			"Recovery copies could not be opened in this place. Save the project and the Studio place manually."
-		warn("[Eclipse recovery] " .. tostring(journal))
+		warn(tostring(journal))
 	end
 
 	local unsubscribe = require("history").subscribe(function()
@@ -2120,7 +2134,7 @@ function recovery.initAutosave(refs)
 		style.idle()
 	end)
 	if not styled then
-		warn("[Eclipse recovery] " .. tostring(issue))
+		warn(tostring(issue))
 	end
 
 	function session.stop()

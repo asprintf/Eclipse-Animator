@@ -31,6 +31,7 @@ local parenting = require("parenting")
 local limbIk = require("limbIk")
 local EventDependencies = require("EventDependencies")
 local poseCache = require("poseCache")
+local playbackControlInterval = 1 / 15
 
 local modules = {}
 
@@ -1688,7 +1689,12 @@ return function(Timeline)
 				end
 			end
 
-			if not plan.skipControls then
+			local now = os.clock()
+			if
+				not plan.skipControls
+				and (not timelineState.Playing or now - (plan.controlsAt or 0) >= playbackControlInterval)
+			then
+				plan.controlsAt = now
 				self:RefreshParentingControls(time, evaluator.isParentedAt, evaluator.childAt)
 				if self.refs.RefreshIKHierarchy then
 					self.refs.RefreshIKHierarchy()

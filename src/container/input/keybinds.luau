@@ -144,10 +144,19 @@ local function dispatch(
 		return false
 	end
 
+	if not require("ui").isTransportActive() then
+		return false
+	end
+
 	local camera = graphRootState.CameraPreview
+	local timelineShown = graphRootState.isCameraTimelineShown()
+	if timelineShown and not require("ui").isAnimatorActive() then
+		return false
+	end
+	local timelineInput = timelineShown and require("ui").cameraTimelineOwnsKeyboard()
 	local poseShortcut = camera and camera.isFull()
 		and (shortcuts.matches("ToggleBlenderGrab", input) or shortcuts.matches("StartBlenderRotate", input))
-	if poseShortcut and not camera.hasTransformSelection() then
+	if poseShortcut and not timelineInput and not camera.hasTransformSelection() then
 		return require("visibility").input(input, heldKeys)
 	end
 
@@ -159,6 +168,7 @@ local function dispatch(
 
 		if
 			navigation.isWalkingInput
+			and not timelineInput
 			and navigation.isWalkingInput(input)
 			and not shortcuts.matches("TogglePlayback", input)
 			and not shortcuts.matches("ToggleCameraWASD", input)
@@ -217,7 +227,8 @@ local function dispatch(
 		and not (
 			require("ui").isTransportActive()
 			and (
-				poseShortcut
+				timelineInput
+				or poseShortcut
 				or shortcuts.matches("ToggleCameraWASD", input)
 				or shortcuts.matches("ToggleCameraQE", input)
 				or (navigation and navigation.isReservedInput and navigation.isReservedInput(input))
@@ -266,6 +277,7 @@ local function dispatch(
 	for _, binding in ipairs(bindings) do
 		local cb = (
 			not graphRootState.CameraPoseMode
+			or timelineShown
 			or cameraActions[binding.Action]
 				and (poseShortcut or not graphRootState.CameraBonesHidden or repeatActions[binding.Action] or binding.Action == "JumpToStart" or gridActions[binding.Action])
 		)

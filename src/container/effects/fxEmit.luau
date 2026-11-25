@@ -47,7 +47,7 @@ local function scheduleLoop(offsets, replay)
 
 			local ok, problem = pcall(replay)
 			if not ok then
-				warn("[Eclipse FX] " .. tostring(problem))
+				warn(tostring(problem))
 				break
 			end
 		end
@@ -283,7 +283,7 @@ fireOne = function(instance, preview, emitModule, skipNative, replaying)
 	if fxEmit.isEmittable(instance) then
 		local ok, problem = pcall(emitModule.Emit, instance)
 		if not ok then
-			warn("[Eclipse FX] " .. tostring(problem))
+			warn(tostring(problem))
 			return 0
 		end
 

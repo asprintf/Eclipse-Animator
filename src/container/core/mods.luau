@@ -127,7 +127,7 @@ function mods.new(kind)
 		m.AfterMode = "Repeat Motion"
 		m.BeforeCount = 0
 		m.AfterCount = 0
-		m.SmoothSeam = smoothLoop
+		m.SmoothSeam = true
 		if smoothLoop then
 			m.Name = "Loop"
 		end
@@ -974,12 +974,12 @@ function mods.applyC0(motor, time, fps, localAt, bucket)
 						channel = { id = id }
 						for _, key in bucket do
 							if key.Time and not key.Disabled and not key.GraphOnly then
+								local point = curves.newPoint(key, id)
+								point.Value = mods.component(id, at(key.Time), bucket, key.Time)
 								table.insert(channel, {
 									time = key.Time,
 									key = key,
-									point = {
-										Value = mods.component(id, at(key.Time), bucket, key.Time),
-									},
+									point = point,
 								})
 							end
 						end

@@ -87,11 +87,30 @@ function mode.poseCache()
 	return poseCache
 end
 
+local watchingHistory = false
+
+local function watchHistory()
+	if watchingHistory then
+		return
+	end
+
+	watchingHistory = true
+	local ok = pcall(function()
+		require("history").subscribe(function()
+			mode.invalidate()
+		end)
+	end)
+	if not ok then
+		watchingHistory = false
+	end
+end
+
 function mode.withPose(callback)
 	if poseCache then
 		return callback()
 	end
 
+	watchHistory()
 	playing()
 	if
 		not scrubCache

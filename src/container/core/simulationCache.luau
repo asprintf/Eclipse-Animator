@@ -380,7 +380,7 @@ function cache.read(
 
 			if not motor then
 				warn(
-					"[Eclipse] A physics track of "
+					"A physics track of "
 						.. rig.Name
 						.. " couldn't be matched; it is kept unchanged in the save."
 				)

@@ -85,6 +85,8 @@ local function decorate(value)
 	end
 end
 
+local keepFloatingVisible
+
 local function restoreFloating()
 	docked = false
 	pcall(input.detach)
@@ -100,14 +102,27 @@ local function restoreFloating()
 			object.AnchorPoint = rect.anchor
 			object.Position = rect.position
 			object.Size = rect.size
+			local scale = object:FindFirstChildOfClass("UIScale")
+			if scale and rect.scale then
+				scale.Scale = rect.scale
+			end
 		end)
 	end
 
+	local restored = next(saved) ~= nil
 	table.clear(saved)
 	pcall(decorate, false)
 	if widget then
 		pcall(function()
 			widget.Enabled = false
+		end)
+	end
+
+	if restored then
+		task.defer(function()
+			if not destroyed and not docked and ui.EclipseGUI.Parent then
+				pcall(keepFloatingVisible)
+			end
 		end)
 	end
 end
@@ -131,7 +146,7 @@ local function sync()
 		return
 	end
 
-	local show = ui.EclipseGUI.Enabled and not state.PresentationHidden
+	local show = ui.EclipseGUI.Enabled and not state.isTimelineSuppressed()
 	if reopenDock and show then
 		reopenDock = false
 		task.spawn(function()
@@ -163,7 +178,7 @@ local function move(object)
 	object.Parent = widget
 end
 
-local function keepFloatingVisible()
+keepFloatingVisible = function()
 	local area = ui.EclipseGUI.AbsoluteSize
 	if area.X <= 0 or area.Y <= 0 then
 		return
@@ -189,7 +204,7 @@ end
 
 local function ensureReady(target, current)
 	local opened = dockHost.show(target, current)
-	return opened, "Studio did not open the native panel. Eclipse is still available in docked mode."
+	return opened, "Studio did not open the Eclipse panel. Eclipse is still available in the viewport."
 end
 
 function dock.setDocked(value)
@@ -221,7 +236,7 @@ function dock.setDocked(value)
 		return true
 	end
 
-	if not ui.EclipseGUI.Enabled or state.PresentationHidden then
+	if not ui.EclipseGUI.Enabled or state.isTimelineSuppressed() then
 		reopenDock = true
 		return false
 	end
@@ -234,15 +249,20 @@ function dock.setDocked(value)
 			and not destroyed
 			and ui.EclipseGUI.Parent ~= nil
 			and ui.EclipseGUI.Enabled
-			and not state.PresentationHidden
+			and not state.isTimelineSuppressed()
 	end
 
 	busy = true
 	local prepared = widget ~= nil
 	local ok, err = xpcall(function()
 		for _, frame in { ui.PrimaryFrame, ui.AnimatorFrame, host } do
-			saved[frame] =
-				{ position = frame.Position, size = frame.Size, anchor = frame.AnchorPoint }
+			local scale = frame:FindFirstChildOfClass("UIScale")
+			saved[frame] = {
+				position = frame.Position,
+				size = frame.Size,
+				anchor = frame.AnchorPoint,
+				scale = scale and scale.Scale > 0.05 and scale.Scale or 1,
+			}
 		end
 
 		if not widget then
@@ -266,7 +286,7 @@ function dock.setDocked(value)
 
 			widget = created
 			widget.Title = "Eclipse Animator - Timeline | "
-				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0987")
+				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0988")
 			widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			widget:BindToClose(function()
 				if busy then
@@ -289,7 +309,7 @@ function dock.setDocked(value)
 					docked
 					and not busy
 					and ui.EclipseGUI.Enabled
-					and not state.PresentationHidden
+					and not state.isTimelineSuppressed()
 					and not ready(widget)
 				then
 					task.defer(function()
@@ -302,7 +322,7 @@ function dock.setDocked(value)
 						then
 							restoreFloating()
 							data.setSetting(preferenceKey, false)
-							warn("Eclipse native panel became unavailable. Restored the docked editor.")
+							warn("The Eclipse panel became unavailable. Moved Eclipse back into the viewport.")
 						end
 					end)
 				end
@@ -366,7 +386,11 @@ function dock.setDocked(value)
 		return false
 	end
 
-	require("notification").show("UNDOCKED MODE", "Keybinds will have issues while in undocked mode.", 8)
+	require("notification").show(
+		"DOCKED MODE",
+		"Keybinds only work in the viewport while using docked mode. There's no fix unfortunately. Turning this off is recommended.",
+		6
+	)
 	return true
 end
 
@@ -376,7 +400,7 @@ function dock.recover()
 		or busy
 		or not docked
 		or not widget
-		or state.PresentationHidden
+		or state.isTimelineSuppressed()
 		or not ui.EclipseGUI.Enabled
 	then
 		return false
@@ -540,7 +564,7 @@ function dock.attach(options, owner)
 			dock.setDocked(not docked)
 		end)
 		state.UIHelpers.hoverDialog:latchToInstance(button, function()
-			return docked and "Dock Eclipse" or "Undock Eclipse"
+			return docked and "Undock Eclipse" or "Dock Eclipse"
 		end)
 		local constraint = frame:FindFirstChild("EclipseMinimumSize")
 			or Instance.new("UISizeConstraint")

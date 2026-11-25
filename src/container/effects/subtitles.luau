@@ -410,7 +410,7 @@ function subtitles.step()
 			end
 
 			if not ok then
-				warn("[Eclipse subtitles] " .. tostring(issue))
+				warn(tostring(issue))
 			end
 		end)
 	end

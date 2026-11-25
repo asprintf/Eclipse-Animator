@@ -100,6 +100,10 @@ local function register()
 	end
 
 	local function actionToggleBlenderGrab()
+		if not ui.isTransportActive() then
+			return
+		end
+
 		if state.Timeline:IsBlenderKeyframeTransformActive() then
 			if state.Timeline:GetBlenderKeyframeTransformMode() == "move" then
 				state.Timeline:CancelBlenderKeyframeTransform()
@@ -109,7 +113,7 @@ local function register()
 		end
 
 		if
-			state.Timeline:IsMouseOverPluginAnimator()
+			(state.Timeline:IsMouseOverPluginAnimator() or ui.cameraTimelineOwnsKeyboard())
 			and (
 				#state.Timeline:GetSelectedKeyframesList() > 0
 				or state.Timeline:HasAnySelectedChannelKeyframes()
@@ -160,6 +164,10 @@ local function register()
 	end
 
 	local function actionStartBlenderRotate()
+		if not ui.isTransportActive() then
+			return
+		end
+
 		local camera = state.CameraPreview
 		if camera and camera.hasBoneTarget() then
 			if require("blenderEdit").blocked() or state.Timeline:GetState().Playing
@@ -349,7 +357,7 @@ local function register()
 			return
 		end
 
-		if state.Timeline:IsMouseOverPluginAnimator() then
+		if (state.Timeline:IsMouseOverPluginAnimator() or ui.cameraTimelineOwnsKeyboard()) then
 			if
 				#state.Timeline:GetSelectedKeyframesList() > 0
 				or state.Timeline:HasAnySelectedChannelKeyframes()

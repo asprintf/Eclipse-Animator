@@ -27,6 +27,10 @@ local function apply(item)
 	end
 end
 function expand.begin(item)
+	if not item.moreButton.Active and item.refreshMoreButtonVisibility then
+		item:refreshMoreButtonVisibility()
+	end
+
 	if not item.moreButton.Active or inputModule:GetFocusedTextBox() then
 		return
 	end

@@ -1276,7 +1276,15 @@ end
 
 function windowValue.close(target)
 	local s = target or active
-	if not s or s.closing then
+	if not s then
+		return
+	end
+
+	if s.closing then
+		if not s.disposed then
+			dispose(s)
+		end
+
 		return
 	end
 
@@ -1284,6 +1292,9 @@ function windowValue.close(target)
 	closePopover(s)
 	stopHover(s)
 	fx.shrink(s.window, function()
+		dispose(s)
+	end)
+	task.delay(0.5, function()
 		dispose(s)
 	end)
 	navigation()

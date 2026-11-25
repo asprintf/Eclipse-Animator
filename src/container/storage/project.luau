@@ -185,7 +185,7 @@ local function releaseSettled(rig, track)
 
 		local restored, problem = pcall(require("recovery").restoreSnapshot, snapshot)
 		if not restored then
-			warn("[Eclipse] Could not put the rig back after preview: " .. tostring(problem))
+			warn("Could not put the rig back after preview: " .. tostring(problem))
 		end
 	end
 end
@@ -351,7 +351,7 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 	if settled then
 		previewSettled[rig] = snapshot
 	else
-		warn("[Eclipse] Rest pose check before preview: " .. tostring(snapshot))
+		warn("Rest pose check before preview: " .. tostring(snapshot))
 	end
 
 	local animInstance = PreviewClip.new(rig, keyframeSequence)
@@ -642,7 +642,7 @@ local function reportLoadVisual(step, issue)
 	stateModule.ProjectVisualIssues = issues
 	table.insert(issues, { step = step, message = tostring(issue) })
 	warn(
-		"[Eclipse] Loaded animation data; editor refresh failed ("
+		"Loaded animation data; editor refresh failed ("
 			.. step
 			.. "): "
 			.. tostring(issue)
@@ -1583,7 +1583,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 
 	local claimed, claimError = pcall(require("trackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
-		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
+		warn("Rig identity check skipped: " .. tostring(claimError))
 	end
 	local separated, separateError = pcall(
 		require("trackOrganizationStorage").separateTrackIdentity,
@@ -1591,7 +1591,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 		stateModule.getProjectRigs()
 	)
 	if not separated then
-		warn("[Eclipse] Rig track identity check skipped: " .. tostring(separateError))
+		warn("Rig track identity check skipped: " .. tostring(separateError))
 	end
 
 	if stateModule.GreasePencil then
@@ -1799,7 +1799,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 	if not result[1] then
 		local cleaned, cleanupError = pcall(project.clearCurrentRig)
 		if not cleaned then
-			warn("[Eclipse] Open cleanup: " .. tostring(cleanupError))
+			warn("Open cleanup: " .. tostring(cleanupError))
 		end
 
 		if before and rig.Parent then
@@ -1835,7 +1835,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 				require("rigPose").restore(rig, before.pose)
 			end)
 			if not restored then
-				warn("[Eclipse] Open pose recovery: " .. tostring(restoreError))
+				warn("Open pose recovery: " .. tostring(restoreError))
 			end
 		end
 	end
@@ -1847,7 +1847,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 		local message = (tostring(result[2]):gsub("^.-:%d+: ", ""):gsub("\n.*", ""))
 		local label = settings and settings:IsA("Folder") and settings.Name or keyframeSequence.Name
 		warn(
-			"[Eclipse] Could not open " .. label .. " (" .. rig.Name .. "): " .. tostring(result[2])
+			"Could not open " .. label .. " (" .. rig.Name .. "): " .. tostring(result[2])
 		)
 		if quiet then
 			return false, message
@@ -2159,7 +2159,7 @@ local function suspendPreview()
 	for _, rig in stateModule.getAllRigs() do
 		local ok, issue = pcall(restoreRigToDefaultPose, rig)
 		if not ok then
-			warn("[Eclipse restore] " .. tostring(issue))
+			warn(tostring(issue))
 		end
 
 		for _, motor in parenting.collectMotors(rig) do
@@ -2682,13 +2682,27 @@ local function adoptExternalPartMovement(motor)
 		return
 	end
 
-	local expected = motor.Part0.CFrame * motor.C0 * motor.C1:Inverse()
-	local actual = motor.Part1.CFrame
+	local part = motor.Part1
+	if typeof(part) ~= "Instance" or not part:IsA("BasePart") or part.Anchored then
+		return
+	end
+
+	if typeof(motor) == "Instance" and motor:IsA("JointInstance") and not motor.Enabled then
+		return
+	end
+
+	local transform = typeof(motor) == "Instance" and motor:IsA("Motor6D") and motor.Transform
+		or CFrame.identity
+	local expected = motor.Part0.CFrame * motor.C0 * transform * motor.C1:Inverse()
+	local actual = part.CFrame
 	local delta = expected:ToObjectSpace(actual)
-	local axisDir, angle = delta:ToAxisAngle()
+	local _, angle = delta:ToAxisAngle()
 
 	if delta.Position.Magnitude > 1e-3 or math.abs(angle) > 1e-3 then
-		motor.C0 = motor.Part0.CFrame:Inverse() * actual * motor.C1
+		local adopted = motor.Part0.CFrame:Inverse() * actual * motor.C1 * transform:Inverse()
+		if require("motorMath").usableCFrame(adopted) then
+			motor.C0 = adopted
+		end
 	end
 end
 
@@ -4270,7 +4284,7 @@ local function addRigToTimeline(rig, options)
 	cameraRig.resume(rig)
 	local claimed, claimError = pcall(require("trackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
-		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
+		warn("Rig identity check skipped: " .. tostring(claimError))
 	end
 	if
 		propertiesModule.propertyOnly(rig)

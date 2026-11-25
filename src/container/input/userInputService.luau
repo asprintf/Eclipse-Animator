@@ -30,7 +30,10 @@ end
 
 local widget, focused, over, textBox
 local viewportFocused = true
+local viewportPressAt = -math.huge
+local viewportPressWindow = 0.25
 local focusSink
+local dockOwned = false
 local clipboardFocus, clipboardOwner = false, false
 local armClipboard
 local maintainDockKeyboard
@@ -1141,7 +1144,7 @@ game:GetService("RunService")
 		if not ok then
 			inputValue.endTransformCamera()
 			releaseUiCamera()
-			warn("[Eclipse] Camera navigation stopped: " .. tostring(err))
+			warn("Camera navigation stopped: " .. tostring(err))
 		end
 	end)
 
@@ -1418,6 +1421,30 @@ for _, name in { "InputBegan", "InputChanged", "InputEnded", "WindowFocusRelease
 				end)
 				return
 			end
+
+			local input = ...
+			if name == "InputBegan" and typeof(input) == "InputObject" then
+				local kind = input.UserInputType
+				if
+					kind == Enum.UserInputType.MouseButton1
+					or kind == Enum.UserInputType.MouseButton2
+					or kind == Enum.UserInputType.MouseButton3
+				then
+					viewportPressAt = os.clock()
+				end
+			end
+			if over and name ~= "InputEnded" and typeof(input) == "InputObject" then
+				local kind = input.UserInputType
+				if
+					kind == Enum.UserInputType.MouseMovement
+					or kind == Enum.UserInputType.MouseButton1
+					or kind == Enum.UserInputType.MouseButton2
+					or kind == Enum.UserInputType.MouseButton3
+					or kind == Enum.UserInputType.MouseWheel
+				then
+					over = false
+				end
+			end
 			emit(name, ...)
 		end)
 	)
@@ -1431,6 +1458,7 @@ table.insert(
 		end
 
 		viewportFocused = true
+		dockOwned = false
 		focused, over, textBox = false, false, nil
 		table.clear(dockPresses)
 		table.clear(pressed)
@@ -1656,7 +1684,7 @@ function inputValue:IsKeyDown(key)
 end
 
 local function returnFocus(keep, viewport)
-	local docked = not viewport and widget and widget.Enabled and focused
+	local docked = not viewport and widget and widget.Enabled and focused and dockOwned
 	keep = docked or keep
 	local host = docked and widget or game:GetService("CoreGui")
 	if not focusSink or not focusSink.Parent or focusSink.Parent.Parent ~= host then
@@ -1836,7 +1864,7 @@ armClipboard = function(held)
 	end
 
 	local state = require("state")
-	if state.PresentationHidden or state.CameraPreview and state.CameraPreview.isFull() then
+	if state.isTimelineSuppressed() then
 		return
 	end
 
@@ -1890,6 +1918,7 @@ function inputValue.detach()
 	table.clear(held)
 	table.clear(pressed)
 	table.clear(dockPresses)
+	dockOwned = false
 	widget, focused, over, textBox = nil, false, false, nil
 end
 
@@ -1927,9 +1956,15 @@ function inputValue.attach(target)
 
 	local function release()
 		table.clear(dockPresses)
+		dockOwned = false
 		focused, over, textBox = false, false, nil
-		viewportFocused = false
+		viewportFocused = os.clock() - viewportPressAt < viewportPressWindow
 		clearModifiers()
+		task.defer(function()
+			if alive() and not focused and os.clock() - viewportPressAt < viewportPressWindow then
+				viewportFocused = true
+			end
+		end)
 
 		local pending = table.clone(pressed)
 		table.clear(pressed)
@@ -1946,6 +1981,7 @@ function inputValue.attach(target)
 
 	connect(widget.WindowFocused, function()
 		focused = true
+		dockOwned = true
 		viewportFocused = false
 		task.defer(function()
 			if alive() and widget == target then

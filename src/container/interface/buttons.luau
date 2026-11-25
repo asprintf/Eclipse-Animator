@@ -63,7 +63,7 @@ local function attach()
 			end
 		end)
 		if not finalized then
-			warn("[Eclipse] " .. tostring(issue))
+			warn(tostring(issue))
 		end
 
 		hideWindow(ui.AnimatorFrame.Visible and ui.AnimatorFrame or ui.PrimaryFrame)

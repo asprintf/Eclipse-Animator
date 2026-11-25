@@ -185,11 +185,15 @@ function Form:setSections(sections)
 			if Class then
 				order += 1
 
-				local field = Class.create(Class, self, descriptor)
+				local ok, field = pcall(Class.create, Class, self, descriptor)
 
-				field.row.LayoutOrder = order
-				field.row.Parent = self.list
-				table.insert(entry.fields, field)
+				if ok and field and field.row then
+					field.row.LayoutOrder = order
+					field.row.Parent = self.list
+					table.insert(entry.fields, field)
+				elseif not ok then
+					warn("Field " .. tostring(descriptor.label or descriptor.id) .. " could not load: " .. tostring(field))
+				end
 			end
 		end
 
@@ -248,7 +252,7 @@ end
 function Form:refresh()
 	for _, entry in self.entries do
 		for _, field in entry.fields do
-			field:refresh()
+			pcall(field.refresh, field)
 		end
 	end
 end

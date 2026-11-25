@@ -54,7 +54,7 @@ function playback.Create(root, options)
     local function reportError(instance, message)
         local description = instance:GetFullName() .. ": " .. tostring(message)
         table.insert(handle.Errors, description)
-        warn("[EclipseEmit] " .. description)
+        warn(description)
     end
 
     local function schedule(delay, callback, instance)

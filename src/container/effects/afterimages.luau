@@ -217,7 +217,7 @@ function afterimages.prepare(isCurrent)
 			if not built then
 				failed[model] = tostring(result)
 				notify("Could not prepare " .. model.Name .. ". " .. tostring(result))
-				warn("[Eclipse Afterimage] " .. tostring(result))
+				warn(tostring(result))
 			elseif not result then
 				completed = false
 				return
@@ -230,7 +230,7 @@ function afterimages.prepare(isCurrent)
 			failed[currentModel] = tostring(issue)
 		end
 		notify(tostring(issue))
-		warn("[Eclipse Afterimage] " .. tostring(issue))
+		warn(tostring(issue))
 		return false
 	end
 	return completed

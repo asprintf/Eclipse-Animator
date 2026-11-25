@@ -14,6 +14,128 @@ local masterControl = require("masterControl")
 local parenting = {}
 local defaultAttribute = "EclipseParentingDefault"
 
+local limbNames = {}
+for _, name in {
+	"Head",
+	"Left Arm",
+	"Right Arm",
+	"Left Leg",
+	"Right Leg",
+	"UpperTorso",
+	"LeftUpperArm",
+	"LeftLowerArm",
+	"LeftHand",
+	"RightUpperArm",
+	"RightLowerArm",
+	"RightHand",
+	"LeftUpperLeg",
+	"LeftLowerLeg",
+	"LeftFoot",
+	"RightUpperLeg",
+	"RightLowerLeg",
+	"RightFoot",
+} do
+	limbNames[name] = true
+end
+
+local limbCheckedAt = setmetatable({}, { __mode = "k" })
+local limbReported = setmetatable({}, { __mode = "k" })
+
+local function limbProblem(part, objects, passive)
+	for _, object in objects do
+		if object:IsA("Motor6D") then
+			if object.Part0 == part and object.Part1 and passive[object] then
+				return string.format(
+					'its joint "%s" is connected backwards (Part0 is %s, Part1 is %s). Swap Part0 and Part1 on that joint.',
+					object.Name,
+					part.Name,
+					object.Part1.Name
+				)
+			end
+
+			if object.Part1 == part and not object.Part0 then
+				return string.format('its joint "%s" has no Part0. Set Part0 to the part it attaches to.', object.Name)
+			end
+
+			if object.Part0 == part and not object.Part1 then
+				return string.format('its joint "%s" has no Part1. Set Part1 on that joint.', object.Name)
+			end
+		elseif object:IsA("AnimationConstraint") then
+			local a, b = object.Attachment0, object.Attachment1
+			if a and a.Parent == part or b and b.Parent == part then
+				return string.format(
+					'it is attached with an AnimationConstraint ("%s"). Eclipse animates Motor6D joints, so replace it with a Motor6D.',
+					object.Name
+				)
+			end
+		elseif object:IsA("JointInstance") or object:IsA("WeldConstraint") then
+			if object.Part0 == part or object.Part1 == part then
+				return string.format(
+					'it is attached with a %s ("%s") instead of a Motor6D. Replace it with a Motor6D.',
+					object.ClassName,
+					object.Name
+				)
+			end
+		end
+	end
+
+	return "it has no Motor6D joint connecting it to the rig."
+end
+
+local function reportUnanimatableLimbs(rig, motors, passive)
+	if typeof(rig) ~= "Instance" or not rig:IsA("Model") or not rig:IsDescendantOf(workspace) then
+		return
+	end
+
+	local now = os.clock()
+	if limbCheckedAt[rig] and now - limbCheckedAt[rig] < 3 then
+		return
+	end
+
+	limbCheckedAt[rig] = now
+	local driven = {}
+	for _, motor in motors do
+		local part = motor.Part1
+		if typeof(part) == "Instance" then
+			driven[part] = true
+		end
+	end
+
+	local objects = rigTraversal.rigDescendants(rig)
+	for _, object in objects do
+		if object:IsA("Bone") then
+			return
+		end
+	end
+
+	local problems = {}
+	for _, part in objects do
+		if part:IsA("BasePart") and limbNames[part.Name] and not driven[part] then
+			table.insert(problems, part.Name .. ": " .. limbProblem(part, objects, passive))
+		end
+	end
+
+	table.sort(problems)
+	local key = table.concat(problems, "\n")
+	if key == (limbReported[rig] or "") then
+		return
+	end
+
+	limbReported[rig] = key
+	if #problems == 0 then
+		return
+	end
+
+	local message = "Eclipse can't animate some limbs on " .. rig.Name .. ". " .. problems[1]
+	if #problems > 1 then
+		message ..= " (+" .. (#problems - 1) .. " more in Output)"
+	end
+
+	pcall(function()
+		require("notification").show("LIMB NOT ANIMATABLE", message, 10)
+	end)
+end
+
 function parenting.getDefault(motor)
 	local value = motor:GetAttribute(defaultAttribute)
 	if typeof(value) == "boolean" then
@@ -158,6 +280,10 @@ function parenting.collectMotors(rig)
 		elseif item:IsA("Bone") then
 			table.insert(motors, boneMotor.get(item))
 		end
+	end
+
+	if not imported then
+		pcall(reportUnanimatableLimbs, rig, motors, passive)
 	end
 
 	return motors

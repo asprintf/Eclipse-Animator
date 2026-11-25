@@ -118,9 +118,15 @@ local nativeEcho = 0.5
 local armEcho = 0.25
 local shortcutEcho = 0.5
 local armRetry = 1
+local armRetryLimit = 30
+local armFailures = 0
 local armSelection = {}
 local shortcutRoutes =
 	{ undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
+local routedAt = { undo = -math.huge, redo = -math.huge }
+local chordPolls = { undo = { down = false, at = nil }, redo = { down = false, at = nil } }
+local chordPollDelay = 0.08
+local chordPollWindow = 0.15
 local armed = false
 local armingStudio = false
 local armPending = false
@@ -358,7 +364,8 @@ local function armStudio()
 	local undoName = studioTop()
 	if undoName ~= sentinel then
 		armed, armEchoes = false, 0
-		armRetryAt = os.clock() + armRetry
+		armFailures += 1
+		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
 		markStudioBase()
 		return false
 	end
@@ -375,10 +382,12 @@ local function armStudio()
 	armingStudio = false
 	if not ok then
 		armed, armEchoes = false, 0
-		armRetryAt = os.clock() + armRetry
+		armFailures += 1
+		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
 		error(issue, 0)
 	end
 
+	armFailures = 0
 	markStudioBase()
 	return true
 end
@@ -431,14 +440,22 @@ local function maintainArm(strict)
 	local ok, err = pcall(armStudio)
 	if not ok then
 		armed = false
-		armRetryAt = os.clock() + armRetry
-		warn("Eclipse could not route Studio undo to the animator:", err)
+		if armRetryAt <= os.clock() then
+			armFailures += 1
+			armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
+		end
+
+		if armFailures <= 1 then
+			warn("Eclipse could not route Studio undo to the animator:", err)
+		end
+
 		return
 	end
 
 	local armedUndo, armedRedo = studioTop()
 	if err and not (armedUndo == sentinel and armedRedo == sentinel) then
-		armRetryAt = os.clock() + armRetry
+		armFailures += 1
+		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
 	end
 end
 
@@ -1288,6 +1305,7 @@ end
 
 local function routeShortcut(direction, source)
 	local now = os.clock()
+	routedAt[direction] = now
 	local last = shortcutRoutes[direction]
 	if last.source ~= nil and last.source ~= source and now - last.at < shortcutEcho then
 		last.source = nil
@@ -1381,6 +1399,39 @@ local function pruneExternal()
 				entry.at = now
 			else
 				externalRecordings[name] = nil
+			end
+		end
+	end
+end
+
+local function chordDown(direction)
+	if direction == "undo" then
+		return shortcuts.isDown("Undo") or shortcuts.isDown("UndoAlternate")
+	end
+
+	return shortcuts.isDown("Redo") or shortcuts.isDown("RedoAlternate") or shortcuts.isDown("RedoShift")
+end
+
+local function pollChords()
+	local usable = not applyingUndoRedo
+		and isActive()
+		and userInputService.isWindowFocused()
+		and not userInputService:GetFocusedTextBox()
+	for direction, poll in chordPolls do
+		local ok, down = pcall(chordDown, direction)
+		down = usable and ok and down == true
+		if down and not poll.down then
+			poll.at = os.clock()
+		elseif not down then
+			poll.at = nil
+		end
+
+		poll.down = down
+		if poll.at and os.clock() - poll.at >= chordPollDelay then
+			local at = poll.at
+			poll.at = nil
+			if routedAt[direction] < at - chordPollWindow then
+				routeShortcut(direction, "poll")
 			end
 		end
 	end
@@ -2018,6 +2069,7 @@ function history.init(markerInst)
 				end
 			end
 
+			pollChords()
 			pruneExternal()
 			local open = sessionOpen()
 			if open ~= sessionWasOpen then

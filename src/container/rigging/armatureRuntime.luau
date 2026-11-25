@@ -1236,7 +1236,7 @@ local function getEntry(rig)
 	if not attached then
 		brokenArms[arm] = true
 		warn(
-			"[Eclipse] The armature of "
+			"The armature of "
 				.. rig.Name
 				.. " could not be prepared and is ignored until it is fixed: "
 				.. tostring(result)
@@ -3377,7 +3377,7 @@ function runtime.evaluate(rig, force)
 		entry.dirty = false
 		report(entry, tostring(result))
 		if entry.lastFailure ~= tostring(result) then
-			warn("[Eclipse Armature] " .. tostring(result))
+			warn(tostring(result))
 			entry.lastFailure = tostring(result)
 		end
 

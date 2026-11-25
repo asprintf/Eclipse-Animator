@@ -511,7 +511,7 @@ function document.publish(peer, records, dirty, budget)
 	return revision
 end
 
-function document.receive(peer, previous, budget)
+function document.receive(peer, previous, budget, allowPartial)
 	local manifest = peer:GetAttribute("Manifest")
 	if not manifest or previous and previous.text == manifest then
 		return nil
@@ -529,6 +529,7 @@ function document.receive(peer, previous, budget)
 
 	pages = retained
 	receivedPages[peer] = pages
+	local complete = true
 	for id, names in index do
 		local old = previous and previous.index[id]
 		local equal = old and #old == #names
@@ -542,17 +543,18 @@ function document.receive(peer, previous, budget)
 		end
 
 		if not equal then
+			local shardRecords = {}
+			local ready = true
 			for _, name in names do
 				local decoded = pages[name]
 				if not decoded then
 					local folder = peer:FindFirstChild(name)
-					if not folder or #folder:GetChildren() ~= folder:GetAttribute("Chunks") then
-						return nil
-					end
-
-					local text = chunks.read(folder)
-					if #text ~= folder:GetAttribute("Bytes") then
-						return nil
+					local text = folder
+						and #folder:GetChildren() == folder:GetAttribute("Chunks")
+						and chunks.read(folder)
+					if not text or #text ~= folder:GetAttribute("Bytes") then
+						ready = false
+						break
 					end
 
 					decoded = http:JSONDecode(text)
@@ -563,6 +565,18 @@ function document.receive(peer, previous, budget)
 				end
 
 				for key, record in decoded do
+					shardRecords[key] = record
+				end
+			end
+
+			if not ready then
+				if not allowPartial then
+					return nil
+				end
+
+				complete = false
+			else
+				for key, record in shardRecords do
 					records[key] = record
 				end
 			end
@@ -573,7 +587,11 @@ function document.receive(peer, previous, budget)
 		return nil
 	end
 
-	return records, { text = manifest, index = index }
+	if not complete and not next(records) then
+		return nil
+	end
+
+	return records, { text = manifest, index = index, complete = complete }
 end
 
 function document.equal(a, b)

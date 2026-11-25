@@ -126,12 +126,12 @@ function host.show(widget, current)
 			and (not current or current())
 	end
 
-	for attempt = 1, 2 do
+	for attempt = 1, 3 do
 		if not valid() then
 			return false
 		end
 
-		if attempt == 2 then
+		if attempt > 1 then
 			widget.Enabled = false
 			task.wait()
 		end
@@ -144,7 +144,7 @@ function host.show(widget, current)
 		pcall(function()
 			widget:RequestRaise()
 		end)
-		local deadline = os.clock() + 0.8
+		local deadline = os.clock() + (attempt == 1 and 2 or 1)
 		repeat
 			task.wait()
 			if not valid() then

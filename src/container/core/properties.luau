@@ -1739,6 +1739,39 @@ function tracksValue.withScaleState(rigs, callback)
 	return table.unpack(result, 2, result.n)
 end
 
+local invalidReported = setmetatable({}, { __mode = "k" })
+
+local function poseValue(motor, value)
+	if tracksValue.validate(motor, value) then
+		return value
+	end
+
+	if not invalidReported[motor] then
+		invalidReported[motor] = true
+		warn(
+			string.format(
+				"Skipped an invalid %s value on %s while posing; check its keyframes.",
+				tostring(motor.PropertyId),
+				motor.Rig and motor.Rig:GetFullName() or "?"
+			)
+		)
+	end
+
+	local fallback = motor.DefaultValue
+	if tracksValue.validate(motor, fallback) then
+		return fallback
+	end
+
+	return nil
+end
+
+local function setPoseValue(motor, value)
+	value = poseValue(motor, value)
+	if value ~= nil then
+		tracksValue.setValue(motor, value)
+	end
+end
+
 function tracksValue.beginPose(rig, raw, time, loopEnd, propertySamples)
 	if rig:IsA("Model") and rig.Parent ~= game then
 		for _, motor in tracksValue.list(rig, true, true) do
@@ -1755,7 +1788,7 @@ function tracksValue.beginPose(rig, raw, time, loopEnd, propertySamples)
 			and not raw
 			and not tracksValue.inheritedTransform(rig)
 		then
-			tracksValue.setValue(motor, motor.DefaultValue)
+			setPoseValue(motor, motor.DefaultValue)
 		end
 	end
 	if raw and rig:IsA("Model") and not tracksValue.inheritedTransform(rig) then
@@ -1865,7 +1898,7 @@ function tracksValue.apply(rig, raw, time, loopEnd, propertySamples, skipTransfo
 			then
 				tracksValue.restoreValue(motor)
 			else
-				tracksValue.setValue(motor, value)
+				setPoseValue(motor, value)
 			end
 		end
 	end
@@ -1899,7 +1932,7 @@ function tracksValue.applyTransform(rig, raw, time, loopEnd, propertySamples)
 				value = value or tracksValue.evaluate(motor, bucket, time, loopEnd)
 			end
 
-			tracksValue.setValue(motor, value)
+			setPoseValue(motor, value)
 			if rig:IsA("Model") and not tracksValue.inheritedTransform(rig) then
 				require("masterControl").rebase(rig)
 			end
@@ -2116,8 +2149,7 @@ function tracksValue.restore(rig, data, timeline, sanitize)
 	inertRows[rig] = if #inert > 0 then inert else nil
 	if #inert > 0 and not sameInert(data.inert, inert) then
 		warn(
-			"[Eclipse] "
-				.. rig.Name
+			rig.Name
 				.. ": kept "
 				.. #inert
 				.. " saved property track(s) this object can't use right now. They stay in the project and load again when the object supports them."
@@ -2230,8 +2262,7 @@ function tracksValue.read(sequence, rig, timeline, sanitize)
 		else
 			unreadable[rig] = folder:Clone() or unreadable[rig]
 			warn(
-				"[Eclipse] "
-					.. rig.Name
+				rig.Name
 					.. ": the saved property tracks could not be read. They are kept unchanged in the project; everything else is open."
 			)
 		end

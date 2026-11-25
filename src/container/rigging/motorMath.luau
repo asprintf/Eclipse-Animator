@@ -29,8 +29,28 @@ function motorMath.getPart1WorldCFrame(motor, motorByPart)
 	return parenting.worldOf(motor, motorByPart)
 end
 
+local function usableCFrame(value)
+	if typeof(value) ~= "CFrame" then
+		return false
+	end
+
+	for index, number in { value:GetComponents() } do
+		if number ~= number or math.abs(number) == math.huge then
+			return false
+		end
+
+		if index <= 3 and math.abs(number) > 1e6 then
+			return false
+		end
+	end
+
+	return true
+end
+
+motorMath.usableCFrame = usableCFrame
+
 function motorMath.solveMotorC0ForWorldCFrame(motor, targetWorldCf, motorByPart, skipInputLocks)
-	if not motor or not motor.Part0 or not targetWorldCf then
+	if not motor or not motor.Part0 or not usableCFrame(targetWorldCf) then
 		return
 	end
 
@@ -39,7 +59,7 @@ function motorMath.solveMotorC0ForWorldCFrame(motor, targetWorldCf, motorByPart,
 		local edit = armatureRuntime.captureEdit(motor)
 		local value = edit
 			and armatureRuntime.solveEditC0(motor, targetWorldCf * motor.C1, edit, skipInputLocks)
-		if value then
+		if value and usableCFrame(value) then
 			motor.C0 = value
 		end
 
@@ -48,7 +68,10 @@ function motorMath.solveMotorC0ForWorldCFrame(motor, targetWorldCf, motorByPart,
 
 	local parent = motorByPart and motorByPart[parenting.realPart0(motor)]
 	local parentWorld = parent and parenting.worldOf(parent, motorByPart) or motor.Part0.CFrame
-	motor.C0 = parentWorld:Inverse() * targetWorldCf * motor.C1
+	local solved = parentWorld:Inverse() * targetWorldCf * motor.C1
+	if usableCFrame(solved) then
+		motor.C0 = solved
+	end
 end
 
 function motorMath.isDescendantMotor(rig, ancestorMotor, testMotor, prebuiltMotorByPart1)

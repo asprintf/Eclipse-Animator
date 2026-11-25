@@ -1430,7 +1430,7 @@ local function attach()
 		local raw = state.Timeline:GetState()
 		local playbackHidden = raw.Playing and not raw.Recording
 		for _, rig in ipairs(state.getAllRigs()) do
-			state.Rig:UpdateBonesFollowRig(rig, playbackHidden and not cameraRig.isRig(rig))
+			state.Rig:UpdateBonesFollowRig(rig, playbackHidden and not cameraRig.isRig(rig), raw.Playing and not manipulating)
 		end
 
 		if
@@ -1506,7 +1506,7 @@ local function attach()
 					end)
 				end)
 				if not ok then
-					warn("[Eclipse] Close cleanup: " .. tostring(problem))
+					warn("Close cleanup: " .. tostring(problem))
 				end
 			end
 

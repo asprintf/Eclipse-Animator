@@ -598,7 +598,7 @@ function rigid.update(group, nodes, force)
 		then
 			item.reported = true
 			table.insert(group.entry.diagnostics, item.error)
-			warn("[Eclipse Armature] " .. item.error)
+			warn(item.error)
 		end
 	end
 end

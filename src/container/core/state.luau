@@ -62,6 +62,14 @@ local function getAllRigs(): { Instance }
 	return rigs
 end
 
+function state.isCameraTimelineShown(): boolean
+	return state.CameraPoseMode == true and state.CameraAnimatorVisible == true and not state.HUDHidden
+end
+
+function state.isTimelineSuppressed(): boolean
+	return state.PresentationHidden == true and not state.isCameraTimelineShown()
+end
+
 function state.getProjectRigs(): { Instance }
 	local rigs = {}
 	if state.currentRig then

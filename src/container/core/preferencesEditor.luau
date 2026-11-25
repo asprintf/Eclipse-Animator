@@ -44,7 +44,7 @@ local optionsValue = {
 	{
 		key = "HideAnimatorDuringTransform",
 		label = "Hide animator while transforming",
-		tip = "Temporarily hide all floating Eclipse windows during selected transform tools. Will not affect undocked mode.",
+		tip = "Temporarily hide all floating Eclipse windows during selected transform tools. Will not affect docked mode.",
 	},
 	{
 		key = "HideAnimatorForKeyboard",
@@ -1892,7 +1892,7 @@ function editor.open()
 				local enabling = preferences.get(option.key) ~= true
 				local saved = preferences.set(option.key, enabling)
 				if saved and enabling and option.key == "HideAnimatorDuringTransform" then
-					require("notification").show("HIDE ANIMATOR", "Will not affect undocked mode.", 5)
+					require("notification").show("HIDE ANIMATOR", "Will not affect docked mode.", 5)
 				end
 
 				if saved and enabling and option.key == "AutomaticOnionSkin" then

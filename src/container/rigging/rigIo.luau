@@ -217,7 +217,7 @@ local function loadTrack(row, track, motor, fps, budget)
 	end)
 	if not ok then
 		warn(
-			"[Eclipse] A saved layer track could not be read and is kept unchanged: "
+			"A saved layer track could not be read and is kept unchanged: "
 				.. tostring(bucket)
 		)
 		return false
@@ -619,8 +619,7 @@ function storage.restoreRig(rig, raw, value, keepActive, budget, sequence)
 		end
 
 		warn(
-			"[Eclipse] "
-				.. rig.Name
+			rig.Name
 				.. ": kept saved layer keys for missing controls ("
 				.. table.concat(names, ", ")
 				.. "). They stay in the project and reload when the controls are restored."
@@ -655,7 +654,7 @@ function storage.prepareRead(sequence, budget)
 
 	unreadable[sequence] = node
 	warn(
-		"[Eclipse] The animation layers of "
+		"The animation layers of "
 			.. sequence.Name
 			.. " could not be read. They are kept unchanged in the save: "
 			.. tostring(value)

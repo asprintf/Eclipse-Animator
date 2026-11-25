@@ -658,6 +658,46 @@ local function automaticFieldSamples(bucket, field, views, checkpoint)
 	return samples
 end
 
+local unevenSpacing = 5
+
+local function cutRuns(keys)
+	local runs, first = {}, 1
+	local uneven = false
+	local previousGap
+	for i = 2, #keys do
+		if interp.isFrameCut(keys[i - 1], keys[i]) then
+			table.insert(runs, { first = first, last = i - 1 })
+			first = i
+			previousGap = nil
+		else
+			local gap = keys[i].Time - keys[i - 1].Time
+			if
+				previousGap
+				and gap > 0
+				and previousGap > 0
+				and math.max(gap / previousGap, previousGap / gap) > unevenSpacing
+			then
+				uneven = true
+			end
+
+			previousGap = gap
+		end
+	end
+
+	table.insert(runs, { first = first, last = #keys })
+	return runs, uneven
+end
+
+local function runAt(runs, keys, time)
+	for _, run in runs do
+		if time <= keys[run.last].Time then
+			return run
+		end
+	end
+
+	return runs[#runs]
+end
+
 local function smoothedAutomaticValue(
 	bucket,
 	time,
@@ -678,15 +718,22 @@ local function smoothedAutomaticValue(
 			cache.automaticBezier[bucket] = views
 		end
 	end
-	local channel = views and views[name]
-	if channel == nil then
-		local prepared = field and automaticFieldSamples(bucket, field, views, checkpoint)
-		if prepared == false then
-			if views then
-				views[name] = false
-			end
-			return nil
+	local prepared = field and automaticFieldSamples(bucket, field, views, checkpoint)
+	if prepared == false then
+		if views then
+			views[name] = false
 		end
+		return nil
+	end
+
+	if rawTimeline == nil then
+		local ok, raw = pcall(require, "rawState")
+		rawTimeline = ok and raw and raw.Timeline or false
+	end
+
+	local runsName = name .. "#runs" .. tostring(rawTimeline and rawTimeline.FPS)
+	local layout = views and views[runsName]
+	if not layout then
 		local keys = prepared and prepared.keys or {}
 		for _, key in not prepared and bucket or {} do
 			if type(key) == "table" and type(key.Time) == "number" then
@@ -703,6 +750,34 @@ local function smoothedAutomaticValue(
 				return a.Time < b.Time
 			end)
 		end
+
+		local runs, uneven = cutRuns(keys)
+		layout = { keys = keys, runs = runs, uneven = uneven }
+		if views then
+			views[runsName] = layout
+		end
+	end
+
+	if layout.uneven then
+		return nil
+	end
+
+	local allKeys, runs = layout.keys, layout.runs
+	local run = #allKeys > 0 and runAt(runs, allKeys, time) or { first = 1, last = #allKeys }
+	local split = #runs > 1
+	if split then
+		name ..= "#" .. run.first
+		loopEndTime = nil
+	end
+
+	local channel = views and views[name]
+	if channel == nil then
+		local keys = allKeys
+		local offset = 0
+		if split then
+			keys = table.move(allKeys, run.first, run.last, 1, {})
+			offset = run.first - 1
+		end
 		channel = {}
 		if
 			prepared
@@ -711,7 +786,7 @@ local function smoothedAutomaticValue(
 			and not prepared.quaternions
 		then
 			local quaternions, previous = {}, nil
-			for i, key in keys do
+			for i, key in allKeys do
 				if checkpoint and i % 256 == 0 then
 					checkpoint()
 				end
@@ -728,14 +803,14 @@ local function smoothedAutomaticValue(
 				or component == "x"
 				or component == "y"
 				or component == "z"
-			local firstValue = quaternion and prepared.quaternions[1][component]
+			local firstValue = quaternion and prepared.quaternions[1 + offset][component]
 				or keys[1][field].Position[component]
 			local constant = firstValue == firstValue and math.abs(firstValue) < math.huge
 			for i = 2, #keys do
 				if checkpoint and i % 256 == 0 then
 					checkpoint()
 				end
-				local value = quaternion and prepared.quaternions[i][component]
+				local value = quaternion and prepared.quaternions[i + offset][component]
 					or keys[i][field].Position[component]
 				if value ~= firstValue then
 					constant = false
@@ -756,7 +831,7 @@ local function smoothedAutomaticValue(
 				checkpoint()
 			end
 			local easing = not field and channelEasing.resolve(key, channelId) or key
-			local handle = prepared and prepared.handles[i] or resolveHandleName(easing)
+			local handle = prepared and prepared.handles[i + offset] or resolveHandleName(easing)
 			if
 				not prepared
 				and (
@@ -773,7 +848,7 @@ local function smoothedAutomaticValue(
 				component
 				and (component == "w" or component == "x" or component == "y" or component == "z")
 			then
-				local q = prepared and prepared.quaternions[i]
+				local q = prepared and prepared.quaternions[i + offset]
 					or field and quat.fromCFrame(key[field])
 					or channelQuaternion(key)
 				if not q then

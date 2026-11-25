@@ -239,7 +239,15 @@ function cameraRig.renderFrame(rig, fov, unshaken, time)
 			view *= cameraRig.viewOffset(rig, time)
 		end
 
-		local authoredFov = cameraRig.clamp(fov or cameraRig.fov(rig, time))
+		local fovTime = time
+		if liveRender and not fov then
+			local raw = require("rawState").Timeline
+			if not (raw and (raw.Playing or raw.Exporting)) then
+				fovTime = nil
+			end
+		end
+
+		local authoredFov = cameraRig.clamp(fov or cameraRig.fov(rig, fovTime))
 		local cf, renderFov, focus = require("fov").render(
 			view,
 			authoredFov,
@@ -658,12 +666,15 @@ function cameraRig.releaseCamera(camera)
 		return false
 	end
 
+	local recovery = require("recovery")
 	local kind = enumNamed(
 		Enum.CameraType,
 		camera:GetAttribute("EclipseCameraTypeBeforeControl"),
-		Enum.CameraType.Custom
+		recovery.restingCameraType(nil)
 	)
-	camera.CameraType = kind == Enum.CameraType.Scriptable and Enum.CameraType.Custom or kind
+	camera.CameraType = recovery.restingCameraType(
+		kind == Enum.CameraType.Scriptable and Enum.CameraType.Custom or kind
+	)
 	local fov = camera:GetAttribute("EclipseCameraFOVBeforeControl")
 	if typeof(fov) == "number" and fov == fov and fov >= 1 and fov <= 120 then
 		camera.FieldOfViewMode = enumNamed(
@@ -745,7 +756,7 @@ function cameraRig.startView(rig, getCamera)
 				if
 					camera.CameraType == Enum.CameraType.Scriptable and not recovery.owns(camera)
 				then
-					camera.CameraType = Enum.CameraType.Custom
+					camera.CameraType = recovery.restingCameraType(nil)
 				end
 			end
 
@@ -801,7 +812,11 @@ function cameraRig.startView(rig, getCamera)
 				camera.CFrame, camera.Focus = values.CFrame, values.Focus
 				camera.FieldOfViewMode, camera.FieldOfView =
 					values.FieldOfViewMode, values.FieldOfView
-				camera.CameraSubject, camera.CameraType = values.CameraSubject, values.CameraType
+				camera.CameraSubject, camera.CameraType =
+					values.CameraSubject,
+					values.CameraType == Enum.CameraType.Custom
+							and require("recovery").restingCameraType(values.CameraType)
+						or values.CameraType
 			end)
 			values.release()
 			pcall(cameraRig.releaseCamera, camera)

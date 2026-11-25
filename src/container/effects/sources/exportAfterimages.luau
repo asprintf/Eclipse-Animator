@@ -161,7 +161,7 @@ return function(require)
 		end
 		if requested > configModule.WARNING_COUNT and not self.warned then
 			self.warned = true
-			warn("[Eclipse Afterimage] More than 20 afterimages at once may cause lag.")
+			warn("More than 20 afterimages at once may cause lag.")
 		end
 		while budget > 0 do
 			local allocated = false

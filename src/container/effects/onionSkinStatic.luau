@@ -782,7 +782,7 @@ function onionSkin:UpdateAutomatic(deferBuild)
 
 			self:ClearAutomatic()
 			automaticRetry = os.clock() + 5
-			warn("[Eclipse pose ghosts] " .. tostring(not ok and message or restoreError))
+			warn(tostring(not ok and message or restoreError))
 			return
 		end
 

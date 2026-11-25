@@ -1760,6 +1760,59 @@ function l.applyProperties(rig, frame)
 	end)
 end
 
+local function finiteNumber(value)
+	return value == value and math.abs(value) < math.huge
+end
+
+local function finiteValue(value, depth)
+	local kind = typeof(value)
+	if kind == "number" then
+		return finiteNumber(value)
+	elseif kind == "CFrame" then
+		for _, component in { value:GetComponents() } do
+			if not finiteNumber(component) then
+				return false
+			end
+		end
+
+		return true
+	elseif kind == "Vector3" then
+		return finiteNumber(value.X) and finiteNumber(value.Y) and finiteNumber(value.Z)
+	elseif kind == "table" and depth < 3 then
+		for _, item in value do
+			if not finiteValue(item, depth + 1) then
+				return false
+			end
+		end
+	end
+
+	return true
+end
+
+local bakeWarned = setmetatable({}, { __mode = "k" })
+
+local function finiteBakedKey(motor, key)
+	for _, field in { "C0", "Channels", "WholePoseScale", "PropertyValue", "WorldCFrame", "MasterWorld" } do
+		if key[field] ~= nil and not finiteValue(key[field], 0) then
+			if not bakeWarned[motor] then
+				bakeWarned[motor] = true
+				local part = typeof(motor) == "table" and motor.Part1 or typeof(motor) == "Instance" and motor.Part1
+				warn(
+					"Skipped a broken layer sample on "
+						.. tostring(part and part:GetFullName() or motor)
+						.. " ("
+						.. field
+						.. " was not a finite number); check that track's keys."
+				)
+			end
+
+			return false
+		end
+	end
+
+	return true
+end
+
 function l.withBaked(timeline, fn, scope)
 	local raw = timeline:GetState()
 	if not l.has(raw) then
@@ -1868,7 +1921,7 @@ function l.withBaked(timeline, fn, scope)
 		for motor, bucket in l.sampleTracks(timeline, frame / raw.FPS, scope) do
 			baked[motor] = baked[motor] or {}
 			local _, key = next(bucket)
-			if key then
+			if key and finiteBakedKey(motor, key) then
 				key.Frame = frame
 				baked[motor][frame] = key
 			end
@@ -1891,7 +1944,12 @@ function l.withBaked(timeline, fn, scope)
 					props.tracks[id] = track
 				end
 
-				table.insert(track.keys, { frame = frame, value = value })
+				if finiteValue(value, 0) then
+					table.insert(track.keys, { frame = frame, value = value })
+				elseif not bakeWarned[track] then
+					bakeWarned[track] = true
+					warn("Skipped a broken " .. tostring(id) .. " layer sample on " .. rig:GetFullName() .. "; check that property's keys.")
+				end
 			end
 		end
 	end

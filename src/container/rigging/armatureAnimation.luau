@@ -503,7 +503,7 @@ function animation.read(sequence, rig, timeline, sanitizeName, budget)
 		local motor = motors[control.id]
 		if not motor then
 			warn(
-				"[Eclipse] Saved armature control "
+				"Saved armature control "
 					.. tostring(control.id)
 					.. " couldn't be matched on "
 					.. rig.Name

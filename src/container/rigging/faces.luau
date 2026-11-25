@@ -196,12 +196,34 @@ function faces.restore(rig)
 	end
 end
 
+local function hideCreated(rig)
+	local saved = originals[rig]
+	if
+		not saved
+		or not saved.created
+		or not saved.decal.Parent
+		or saved.decal.Parent ~= saved.head
+		or not saved.head:IsDescendantOf(rig)
+	then
+		return false
+	end
+
+	if saved.decal.Texture ~= "" then
+		saved.decal.Texture = ""
+	end
+
+	saved.decal.Transparency = 1
+	return true
+end
+
 function faces.apply(rig, time, fps)
 	local track = events.all()[rig]
 	local image = track and organization.isEnabled(rig) and faces.sample(track, time * fps + 1e-6)
 		or nil
 	if not image or image == "" then
-		faces.restore(rig)
+		if not (track and organization.isEnabled(rig) and hideCreated(rig)) then
+			faces.restore(rig)
+		end
 		return
 	end
 

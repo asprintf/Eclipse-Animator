@@ -1636,6 +1636,17 @@ local function interactiveTime()
 	return time
 end
 
+local function chainHasKeys(chain)
+	for _, motor in chain.motors do
+		local bucket = timelineState.Keyframes[motor]
+		if bucket and next(bucket) ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
 function limbIk.state(chain, time, resample, worldAt)
 	if time == nil then
 		time = interactiveTime()
@@ -1657,14 +1668,28 @@ function limbIk.state(chain, time, resample, worldAt)
 	end
 
 	local state = live[chain.owner]
+	if
+		state
+		and state.captured
+		and state.time ~= time
+		and not resample
+		and not chainHasKeys(chain)
+		and not sampleTargets(chain, sampleTime or time, worldAt)
+	then
+		state.time = time
+	end
+
 	if not state or state.time ~= time or resample then
 		local target, pole, baseC0, baseWorld, targetParented, rootControl, follow =
 			sampleTargets(chain, sampleTime or time, worldAt)
+		local captured = false
 		if not target then
 			target, pole, baseC0, baseWorld, rootControl = limbIk.capturePose(chain)
+			captured = true
 		end
 
 		state = {
+			captured = captured,
 			poleFollowsTarget = follow == true,
 			chain = chain,
 			time = time,

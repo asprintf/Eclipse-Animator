@@ -580,22 +580,38 @@ function CreateSuite:onSessionExit(project: Instance)
 	end)
 end
 
+function CreateSuite:runStep(label: string, callback: () -> ())
+	local ok, err = xpcall(callback, debug.traceback)
+
+	if not ok then
+		self.stepWarnings = self.stepWarnings or {}
+
+		if not self.stepWarnings[label] then
+			self.stepWarnings[label] = true
+			warn(label .. " failed: " .. tostring(err))
+		end
+	end
+
+	return ok
+end
+
 function CreateSuite:startSystems()
 	if self.asset:isOpen() and not self.asset:getEffects() then
 		self.asset:close()
 	end
 
-	self.selection:start()
-	self.hierarchy:start()
-	self.inspector:start()
-	self.toolbox:start()
-	self.library:start()
-	self.preview:start()
-	self.paths:start()
-	self.textures:start()
-	self.meshes:start()
-	self.undoScope:switch(self.asset:getProject())
-	self.helpers:setEffects(self.asset:getEffects())
+	for _, name in { "selection", "hierarchy", "inspector", "toolbox", "library", "preview", "paths", "textures", "meshes" } do
+		self:runStep("Starting " .. name, function()
+			self[name]:start()
+		end)
+	end
+
+	self:runStep("Undo scope", function()
+		self.undoScope:switch(self.asset:getProject())
+	end)
+	self:runStep("Editor helpers", function()
+		self.helpers:setEffects(self.asset:getEffects())
+	end)
 end
 
 function CreateSuite:closePopups()
@@ -635,13 +651,27 @@ function CreateSuite:stopSystems()
 end
 
 function CreateSuite:onSelectionChanged(instances: { Instance })
-	self.screens:stopPreview()
-	self.hierarchy:onSelectionChanged(instances)
-	self.inspector:setSelection(instances)
-	self.toolbox:sync()
-	self.textures:onSelectionChanged()
-	self.meshes:onSelectionChanged()
-	self.preview:scheduleStatus()
+	self:runStep("Stopping screen preview", function()
+		self.screens:stopPreview()
+	end)
+	self:runStep("Hierarchy selection", function()
+		self.hierarchy:onSelectionChanged(instances)
+	end)
+	self:runStep("Properties selection", function()
+		self.inspector:setSelection(instances)
+	end)
+	self:runStep("Tools selection", function()
+		self.toolbox:sync()
+	end)
+	self:runStep("Textures selection", function()
+		self.textures:onSelectionChanged()
+	end)
+	self:runStep("Meshes selection", function()
+		self.meshes:onSelectionChanged()
+	end)
+	self:runStep("Preview status", function()
+		self.preview:scheduleStatus()
+	end)
 end
 
 function CreateSuite:onAssetChanged(project: Instance?)

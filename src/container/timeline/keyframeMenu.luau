@@ -644,10 +644,10 @@ local function wireDropdownButtonWithSubFrame(btn, subFrame, offset)
 	end
 
 	local function positionSubFrame()
-		require("motion").placePopup(subFrame, btn, "right")
 		if subFrame.Name == "Values" then
 			valuePanel.refresh()
 		end
+		require("motion").placePopup(subFrame, btn, "right")
 	end
 
 	local stopPolling

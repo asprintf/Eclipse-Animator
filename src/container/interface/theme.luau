@@ -1153,6 +1153,14 @@ function theme.load(json, title, progress, transient)
 		return false
 	end
 
+	local unchanged = false
+	do
+		local compared, same = pcall(function()
+			return require("channelEasing").equal(httpService:JSONDecode(theme.encode()), data)
+		end)
+		unchanged = compared and same == true
+	end
+
 	local known = knownKeys()
 	data = themeConfig.migratePreset(data)
 	local newOverrides = {}
@@ -1245,7 +1253,9 @@ function theme.load(json, title, progress, transient)
 		return false
 	end
 
-	presetRevision += 1
+	if not unchanged then
+		presetRevision += 1
+	end
 	oldEclipse = data.OldEclipse == true
 	overrides = newOverrides
 	if data.M == "S" or data.M == "A" then
@@ -1544,7 +1554,7 @@ function theme.init(refs)
 		return getSetting and getSetting(themeConfig.settingKey)
 	end)
 	if not read then
-		warn("[Eclipse theme] The saved theme could not be read: " .. tostring(saved))
+		warn("The saved theme could not be read: " .. tostring(saved))
 		saved = nil
 	end
 
@@ -1558,7 +1568,7 @@ function theme.init(refs)
 		end
 
 		warn(
-			"[Eclipse theme] The saved theme could not be applied and was kept unchanged. Default colors are shown.\n"
+			"The saved theme could not be applied and was kept unchanged. Default colors are shown.\n"
 				.. tostring(issue)
 		)
 		pending = nil

@@ -389,7 +389,10 @@ function BaseItem.initialize(
 		self.connections,
 		self.moreButton.MouseButton1Down:Connect(function()
 			if not self.moreButton.Active then
-				return
+				self:refreshMoreButtonVisibility()
+				if not self.moreButton.Active then
+					return
+				end
 			end
 
 			require("expandTracks").begin(self)

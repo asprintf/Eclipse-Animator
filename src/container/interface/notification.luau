@@ -7,13 +7,12 @@ local motion = require("motion")
 
 local notificationFrame
 local theme = require("theme")
-local state = require("state")
 local notification = {}
-local layer, container, dockContainer
+local layer, container
 
 local function host()
-	local screen = notificationFrame:FindFirstAncestorWhichIsA("ScreenGui")
-	if not screen then
+	local screen = notificationFrame:FindFirstAncestorWhichIsA("ScreenGui") or require("ui").EclipseGUI
+	if not screen or not screen.Parent then
 		return notificationFrame.Parent
 	end
 
@@ -44,20 +43,12 @@ local function host()
 				layer:Destroy()
 				layer = nil
 			end
-
-			if dockContainer then
-				dockContainer:Destroy()
-				dockContainer = nil
-			end
 		end)
 		theme.addRoot(layer)
 	end
 
-	local widget = state.AnimatorDock and state.AnimatorDock.presentationWidget()
-	local docked = widget and widget.Enabled
-	local current = docked and dockContainer or container
-	local parent = docked and widget or layer
-	if not current or not motion.isFloatingChildOf(current, parent) then
+	local current = container
+	if not current or not motion.isFloatingChildOf(current, layer) then
 		if current then
 			current:Destroy()
 		end
@@ -74,13 +65,8 @@ local function host()
 		current.ZIndex = 100000
 		current.Visible = true
 		current.Active = false
-		current.Parent = parent
-		if docked then
-			dockContainer = current
-			theme.addRoot(current)
-		else
-			container = current
-		end
+		current.Parent = layer
+		container = current
 	end
 
 	return current

@@ -38,6 +38,45 @@ local function clean(model)
 	end
 end
 
+local function roundedFrame(value)
+	if typeof(value) ~= "CFrame" then
+		return ""
+	end
+
+	local parts = {}
+	for _, number in { value:GetComponents() } do
+		table.insert(parts, string.format("%.3f", number))
+	end
+
+	return table.concat(parts, ",")
+end
+
+local function restSignature(object, state)
+	if object:IsA("JointInstance") then
+		local rest = state.DefaultPose and state.DefaultPose[object]
+		if typeof(rest) ~= "CFrame" then
+			rest = object:GetAttribute("EclipseRigRestC0")
+		end
+
+		if typeof(rest) ~= "CFrame" then
+			rest = object.C0
+		end
+
+		return "@" .. roundedFrame(rest) .. "/" .. roundedFrame(object.C1)
+	elseif object:IsA("Bone") then
+		return "@" .. roundedFrame(object.CFrame)
+	elseif object:IsA("BasePart") then
+		local size = state.DefaultSize and state.DefaultSize[object]
+		if typeof(size) ~= "Vector3" then
+			size = object.Size
+		end
+
+		return string.format("#%.3f,%.3f,%.3f", size.X, size.Y, size.Z)
+	end
+
+	return ""
+end
+
 function rig.save(source, state)
 	local signature = {}
 	for _, object in source:GetDescendants() do
@@ -46,7 +85,7 @@ function rig.save(source, state)
 			and (object:IsA("BasePart") or object:IsA("JointInstance") or object:IsA("Bone"))
 		then
 			local content = object:IsA("MeshPart") and object.MeshId or ""
-			table.insert(signature, paths.of(object, source) .. content)
+			table.insert(signature, paths.of(object, source) .. content .. restSignature(object, state))
 		end
 	end
 

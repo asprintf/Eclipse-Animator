@@ -15,6 +15,24 @@ for _, base in controlNames do
 	baseNames[base] = true
 end
 
+local protectQueued = false
+
+local function protectFromStudioUndo()
+	if protectQueued then
+		return
+	end
+
+	protectQueued = true
+	task.defer(function()
+		protectQueued = false
+		pcall(function()
+			require("history").protectSavedAnimations()
+		end)
+	end)
+end
+
+r6Controls.protectFromStudioUndo = protectFromStudioUndo
+
 function r6Controls.resolveOwner(value)
 	if typeof(value) == "Instance" and value:IsA("Bone") then
 		return require("boneMotor").get(value)
@@ -500,6 +518,7 @@ function r6Controls.ensure(owner, kind, relative)
 	end
 
 	require("rigPreview").shareR6Control(owner, bone)
+	protectFromStudioUndo()
 	return bone
 end
 

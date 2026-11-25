@@ -489,6 +489,228 @@ function auto.setup(selectedMotor, selectedRig, count)
 	return motor, rig
 end
 
+function auto.resizable(motor, chain)
+	return typeof(motor) == "Instance"
+		and motor:GetAttribute("EclipseAutoIK") == true
+		and chain ~= nil
+		and chain.custom == true
+		and #chain.motors >= 2
+end
+
+local function convertControlValue(value, offset)
+	if typeof(value) ~= "CFrame" then
+		return value
+	end
+
+	return offset * value
+end
+
+local function convertChannels(channels, offset)
+	if type(channels) ~= "table" then
+		return
+	end
+
+	local function read(id)
+		local channel = channels[id]
+		return channel and type(channel.Value) == "number" and channel.Value or nil
+	end
+
+	local x, y, z = read("loc_x"), read("loc_y"), read("loc_z")
+	local qx, qy, qz, qw = read("qrot_x"), read("qrot_y"), read("qrot_z"), read("qrot_w")
+	local hasRotation = qx and qy and qz and qw
+	local rotation = hasRotation and CFrame.new(0, 0, 0, qx, qy, qz, qw) or CFrame.identity
+	local value = CFrame.new(x or 0, y or 0, z or 0) * rotation
+	local converted = offset * value
+	if x or y or z then
+		for id, component in { loc_x = "X", loc_y = "Y", loc_z = "Z" } do
+			if channels[id] then
+				channels[id].Value = converted.Position[component]
+			end
+		end
+	end
+
+	if hasRotation then
+		local q = require("quaternion").fromCFrame(converted)
+		q = require("quaternion").alignSign({ x = qx, y = qy, z = qz, w = qw }, q)
+		for id, component in { qrot_x = "x", qrot_y = "y", qrot_z = "z", qrot_w = "w" } do
+			channels[id].Value = q[component]
+		end
+	end
+end
+
+function auto.resize(owner, rig, count)
+	local state = require("state")
+	local timeline = state.Timeline
+	local notice = require("notification")
+	if
+		not timeline
+		or require("blenderEdit").blocked()
+		or timeline:IsExportLocked()
+		or state.PhysicsSimulating
+	then
+		return false
+	end
+
+	local ik = require("limbIk")
+	local entry = ik.getRig(rig)
+	local current = entry and entry.owners[owner]
+	if not auto.resizable(owner, current) then
+		return false
+	end
+
+	local old = table.clone(current.motors)
+	if count == #old then
+		return false
+	end
+
+	if count < 2 then
+		notice.show("AUTO IK", "A custom IK limb needs at least 2 joints.", 3)
+		return false
+	end
+
+	local chain, message = auto.chain(rig, owner, entry.motors, nil, count)
+	if not chain then
+		notice.show("AUTO IK", message or "This chain can't use that many joints.", 3)
+		return false
+	end
+
+	for _, member in chain do
+		local other = entry.members[member]
+		if other and other ~= current then
+			notice.show("AUTO IK", "A longer chain would overlap another IK limb.", 3)
+			return false
+		end
+	end
+
+	local raw = timeline:GetState()
+	local defaults = raw.DefaultPose
+	local function restOf(motor)
+		local index = table.find(old, motor)
+		local saved = index and owner:GetAttribute("EclipseAutoIKRest" .. index)
+		return typeof(saved) == "CFrame" and saved or defaults[motor] or motor.C0
+	end
+
+	local span = math.max(#old, count, auto.jointCount(owner))
+	local beforeRest, afterRest = {}, {}
+	for i = 1, span do
+		beforeRest[i] = owner:GetAttribute("EclipseAutoIKRest" .. i)
+	end
+	for i, motor in chain do
+		afterRest[i] = restOf(motor)
+	end
+
+	local extra = math.abs(count - #old)
+	local longer = count > #old and chain or old
+	local offset = CFrame.identity
+	for i = 1, extra do
+		local motor = longer[i]
+		offset *= restOf(motor) * motor.C1:Inverse()
+	end
+	if count < #old then
+		offset = offset:Inverse()
+	end
+
+	local controls = require("r6Controls")
+	local bone = controls.find(owner, "root")
+	local adapter = bone and controls.get(bone)
+	local bucket = adapter and raw.Keyframes[adapter]
+	local savedKeys = {}
+	for frame, key in bucket or {} do
+		savedKeys[frame] = { C0 = key.C0, Values = {} }
+		for id, channel in type(key.Channels) == "table" and key.Channels or {} do
+			if type(channel) == "table" then
+				savedKeys[frame].Values[id] = channel.Value
+			end
+		end
+	end
+
+	local beforeBone = bone and bone.CFrame
+	local beforeDefault = adapter and defaults[adapter]
+	local beforeJoints = owner:GetAttribute("EclipseAutoIKJoints")
+
+	local function refresh()
+		ik.invalidate(rig)
+		pcall(function()
+			require("poseCache").invalidate()
+		end)
+		require("project").refreshTimelineAfterStructureChange()
+		state.currentProjectSaved = false
+	end
+
+	local function writeRest(values)
+		for i = 1, span do
+			owner:SetAttribute("EclipseAutoIKRest" .. i, values[i])
+		end
+	end
+
+	local function apply()
+		writeRest(afterRest)
+		owner:SetAttribute("EclipseAutoIKJoints", if count == 3 then nil else count)
+		if bone and bone.Parent then
+			bone.CFrame = convertControlValue(beforeBone, offset)
+		end
+
+		if adapter and beforeDefault then
+			defaults[adapter] = convertControlValue(beforeDefault, offset)
+		end
+
+		for frame, saved in savedKeys do
+			local key = bucket[frame]
+			if key then
+				key.C0 = convertControlValue(saved.C0, offset)
+				if type(key.Channels) == "table" then
+					for id, value in saved.Values do
+						if type(key.Channels[id]) == "table" then
+							key.Channels[id].Value = value
+						end
+					end
+					convertChannels(key.Channels, offset)
+				end
+			end
+		end
+
+		refresh()
+	end
+
+	local function undo()
+		writeRest(beforeRest)
+		owner:SetAttribute("EclipseAutoIKJoints", beforeJoints)
+		if bone and bone.Parent then
+			bone.CFrame = beforeBone
+		end
+
+		if adapter then
+			defaults[adapter] = beforeDefault
+		end
+
+		for frame, saved in savedKeys do
+			local key = bucket[frame]
+			if key then
+				key.C0 = saved.C0
+				if type(key.Channels) == "table" then
+					for id, value in saved.Values do
+						if type(key.Channels[id]) == "table" then
+							key.Channels[id].Value = value
+						end
+					end
+				end
+			end
+		end
+
+		refresh()
+	end
+
+	local ok, why = pcall(apply)
+	if not ok then
+		pcall(undo)
+		notice.show("AUTO IK", tostring(why))
+		return false
+	end
+
+	require("history").record(undo, apply, "Change custom IK joints")
+	return true
+end
+
 function auto.candidates(rig, motors, entry, counts)
 	local result, parents = {}, auto.index(motors)
 	for _, motor in motors do
@@ -534,7 +756,10 @@ function auto.candidates(rig, motors, entry, counts)
 					motor = motor,
 					chain = chain,
 					configured = registered ~= nil,
-					limit = if registered then #chain else auto.depth(motor, parents),
+					resizable = registered ~= nil and auto.resizable(motor, registered),
+					limit = if registered and not auto.resizable(motor, registered)
+						then #chain
+						else auto.depth(motor, parents),
 					name = motor.Part1.Name,
 					path = path,
 					search = (path .. " " .. table.concat(names, " ")):lower(),
@@ -713,10 +938,14 @@ function auto.open()
 			and not require("blenderEdit").blocked()
 		createButton.Active = ready
 		createButton:SetAttribute("Ready", ready)
-		local editable = item ~= nil and not item.configured and ready
+		local unblocked = not state.PhysicsSimulating
+			and not timeline:IsExportLocked()
+			and not require("blenderEdit").blocked()
+		local editable = item ~= nil
+			and (item.resizable and unblocked or not item.configured and ready)
 		local joints = item and #item.chain or 0
 		jointsLabel.Text = item and (joints .. " JOINTS") or "JOINTS"
-		fewerButton.Active = editable and joints > 1
+		fewerButton.Active = editable and joints > (item.resizable and 2 or 1)
 		moreButton.Active = editable and joints < (item.limit or joints)
 		fewerButton:SetAttribute("Ready", fewerButton.Active)
 		moreButton:SetAttribute("Ready", moreButton.Active)
@@ -966,6 +1195,16 @@ function auto.open()
 				item = v
 				break
 			end
+		end
+
+		if item and item.resizable then
+			local wanted = #item.chain + delta
+			if wanted >= 2 and wanted <= (item.limit or #item.chain) then
+				auto.resize(selected, rig, wanted)
+				refresh()
+			end
+
+			return
 		end
 
 		if not item or item.configured or ik.chain(rig, selected) then

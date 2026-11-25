@@ -1,24 +1,24 @@
 {
   "className": "ParticleEmitter",
   "properties": {
-    "FlipbookLayout": "Grid4x4",
-    "Lifetime": {
-      "NumberRange": [
-        1.0,
-        1.0
-      ]
-    },
-    "TextureContent": "",
-    "FlipbookMode": "OneShot",
-    "SerializedOverrides": {
-      "BinaryString": ""
-    },
+    "Rate": 1.0,
     "Speed": {
       "NumberRange": [
         0.0,
         0.0
       ]
     },
-    "Rate": 1.0
+    "TextureContent": "",
+    "FlipbookLayout": "Grid4x4",
+    "SerializedOverrides": {
+      "BinaryString": ""
+    },
+    "Lifetime": {
+      "NumberRange": [
+        1.0,
+        1.0
+      ]
+    },
+    "FlipbookMode": "OneShot"
   }
 }

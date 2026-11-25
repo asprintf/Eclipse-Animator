@@ -398,12 +398,24 @@ local hudStrokes = {}
 local hudConnections = {}
 local hudRoot
 
+local function cancelCameraTimelineEdit()
+	local timeline = stateModule.Timeline
+	if stateModule.isCameraTimelineShown() and timeline then
+		timeline:CancelTimelineKeyframeDrag()
+		if timeline:IsBlenderKeyframeTransformActive() then
+			timeline:CancelBlenderKeyframeTransform()
+		end
+		timeline:HideSelectionBox()
+	end
+end
+
 function visibility.setHUDHidden(hidden)
 	hidden = hidden == true
 	if hidden == stateModule.HUDHidden then
 		return
 	end
 
+	if hidden then cancelCameraTimelineEdit() end
 	stateModule.HUDHidden = hidden
 	if hidden then
 		inputModule.releaseClipboard()
@@ -532,6 +544,10 @@ function visibility.input(input, heldKeys)
 		return false
 	end
 
+	if ui.EclipseGUI:GetAttribute("EclipseConfirmationOpen") or inputModule.isCapturingKeys() then
+		return false
+	end
+
 	if not stateModule.PresentationHidden and not ui.isTransportActive() then
 		return false
 	end
@@ -572,6 +588,10 @@ function visibility.input(input, heldKeys)
 	local camera = stateModule.CameraPreview
 	local action
 	if camera and camera.isFull() and shortcuts.matches("Cancel", input, modifiers) then
+		local timeline = stateModule.Timeline
+		if stateModule.isCameraTimelineShown() and timeline and timeline:IsBlenderKeyframeTransformActive() then
+			return false
+		end
 		local pencil = stateModule.GreasePencil
 		if pencil and pencil.claimsCancel and pencil.claimsCancel(input) then
 			return false
@@ -594,6 +614,7 @@ function visibility.input(input, heldKeys)
 	elseif camera and camera.isFull() and shortcuts.matches("CameraAnimator", input, modifiers) then
 		action = function()
 			if stateModule.HUDHidden then visibility.setHUDHidden(false) end
+			cancelCameraTimelineEdit()
 			stateModule.CameraAnimatorVisible = not stateModule.CameraAnimatorVisible
 			visibility.setHidden(true, true)
 		end
@@ -615,7 +636,7 @@ function visibility.input(input, heldKeys)
 	end
 
 	if not action then
-		if camera and camera.fullInput then
+		if camera and camera.fullInput and (camera.isViewRotating() or not ui.cameraTimelineOwnsKeyboard()) then
 			return camera.fullInput(input)
 		end
 

@@ -264,7 +264,7 @@ function animatorLayout.keepVisible(ui)
 		elapsed = 0
 		local ok, issue = pcall(check)
 		if not ok then
-			warn("[Eclipse] Window recovery: " .. tostring(issue))
+			warn("Window recovery: " .. tostring(issue))
 		end
 	end)
 	ui.EclipseGUI.Destroying:Once(function()

@@ -356,6 +356,7 @@ function valuesValue.build(frame, selection)
 	local colorButton
 	local fields = {}
 	local def
+	local panelSize
 	local editor = { panel = panel }
 
 	local function commit(index, value, keys)
@@ -394,6 +395,7 @@ function valuesValue.build(frame, selection)
 				end
 
 				signature = nil
+				panelSize = nil
 				fields = {}
 				frame.Size = UDim2.fromOffset(214, 48)
 				tool.label(
@@ -444,6 +446,7 @@ function valuesValue.build(frame, selection)
 				fieldX + 108
 			)
 			frame.Size = UDim2.fromOffset(width, 12 + #labels * 27)
+			panelSize = frame.Size
 			for index, label in labels do
 				tool.label(
 					panel,
@@ -559,6 +562,7 @@ function valuesValue.build(frame, selection)
 				local isSequence = def.kind == "ColorSequence"
 				local y = 12 + #labels * 27
 				frame.Size = UDim2.fromOffset(width, y + 30)
+				panelSize = frame.Size
 				local stop = 1
 				local stopText
 
@@ -654,6 +658,10 @@ function valuesValue.build(frame, selection)
 			end
 
 			theme.applyTree(panel)
+		end
+
+		if panelSize and not panel:FindFirstChild("Choices") then
+			frame.Size = panelSize
 		end
 
 		for index, field in fields do
