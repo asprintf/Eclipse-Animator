@@ -330,8 +330,10 @@ function auto.chain(rig, endpoint, motors, parents, count)
 		end
 	end
 
+	local savedCount = registered and auto.jointCount(endpoint) or 0
 	for i = 2, #members do
-		local rest = registered and endpoint:GetAttribute("EclipseAutoIKRest" .. i)
+		local index = i + savedCount - #members
+		local rest = registered and index >= 1 and endpoint:GetAttribute("EclipseAutoIKRest" .. index)
 		if typeof(rest) ~= "CFrame" then
 			rest = require("rawState").Timeline.DefaultPose[members[i]] or members[i].C0
 		end
@@ -505,37 +507,70 @@ local function convertControlValue(value, offset)
 	return offset * value
 end
 
-local function convertChannels(channels, offset)
-	if type(channels) ~= "table" then
-		return
+local function convertedChannels(source, offset, fallback, order)
+	if type(source) ~= "table" then
+		return source
 	end
-
-	local function read(id)
+	local graph, quat = require("graphCurves"), require("quaternion")
+	local channels = graph.clone(source)
+	for _, id in { "rot_x", "rot_y", "rot_z" } do
 		local channel = channels[id]
-		return channel and type(channel.Value) == "number" and channel.Value or nil
-	end
-
-	local x, y, z = read("loc_x"), read("loc_y"), read("loc_z")
-	local qx, qy, qz, qw = read("qrot_x"), read("qrot_y"), read("qrot_z"), read("qrot_w")
-	local hasRotation = qx and qy and qz and qw
-	local rotation = hasRotation and CFrame.new(0, 0, 0, qx, qy, qz, qw) or CFrame.identity
-	local value = CFrame.new(x or 0, y or 0, z or 0) * rotation
-	local converted = offset * value
-	if x or y or z then
-		for id, component in { loc_x = "X", loc_y = "Y", loc_z = "Z" } do
-			if channels[id] then
-				channels[id].Value = converted.Position[component]
-			end
+		if channel and channel.RotationOrder then
+			order = channel.RotationOrder
+			break
 		end
 	end
-
-	if hasRotation then
-		local q = require("quaternion").fromCFrame(converted)
-		q = require("quaternion").alignSign({ x = qx, y = qy, z = qz, w = qw }, q)
-		for id, component in { qrot_x = "x", qrot_y = "y", qrot_z = "z", qrot_w = "w" } do
-			channels[id].Value = q[component]
+	local function read(id, default)
+		local point = channels[id]
+		return point and type(point.Value) == "number" and point.Value or default
+	end
+	local p = offset:PointToWorldSpace(Vector3.new(read("loc_x", fallback.X), read("loc_y", fallback.Y), read("loc_z", fallback.Z)))
+	local values = { loc_x = p.X, loc_y = p.Y, loc_z = p.Z }
+	if channels.qrot_x or channels.qrot_y or channels.qrot_z or channels.qrot_w then
+		local base = quat.fromCFrame(fallback)
+		local q = { x = read("qrot_x", base.x), y = read("qrot_y", base.y), z = read("qrot_z", base.z), w = read("qrot_w", base.w) }
+		local rotated = quat.fromCFrame(offset.Rotation * CFrame.new(0, 0, 0, q.x, q.y, q.z, q.w))
+		rotated = quat.alignSign(q, rotated)
+		values.qrot_x, values.qrot_y, values.qrot_z, values.qrot_w = rotated.x, rotated.y, rotated.z, rotated.w
+	end
+	if channels.rot_x or channels.rot_y or channels.rot_z then
+		local x, y, z = graph.euler(fallback, order)
+		x, y, z = read("rot_x", x), read("rot_y", y), read("rot_z", z)
+		values.rot_x, values.rot_y, values.rot_z = graph.euler(offset.Rotation * graph.rotation(x, y, z, order), order, {x, y, z})
+	end
+	for id, value in values do
+		if channels[id] and type(channels[id].Value) == "number" then
+			channels[id].Value = value
 		end
 	end
+	return channels
+end
+
+local keyFields = { "C0", "ChannelPoseC0", "Position", "Rotation", "PathTangentIn", "PathTangentOut", "Channels", "GraphCurves" }
+
+local function rootKeyStates(key, offset, default, order)
+	local before, after = {}, {}
+	for _, field in keyFields do
+		before[field] = key[field]
+	end
+	after.C0 = convertControlValue(key.C0, offset)
+	after.ChannelPoseC0 = convertControlValue(key.ChannelPoseC0, offset)
+	if typeof(key.Position) == "Vector3" then
+		after.Position = offset:PointToWorldSpace(key.Position)
+	end
+	if typeof(key.Rotation) == "CFrame" then
+		after.Rotation = offset.Rotation * key.Rotation
+	end
+	for _, field in { "PathTangentIn", "PathTangentOut" } do
+		local value = key[field]
+		if typeof(value) == "Vector3" then
+			after[field] = offset:VectorToWorldSpace(value)
+		end
+	end
+	local fallback = typeof(key.C0) == "CFrame" and key.C0 or default
+	after.Channels = convertedChannels(key.Channels, offset, fallback, key.EulerRotationOrder or order)
+	after.GraphCurves = convertedChannels(key.GraphCurves, offset, fallback, key.EulerRotationOrder or order)
+	return before, after
 end
 
 function auto.resize(owner, rig, count)
@@ -599,28 +634,30 @@ function auto.resize(owner, rig, count)
 		afterRest[i] = restOf(motor)
 	end
 
-	local extra = math.abs(count - #old)
-	local longer = count > #old and chain or old
-	local offset = CFrame.identity
-	for i = 1, extra do
-		local motor = longer[i]
-		offset *= restOf(motor) * motor.C1:Inverse()
-	end
-	if count < #old then
-		offset = offset:Inverse()
-	end
+	local offset = afterRest[1] * restOf(old[1]):Inverse()
 
 	local controls = require("r6Controls")
 	local bone = controls.find(owner, "root")
 	local adapter = bone and controls.get(bone)
 	local bucket = adapter and raw.Keyframes[adapter]
-	local savedKeys = {}
+	local beforeKeys, afterKeys = {}, {}
+	local graph = require("graphCurves")
+	local order = bucket and graph.rotationOrder(bucket)
 	for frame, key in bucket or {} do
-		savedKeys[frame] = { C0 = key.C0, Values = {} }
-		for id, channel in type(key.Channels) == "table" and key.Channels or {} do
-			if type(channel) == "table" then
-				savedKeys[frame].Values[id] = channel.Value
+		beforeKeys[frame], afterKeys[frame] = rootKeyStates(key, offset, restOf(old[1]), order)
+	end
+
+	local function writeKeys(states)
+		for frame, fields in states do
+			local key = bucket[frame]
+			if key then
+				for _, field in keyFields do
+					key[field] = fields[field]
+				end
 			end
+		end
+		if bucket then
+			graph.invalidate(bucket)
 		end
 	end
 
@@ -654,20 +691,7 @@ function auto.resize(owner, rig, count)
 			defaults[adapter] = convertControlValue(beforeDefault, offset)
 		end
 
-		for frame, saved in savedKeys do
-			local key = bucket[frame]
-			if key then
-				key.C0 = convertControlValue(saved.C0, offset)
-				if type(key.Channels) == "table" then
-					for id, value in saved.Values do
-						if type(key.Channels[id]) == "table" then
-							key.Channels[id].Value = value
-						end
-					end
-					convertChannels(key.Channels, offset)
-				end
-			end
-		end
+		writeKeys(afterKeys)
 
 		refresh()
 	end
@@ -683,19 +707,7 @@ function auto.resize(owner, rig, count)
 			defaults[adapter] = beforeDefault
 		end
 
-		for frame, saved in savedKeys do
-			local key = bucket[frame]
-			if key then
-				key.C0 = saved.C0
-				if type(key.Channels) == "table" then
-					for id, value in saved.Values do
-						if type(key.Channels[id]) == "table" then
-							key.Channels[id].Value = value
-						end
-					end
-				end
-			end
-		end
+		writeKeys(beforeKeys)
 
 		refresh()
 	end

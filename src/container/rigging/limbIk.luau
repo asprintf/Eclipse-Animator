@@ -1362,6 +1362,59 @@ local function targetIndex(bucket)
 	return entry
 end
 
+local function editedTarget(chain, bucket, time, anchor, target, previous, following)
+	if chain.kind ~= "R6" or not previous.C0 then
+		return target
+	end
+
+	local curves = require("graphCurves")
+	local active = require("policy").activeBucket(bucket)
+	local compiled = curves.compile(active)
+	if not compiled.hasPoseEdits then
+		return target
+	end
+
+	local base = previous.C0
+	if following and following.Time > previous.Time and following.C0 then
+		local alpha = (time - previous.Time) / (following.Time - previous.Time)
+		base = interp.cframe(compiled.legacy, previous, following, alpha, "C0")
+	end
+
+	local edited = curves.cframe(active, time, base, chain.owner, nil, nil, true)
+	local entries = require("mods").entries(chain.owner)
+	if entries and edited ~= base then
+		local function muted(id)
+			local entry = entries[id]
+			return entry and entry.Muted
+		end
+
+		local rotation = edited.Rotation
+		if rotation ~= base.Rotation and (muted("rot_x") or muted("rot_y") or muted("rot_z")) then
+			local order = compiled.rotationOrder
+			local x, y, z = curves.euler(base.Rotation:Inverse() * rotation, order)
+			rotation = base.Rotation * curves.rotation(
+				muted("rot_x") and 0 or x,
+				muted("rot_y") and 0 or y,
+				muted("rot_z") and 0 or z,
+				order
+			)
+		end
+		edited = CFrame.new(
+			muted("loc_x") and base.X or edited.X,
+			muted("loc_y") and base.Y or edited.Y,
+			muted("loc_z") and base.Z or edited.Z
+		) * rotation
+	end
+	if edited == base then
+		return target
+	end
+	if edited.Rotation == base.Rotation then
+		return target + anchor:VectorToWorldSpace(edited.Position - base.Position)
+	end
+
+	return anchor * edited * (anchor * base):ToObjectSpace(target)
+end
+
 local function sampleTargets(chain, time, worldAt, source, forceFollow)
 	local motor = chain.owner
 	local previous, following, before, after
@@ -1500,6 +1553,7 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 			pole = target * pole
 		end
 
+		target = editedTarget(chain, bucket, time, anchor, target, previous, following)
 		return target, pole, a.IKBaseC0, baseWorld, parented, rootControl, follows
 	end
 
@@ -1606,6 +1660,7 @@ local function sampleTargets(chain, time, worldAt, source, forceFollow)
 		pole = target * pole
 	end
 
+	target = editedTarget(chain, source or timelineState.Keyframes[motor], time, anchor, target, previous, following)
 	return target, pole, baseC0, baseWorld, parented, rootControl, follows
 end
 

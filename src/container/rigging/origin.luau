@@ -389,18 +389,26 @@ function origin.write(container, timeline)
 	)
 end
 
+local function readOrigin(saved)
+	local value = http:JSONDecode(data.read(saved))
+	if typeof(value) == "buffer" then
+		value = http:JSONDecode(buffer.tostring(value))
+	end
+	assert(type(value) == "table" and value.version == 1, "Unsupported origin data")
+	return value
+end
+
 function origin.read(container, timeline)
+	local saved = container and container:FindFirstChild(nameValue)
+	local value = saved and readOrigin(saved)
 	origin.reset()
 	origin.ensure(timeline)
 	timeline:GetState().Keyframes[motor] = nil
 	timeline:GetState().DefaultPose[motor] = CFrame.identity
-	local saved = container and container:FindFirstChild(nameValue)
-	if not saved then
+	if not value then
 		return
 	end
 
-	local value = http:JSONDecode(data.read(saved))
-	assert(value.version == 1, "Unsupported origin data")
 	follow = value.follow ~= false
 	base.CFrame = storage.decode(value.base)
 	located = true

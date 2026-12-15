@@ -185,7 +185,7 @@ local function releaseSettled(rig, track)
 
 		local restored, problem = pcall(require("recovery").restoreSnapshot, snapshot)
 		if not restored then
-			warn("Could not put the rig back after preview: " .. tostring(problem))
+			warn("[Eclipse] Could not put the rig back after preview: " .. tostring(problem))
 		end
 	end
 end
@@ -351,10 +351,21 @@ local function playAnimationOnRig(rig, keyframeSequence, clickedButton)
 	if settled then
 		previewSettled[rig] = snapshot
 	else
-		warn("Rest pose check before preview: " .. tostring(snapshot))
+		warn("[Eclipse] Rest pose check before preview: " .. tostring(snapshot))
 	end
 
-	local animInstance = PreviewClip.new(rig, keyframeSequence)
+	local prepared, animInstance = pcall(PreviewClip.new, rig, keyframeSequence)
+	if not prepared then
+		local native = require("nativeJoints")
+		local released, issue = pcall(native.release, rig)
+		releaseSettled(rig)
+		if not released then
+			warn("[Eclipse] Could not release preview joints: " .. tostring(issue))
+		end
+		warn("[Eclipse] Could not prepare preview: " .. tostring(animInstance))
+		notification.show("PREVIEW FAILED", "Could not read this animation. See Output for details.")
+		return
+	end
 
 	stateModule.currentAnimations[rig] = animInstance
 	previewConnections[rig] = {
@@ -642,7 +653,7 @@ local function reportLoadVisual(step, issue)
 	stateModule.ProjectVisualIssues = issues
 	table.insert(issues, { step = step, message = tostring(issue) })
 	warn(
-		"Loaded animation data; editor refresh failed ("
+		"[Eclipse] Loaded animation data; editor refresh failed ("
 			.. step
 			.. "): "
 			.. tostring(issue)
@@ -1583,7 +1594,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 
 	local claimed, claimError = pcall(require("trackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
-		warn("Rig identity check skipped: " .. tostring(claimError))
+		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
 	end
 	local separated, separateError = pcall(
 		require("trackOrganizationStorage").separateTrackIdentity,
@@ -1591,7 +1602,7 @@ local function openProjectFromKeyframeSequenceUnlocked(rig, keyframeSequence, se
 		stateModule.getProjectRigs()
 	)
 	if not separated then
-		warn("Rig track identity check skipped: " .. tostring(separateError))
+		warn("[Eclipse] Rig track identity check skipped: " .. tostring(separateError))
 	end
 
 	if stateModule.GreasePencil then
@@ -1799,7 +1810,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 	if not result[1] then
 		local cleaned, cleanupError = pcall(project.clearCurrentRig)
 		if not cleaned then
-			warn("Open cleanup: " .. tostring(cleanupError))
+			warn("[Eclipse] Open cleanup: " .. tostring(cleanupError))
 		end
 
 		if before and rig.Parent then
@@ -1835,7 +1846,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 				require("rigPose").restore(rig, before.pose)
 			end)
 			if not restored then
-				warn("Open pose recovery: " .. tostring(restoreError))
+				warn("[Eclipse] Open pose recovery: " .. tostring(restoreError))
 			end
 		end
 	end
@@ -1847,7 +1858,7 @@ local function openProjectFromKeyframeSequence(rig, keyframeSequence, settings, 
 		local message = (tostring(result[2]):gsub("^.-:%d+: ", ""):gsub("\n.*", ""))
 		local label = settings and settings:IsA("Folder") and settings.Name or keyframeSequence.Name
 		warn(
-			"Could not open " .. label .. " (" .. rig.Name .. "): " .. tostring(result[2])
+			"[Eclipse] Could not open " .. label .. " (" .. rig.Name .. "): " .. tostring(result[2])
 		)
 		if quiet then
 			return false, message
@@ -2159,7 +2170,7 @@ local function suspendPreview()
 	for _, rig in stateModule.getAllRigs() do
 		local ok, issue = pcall(restoreRigToDefaultPose, rig)
 		if not ok then
-			warn(tostring(issue))
+			warn("[Eclipse restore] " .. tostring(issue))
 		end
 
 		for _, motor in parenting.collectMotors(rig) do
@@ -3054,6 +3065,7 @@ function project.captureLiveRecording(finishing)
 	if axis:IsBlenderRotateMode() then
 		axis:FlushBlenderRotateInput()
 	end
+	boneIk.flushDeform(infos)
 	local records, values, handles = {}, {}, {}
 	for _, info in infos do
 		local motor = info.motor
@@ -3717,7 +3729,7 @@ local function appendIkManipulationEntries(list)
 	require("poseMirror").append(list)
 	for _, rig in stateModule.getAllRigs() do
 		limbIk.appendManipulation(rig, list)
-		for _, chainBone in ipairs(boneIk.gatherChainBones(rig)) do
+		for _, chainBone in ipairs(boneIk.gatherChainBones(rig, list)) do
 			local adapter = boneMotor.get(chainBone)
 			local exists = false
 			for _, e in ipairs(list) do
@@ -3781,6 +3793,7 @@ local function finalizeCurrentManipulation()
 	stateModule.Axis:StopDrag()
 
 	local manipMotors = stateModule.manipulationMotors
+	boneIk.flushDeform(manipMotors)
 	if (not manipMotors or #manipMotors == 0) and stateModule.manipulationMotor then
 		local selectedBone = stateModule.Axis:GetSelectedBone()
 		local selectedPart = selectedBone
@@ -3885,6 +3898,7 @@ local function cancelCurrentManipulation()
 		return
 	end
 
+	boneIk.cancelDeform(stateModule.manipulationMotors)
 	project.finishLiveRecording(true)
 	stateModule.Axis:CancelDrag()
 	stateModule.manipulationStartC0 = nil
@@ -4284,7 +4298,7 @@ local function addRigToTimeline(rig, options)
 	cameraRig.resume(rig)
 	local claimed, claimError = pcall(require("trackOrganizationStorage").claimIdentity, rig)
 	if not claimed then
-		warn("Rig identity check skipped: " .. tostring(claimError))
+		warn("[Eclipse] Rig identity check skipped: " .. tostring(claimError))
 	end
 	if
 		propertiesModule.propertyOnly(rig)

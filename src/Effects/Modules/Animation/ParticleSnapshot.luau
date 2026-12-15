@@ -428,7 +428,7 @@ function ParticleSnapshot:collectTimes(track, target: number, inclusive: boolean
 	local emitter = track.emitter
 	local times = {}
 
-	local function include(time: number, seed: number)
+	local function include(time: number, seed: number, burst: any?, origin: any?)
 		local age = target - time
 
 		if age < -ParticleSnapshot.timeEpsilon or age > window then
@@ -439,10 +439,15 @@ function ParticleSnapshot:collectTimes(track, target: number, inclusive: boolean
 			return
 		end
 
-		table.insert(times, { time = time, seed = seed })
+		table.insert(times, { time = time, seed = seed, burst = burst, origin = origin })
 	end
 
 	for eventIndex, event in track.events do
+		if target - event.start < -ParticleSnapshot.timeEpsilon then
+			if track.ordered then break end
+			continue
+		end
+		if target - (event.start + event.duration) > window then continue end
 		local count = math.max(0, math.round(event.count))
 		local startSeed = math.floor(event.start * 1000) * 7919 + eventIndex * 104729
 
@@ -454,13 +459,27 @@ function ParticleSnapshot:collectTimes(track, target: number, inclusive: boolean
 			local margin = ParticleSnapshot.timeEpsilon
 
 			first = math.max(1, math.floor((target - window - margin - event.start) / spacing))
-			last = math.min(count, math.ceil((target + margin - event.start) / spacing))
+			if event.burst then
+				local limit = if inclusive then math.floor((target + margin - event.start) / spacing)
+					else math.ceil((target - margin - event.start) / spacing) - 1
+				if track.before then
+					limit = math.min(limit, math.ceil((track.before - event.start) / spacing - 1e-9) - 1)
+				end
+				last = math.min(count, limit)
+			else
+				last = math.min(count, math.ceil((target + margin - event.start) / spacing))
+			end
 		end
 
+		local multiple = event.perTick or 1
+		if event.burst then
+			first = math.max(first, last - math.ceil(ParticleSnapshot.maxPerEmitter / multiple) + 1)
+		end
 		for index = first, last do
 			local time = if event.duration > 0 then event.start + event.duration * index / count else event.start
-
-			include(time, startSeed + index * 131)
+			for copy = 1, math.min(multiple, ParticleSnapshot.maxPerEmitter) do
+				include(time, startSeed + ((index - 1) * multiple + copy) * 131, event.burst, event.origin)
+			end
 		end
 	end
 
@@ -571,7 +590,7 @@ function ParticleSnapshot:getLook(pool, source: ParticleEmitter, particle, cfram
 	}
 end
 
-function ParticleSnapshot:simulate(track, target: number, inclusive: boolean, budget: number)
+function ParticleSnapshot:simulate(track, target: number, inclusive: boolean, budget: number, origins: any?)
 	local emitter = track.emitter
 	local maxLife = math.max(emitter.Lifetime.Max, 0)
 	local clock = self:buildClock(emitter, target, maxLife)
@@ -587,6 +606,7 @@ function ParticleSnapshot:simulate(track, target: number, inclusive: boolean, bu
 	local baseSeed = ParticleSnapshot.hash(emitter:GetFullName())
 	local sampledTime = nil
 	local spawn = nil
+	local sampledOrigin = nil
 	local limit = math.min(ParticleSnapshot.maxPerEmitter, budget)
 	local lag = self:getSpawnLag(clock.factor)
 
@@ -597,7 +617,8 @@ function ParticleSnapshot:simulate(track, target: number, inclusive: boolean, bu
 
 		local entry = times[index]
 
-		if not sampledTime or math.abs(entry.time - sampledTime) > ParticleSnapshot.timeEpsilon then
+		if not sampledTime or entry.origin ~= sampledOrigin or math.abs(entry.time - sampledTime) > ParticleSnapshot.timeEpsilon then
+			sampledOrigin = entry.origin
 			sampledTime = entry.time
 
 			if self.sampler then
@@ -605,18 +626,23 @@ function ParticleSnapshot:simulate(track, target: number, inclusive: boolean, bu
 			end
 
 			spawn = self:readSpawnState(emitter)
+			if spawn and not spawn.locked and sampledOrigin and origins and entry.time < target then
+				local ok, frame = pcall(sampledOrigin, emitter, entry.time, origins)
+				if ok and typeof(frame) == "CFrame" then spawn.cframe = frame end
+			end
 		end
 
 		if spawn then
 			local identity = baseSeed + entry.seed
 			local life, origin, direction, speed, rotation, rotSpeed = self:drawParticle(spawn, Random.new(identity))
-			local age = clock.age(entry.time) - lag
+			local age = clock.age(entry.time) - (entry.burst and 0 or lag)
 
 			if life > 0 and age >= 0 and age < life then
 				local position, velocity = self:integrate(origin, direction * speed, spawn.acceleration, spawn.drag, age)
 
 				table.insert(particles, {
 					identity = identity,
+					burst = entry.burst,
 					position = position,
 					velocity = velocity,
 					initialRotation = rotation,
@@ -713,7 +739,16 @@ function ParticleSnapshot:getSequences(pool, source: ParticleEmitter, bucket: nu
 	return cached
 end
 
+local function emitPair(pair)
+	if pair.burst then
+		pair.burst(pair.emitter, 1)
+	else
+		pair.emitter:Emit(1)
+	end
+end
+
 function ParticleSnapshot:renderParticle(pool, source: ParticleEmitter, pair, particle)
+	pair.burst = particle.burst
 	local emitter = pair.emitter
 	local velocity = particle.velocity
 	local speed = velocity.Magnitude
@@ -775,7 +810,7 @@ function ParticleSnapshot:renderParticle(pool, source: ParticleEmitter, pair, pa
 	else
 		pair.pending = false
 		self:hideQuad(pair)
-		emitter:Emit(1)
+		emitPair(pair)
 	end
 end
 
@@ -883,12 +918,13 @@ function ParticleSnapshot:build(tracks, target: number, inclusive: boolean, time
 
 	local results = {}
 	local budget = ParticleSnapshot.maxTotal
+	local origins = {}
 
 	for _, track in tracks do
 		local emitter = track.emitter
 
 		if emitter.Parent and budget > 0 then
-			local particles = self:simulate(track, target, inclusive, budget)
+			local particles = self:simulate(track, target, inclusive, budget, origins)
 
 			budget -= #particles
 			results[emitter] = particles
@@ -971,7 +1007,7 @@ function ParticleSnapshot:setTimeScale(timeScale: number, force: boolean?)
 				if pair.pending and timeScale > 0 then
 					pair.pending = false
 					self:hideQuad(pair)
-					pair.emitter:Emit(1)
+					emitPair(pair)
 				end
 			end
 		end

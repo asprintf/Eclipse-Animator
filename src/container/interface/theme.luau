@@ -1554,7 +1554,7 @@ function theme.init(refs)
 		return getSetting and getSetting(themeConfig.settingKey)
 	end)
 	if not read then
-		warn("The saved theme could not be read: " .. tostring(saved))
+		warn("[Eclipse theme] The saved theme could not be read: " .. tostring(saved))
 		saved = nil
 	end
 
@@ -1568,7 +1568,7 @@ function theme.init(refs)
 		end
 
 		warn(
-			"The saved theme could not be applied and was kept unchanged. Default colors are shown.\n"
+			"[Eclipse theme] The saved theme could not be applied and was kept unchanged. Default colors are shown.\n"
 				.. tostring(issue)
 		)
 		pending = nil

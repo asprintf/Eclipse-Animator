@@ -3,7 +3,7 @@
 local emitLoop = require(script:FindFirstAncestor("container").Parent.Effects.Modules.Utility.emitLoop)
 local require = require(script:FindFirstAncestor("container").requireModule)
 
-local emitModule = require("eclipseEmit")
+local emitModule = require("effectBridge")
 local fxEmit = {}
 
 fxEmit.emitLoop = emitLoop
@@ -47,7 +47,7 @@ local function scheduleLoop(offsets, replay)
 
 			local ok, problem = pcall(replay)
 			if not ok then
-				warn(tostring(problem))
+				warn("[Eclipse FX] " .. tostring(problem))
 				break
 			end
 		end
@@ -73,17 +73,7 @@ local function isConfigured(instance)
 end
 
 local function isMeshEffect(instance)
-	if not instance:IsA("BasePart") or not (instance:IsA("MeshPart") or instance:FindFirstChildOfClass("SpecialMesh")) then
-		return false
-	end
-
-	local enabled = instance:GetAttribute("MeshParticle_Enabled")
-	if enabled ~= nil then
-		return enabled == true
-	end
-
-	local scene = workspace:FindFirstChild("Eclipse FX")
-	return scene ~= nil and instance:IsDescendantOf(scene)
+	return emitModule.MeshParticle.isMeshParticle(instance)
 end
 
 function fxEmit.kind(instance)
@@ -103,6 +93,8 @@ local function skipped(instance)
 		or instance:GetAttribute(hiddenAttribute) == true
 		or emitModule.IsRuntime(instance)
 end
+
+fxEmit.skipped = skipped
 
 local function sealed(instance)
 	return isConfigured(instance) or isMeshPair(instance) or isMeshEffect(instance) or fxEmit.kind(instance) == "Debris"
@@ -241,7 +233,7 @@ end
 
 local function emitNative(emitter, preview)
 	if preview and preview:isBurst(emitter) then
-		preview:emitInstances({ emitter })
+		preview:emitInstances({ emitter }, activeHandles)
 		return
 	end
 
@@ -283,7 +275,7 @@ fireOne = function(instance, preview, emitModule, skipNative, replaying)
 	if fxEmit.isEmittable(instance) then
 		local ok, problem = pcall(emitModule.Emit, instance)
 		if not ok then
-			warn(tostring(problem))
+			warn("[Eclipse FX] " .. tostring(problem))
 			return 0
 		end
 
@@ -305,16 +297,18 @@ local function topRoots(targets)
 	local roots = {}
 	local seen = {}
 	for _, target in targets do
-		local covered = false
-		for _, other in targets do
-			if other ~= target and target:IsDescendantOf(other) then
-				covered = true
-				break
-			end
+		seen[target] = true
+	end
+	for _, target in targets do
+		if seen[target] ~= true then
+			continue
 		end
-
-		if not covered and not seen[target] then
-			seen[target] = true
+		seen[target] = false
+		local ancestor = target.Parent
+		while ancestor and seen[ancestor] == nil do
+			ancestor = ancestor.Parent
+		end
+		if not ancestor then
 			table.insert(roots, target)
 		end
 	end

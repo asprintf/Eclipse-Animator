@@ -282,7 +282,7 @@ function video.status()
 		enabled = enabled,
 		version = companionVersion,
 		file = response and response.file or "",
-		ready = response and response.ready or false,
+		ready = connected and response and response.ready or false,
 		drift = response and response.driftMs or 0,
 		error = accessError or response and response.error,
 	}
@@ -408,6 +408,10 @@ function video.destroy()
 
 	connected = false
 	ownsSession = false
+	response = nil
+	companionVersion = nil
+	token = nil
+	accessError = nil
 	changed()
 end
 

@@ -831,7 +831,7 @@ local function finishForLive()
 end
 
 local function readPacket(peer, budget)
-	local records, revision = documentModule.receive(peer, consumed[peer], budget, true)
+	local records, revision = documentModule.receive(peer, consumed[peer], budget)
 	if not records then
 		return nil
 	end
@@ -932,7 +932,7 @@ local function synchronizeOnce(forceCapture)
 		if os.clock() >= deadline then
 			task.wait()
 			deadline = os.clock() + 0.004
-			if token ~= generation or busy() then
+			if token ~= generation or version ~= editVersion or busy() then
 				error(retry, 0)
 			end
 		end
@@ -956,15 +956,14 @@ local function synchronizeOnce(forceCapture)
 		or (not raw.Playing and os.clock() - lastCapture >= 10)
 	then
 		local captured = adapter:capture(budget)
-		if busy() then
+		if version ~= editVersion or busy() then
 			return
 		end
 
 		retainUnresolved(captured)
 		local before, userEdit = document.observed, changed
 		lastCapture = os.clock()
-		changed = version ~= editVersion
-		version = editVersion
+		changed = false
 		if document:edit(captured) and userEdit and not stepping then
 			remember(before, captured)
 		end
@@ -974,6 +973,10 @@ local function synchronizeOnce(forceCapture)
 		publish(budget)
 	elseif stream and stream.active and not streamEditing then
 		stream:commit(actor)
+	end
+
+	if version ~= editVersion then
+		return
 	end
 
 	local remote = false
@@ -1111,6 +1114,23 @@ function live.redo()
 	return step(liveRedo, liveUndo, "new", "old")
 end
 
+local function hasPendingPages(room)
+	local peers = room:FindFirstChild("Peers")
+	if not peers then
+		return true
+	end
+	for _, peer in peers:GetChildren() do
+		if peer ~= actor then
+			local manifest = peer:GetAttribute("Manifest")
+			local received = consumed[peer]
+			if manifest and (not received or received.text ~= manifest) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function live.prepareSave()
 	if not session then
 		return
@@ -1135,10 +1155,13 @@ function live.prepareSave()
 			error(err, 0)
 		end
 
-		if not ok then
-			task.wait()
+		if ok and session == expected and not changed and not pendingSince
+			and not next(document.dirty) and not hasPendingPages(expected)
+		then
+			return
 		end
-	until not changed and not pendingSince and not next(document.dirty)
+		task.wait()
+	until false
 end
 
 function live.saveAndLeave()
@@ -1182,9 +1205,12 @@ function live.leave(saved)
 			local peers = session:FindFirstChild("Peers")
 			for _, peer in peers and peers:GetChildren() or {} do
 				if peer ~= actor then
-					local packet = readPacket(peer)
+					local packet, revision = readPacket(peer)
 					if packet then
 						document:merge(packet)
+						if revision.complete then
+							consumed[peer] = revision
+						end
 					end
 				end
 			end
@@ -1194,9 +1220,10 @@ function live.leave(saved)
 				document.observed = values
 				refs.State.currentProjectSaved = false
 			end
+			assert(not hasPendingPages(session), "Shared edits were still arriving at disconnect")
 		end)
 		if not ok then
-			warn("Final synchronization: " .. tostring(issue))
+			warn("[Eclipse Live] Final synchronization: " .. tostring(issue))
 			notification.show(
 				"LIVE",
 				"Live ended with unsynchronized edits. Your loaded animation is retained; save a recovery copy before closing."
@@ -1286,7 +1313,7 @@ function live.leave(saved)
 	table.clear(liveRedo)
 	refresh()
 	if not previewOk then
-		warn("Preview restoration: " .. tostring(previewError))
+		warn("[Eclipse Live] Preview restoration: " .. tostring(previewError))
 	end
 end
 
@@ -1417,18 +1444,21 @@ local function join(selectedRoom, attempt)
 	peer:SetAttribute("UserId", userId)
 	peer:SetAttribute("UserName", userName)
 	peer:SetAttribute("Seen", os.time())
+	document = documentModule.new(peer.Name, seedValues)
+	consumed = {}
+	for _, other in room.Peers:GetChildren() do
+		local packet, revision = readPacket(other)
+		assert(packet or not other:GetAttribute("Manifest"), "File is still arriving. Try joining again")
+		if packet then
+			document:merge(packet)
+			consumed[other] = revision
+		end
+	end
+
 	preview.begin(refs.State, refs)
 	checkJoin()
 	history.clear()
 	adapter:refresh()
-	document = documentModule.new(peer.Name, seedValues)
-	consumed = {}
-	for _, other in room.Peers:GetChildren() do
-		local packet = readPacket(other)
-		if packet then
-			document:merge(packet)
-		end
-	end
 
 	local values = document:values()
 	if not documentModule.equal(values, current) then

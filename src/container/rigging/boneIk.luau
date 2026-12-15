@@ -505,7 +505,7 @@ local function findBone(rig, name)
 	end
 
 	local cached = map[name]
-	if cached and cached.Parent and cached.Name == name then
+	if cached and cached.Parent and cached.Name == name and cached:IsDescendantOf(rig) then
 		return cached
 	end
 
@@ -785,7 +785,7 @@ local function getRigEntry(rig)
 		return nil
 	end
 
-	if not (entry and entry.arm and entry.arm.Parent) then
+	if not (entry and entry.arm and entry.arm:IsDescendantOf(rig)) then
 		entry = nil
 		for _, d in ipairs(rigTraversal.rigDescendants(rig)) do
 			if d:IsA("Model") and d:GetAttribute("EclipseArmature") then
@@ -820,7 +820,167 @@ function boneIk.solveAllForRig(rig)
 	end
 end
 
-function boneIk.gatherChainBones(rig)
+local deformEdits = setmetatable({}, { __mode = "k" })
+
+local function relativeControl(control, deform)
+	if control.Parent == deform.Parent then
+		return control.CFrame * control.Transform
+	end
+
+	return worldOf(deform.Parent):ToObjectSpace(worldOf(control))
+end
+
+local function captureDeform(rig, arm, manipulation, solved)
+	if arm:GetAttribute("EclipseHasDeformData") ~= true then
+		return {}
+	end
+
+	local selected, hasHandle = {}, false
+	local mirror = require("poseMirror")
+	local timeline = mirror.isEnabled() and require("state").Timeline
+	for _, info in ipairs(manipulation) do
+		local part = info.part
+		if typeof(part) == "Instance" and part:IsDescendantOf(rig) and not info.ikFollower then
+			selected[part] = true
+			if timeline and part:IsA("Bone") then
+				local other = timeline:FindPoseMirror(info.motor, rig, mirror.flipName)
+				if other and other.Part1 then
+					selected[other.Part1] = true
+				end
+			end
+		end
+
+		local motor = info.motor
+		local handle = typeof(motor) == "table" and rawget(motor, "_anchor")
+		if handle and handle.Parent == arm then
+			hasHandle = true
+		end
+	end
+
+	if not next(selected) and not hasHandle then
+		return {}
+	end
+
+	local pending, order = {}, {}
+	for _, anchor in ipairs(arm:GetChildren()) do
+		if not anchor:IsA("BasePart") then
+			continue
+		end
+
+		local from = anchor:GetAttribute("EclipseSyncFrom")
+		local offset = anchor:GetAttribute("EclipseSyncOffset")
+		if typeof(from) ~= "string" or typeof(offset) ~= "CFrame" then
+			continue
+		end
+
+		local control, deform = findBone(rig, from), findBone(rig, anchor.Name)
+		if control and deform and control ~= deform and not selected[deform] and not solved[deform]
+			and not control:IsAncestorOf(deform) and not deform:IsAncestorOf(control)
+			and not deform:GetAttribute("EclipseDisabled") and not control:GetAttribute("EclipseDisabled")
+		then
+			pending[deform] = { control = control, deform = deform, offset = offset, anchor = anchor }
+			table.insert(order, deform)
+		end
+	end
+
+	local links, targets = {}, {}
+	local function include(deform)
+		local link = pending[deform]
+		if not link then
+			return
+		end
+
+		pending[deform] = nil
+		local driver = link.control
+		local driven = false
+		while driver and driver ~= rig and not driver:IsAncestorOf(deform) do
+			include(driver)
+			if selected[driver] or (hasHandle and solved[driver]) then
+				driven = true
+			end
+			driver = driver.Parent
+		end
+		if not driven then
+			return
+		end
+
+		local parent = deform.Parent
+		while parent and parent:IsA("Bone") do
+			include(parent)
+			parent = parent.Parent
+		end
+		link.start = relativeControl(link.control, deform)
+		link.before = deform.Transform
+		link.parent = deform.Parent
+		link.controlParent = link.control.Parent
+		selected[deform] = true
+		table.insert(links, link)
+		table.insert(targets, deform)
+	end
+
+	for _, deform in ipairs(order) do
+		include(deform)
+	end
+
+	if #links > 0 then
+		local edits = deformEdits[manipulation] or {}
+		edits[rig] = links
+		deformEdits[manipulation] = edits
+	end
+	return targets
+end
+
+function boneIk.updateDeform(rig, manipulation)
+	local edits = deformEdits[manipulation]
+	local links = edits and edits[rig]
+	if not links then
+		return
+	end
+
+	for _, link in ipairs(links) do
+		local control, deform = link.control, link.deform
+		if deform.Parent ~= link.parent or control.Parent ~= link.controlParent
+			or not control:IsDescendantOf(rig) or not deform:IsDescendantOf(rig)
+			or not link.anchor:IsDescendantOf(rig)
+		then
+			continue
+		end
+
+		local current = relativeControl(control, deform)
+		if not current:FuzzyEq(link.start, 1e-5) then
+			deform.Transform = deform.CFrame:Inverse() * current * link.offset
+			link.applied = true
+		elseif link.applied then
+			deform.Transform = link.before
+			link.applied = false
+		end
+	end
+end
+
+function boneIk.flushDeform(manipulation)
+	local edits = deformEdits[manipulation]
+	if edits then
+		for rig in edits do
+			boneIk.updateDeform(rig, manipulation)
+		end
+	end
+end
+
+function boneIk.cancelDeform(manipulation)
+	local edits = deformEdits[manipulation]
+	if edits then
+		for rig, links in edits do
+			for _, link in ipairs(links) do
+				if link.applied and link.deform.Parent == link.parent and link.deform:IsDescendantOf(rig) then
+					link.deform.Transform = link.before
+				end
+			end
+		end
+		deformEdits[manipulation] = nil
+	end
+end
+
+function boneIk.gatherChainBones(rig, manipulation)
 	local out = {}
 	local entry = getRigEntry(rig)
 	if not entry then
@@ -906,7 +1066,9 @@ function boneIk.gatherChainBones(rig)
 		end
 	end
 
-	for _, b in ipairs(boneIk.gatherSyncBones(rig)) do
+	local sync = manipulation and captureDeform(rig, entry.arm, manipulation, seen)
+		or boneIk.gatherSyncBones(rig)
+	for _, b in ipairs(sync) do
 		if not seen[b] then
 			seen[b] = true
 			table.insert(out, b)
@@ -984,6 +1146,7 @@ end
 
 function boneIk.invalidateCache(rig)
 	armCache[rig] = nil
+	boneLookupCache[rig] = nil
 end
 
 boneIk.worldOf = worldOf

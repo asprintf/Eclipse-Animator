@@ -339,7 +339,7 @@ function Rig:DestroyHierarchyItems(buildToken)
 		if row.destroy then
 			local ok, err = pcall(row.destroy, row)
 			if not ok then
-				warn(tostring(err))
+				warn("[Eclipse hierarchy cleanup] " .. tostring(err))
 			end
 		end
 

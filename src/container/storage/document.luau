@@ -511,6 +511,34 @@ function document.publish(peer, records, dirty, budget)
 	return revision
 end
 
+local pendingPages = setmetatable({}, { __mode = "k" })
+
+local function decodePage(folder)
+	local text = chunks.read(folder)
+	assert(#text == folder:GetAttribute("Bytes"), "Incomplete Live page")
+	local records = http:JSONDecode(text)
+	assert(type(records) == "table", "Invalid Live page")
+	return records
+end
+
+local function receivePage(folder)
+	if not folder or #folder:GetChildren() ~= folder:GetAttribute("Chunks") then
+		return nil
+	end
+	local ok, records = pcall(decodePage, folder)
+	if ok then
+		pendingPages[folder] = nil
+		return records
+	end
+	local now = os.clock()
+	local since = pendingPages[folder] or now
+	if now - since >= 10 then
+		error("Could not read shared data: " .. tostring(records), 0)
+	end
+	pendingPages[folder] = since
+	return nil
+end
+
 function document.receive(peer, previous, budget, allowPartial)
 	local manifest = peer:GetAttribute("Manifest")
 	if not manifest or previous and previous.text == manifest then
@@ -548,16 +576,12 @@ function document.receive(peer, previous, budget, allowPartial)
 			for _, name in names do
 				local decoded = pages[name]
 				if not decoded then
-					local folder = peer:FindFirstChild(name)
-					local text = folder
-						and #folder:GetChildren() == folder:GetAttribute("Chunks")
-						and chunks.read(folder)
-					if not text or #text ~= folder:GetAttribute("Bytes") then
+					decoded = receivePage(peer:FindFirstChild(name))
+					if not decoded then
 						ready = false
 						break
 					end
 
-					decoded = http:JSONDecode(text)
 					pages[name] = decoded
 					if budget then
 						budget()

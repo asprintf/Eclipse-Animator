@@ -268,11 +268,26 @@ end
 
 local passiveCache = setmetatable({}, { __mode = "k" })
 
+function tree.invalidateMotors(rig)
+	local cached = passiveCache[rig]
+	if cached then
+		cached.dirty = true
+	end
+end
+
 function tree.passiveMotors(rig, objects)
 	if objects or not rig then
 		return passiveMotors(rig, objects)
 	end
 	local cached = passiveCache[rig]
+	if cached and not cached.dirty and cached.incomplete then
+		for _, motor in cached.incomplete do
+			if motor.Part0 and motor.Part1 then
+				cached.dirty = true
+				break
+			end
+		end
+	end
 	if cached and not cached.dirty then
 		return cached.value
 	end
@@ -299,6 +314,10 @@ function tree.passiveMotors(rig, objects)
 		if object:IsA("Motor6D") then
 			watch(object, "Part0")
 			watch(object, "Part1")
+			if not object.Part0 or not object.Part1 then
+				cached.incomplete = cached.incomplete or {}
+				table.insert(cached.incomplete, object)
+			end
 			if
 				object.Part0
 				and object.Part1

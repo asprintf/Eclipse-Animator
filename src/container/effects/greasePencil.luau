@@ -1403,7 +1403,7 @@ function pencil.load(save)
 			value = result
 		else
 			unreadDrawings = visual:Clone()
-			warn("Could not read this project's drawings: " .. tostring(result))
+			warn("[Eclipse Grease Pencil] Could not read this project's drawings: " .. tostring(result))
 			pcall(function()
 				require("notification").show(
 					"GREASE PENCIL",
@@ -1512,7 +1512,7 @@ function pencil.init(options)
 			if panels then
 				local ok, err = pcall(panels.step, panels)
 				if not ok then
-					warn(tostring(err))
+					warn("[Grease Pencil] " .. tostring(err))
 				end
 			end
 

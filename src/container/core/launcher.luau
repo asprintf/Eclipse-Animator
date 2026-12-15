@@ -34,22 +34,12 @@ function launcherValue.start(plugin, eclipseScript)
 		"Open " .. edition .. " Rig Tools",
 		"rbxassetid://93890335549588"
 	)
-	local coreGui = game:GetService("CoreGui")
-	local shared = Instance.new("ObjectValue")
-	shared.Name = "EclipseToolbar_" .. string.split(eclipseScript:GetFullName(), ".")[1]
-	shared.Value = toolbar
-	for _, stale in coreGui:GetChildren() do
-		if stale.Name == shared.Name then
-			stale:Destroy()
-		end
-	end
-	shared.Parent = coreGui
 	local connections = {}
 	local failureGui
 	local stopped = false
 
 	local function showFailure()
-		warn(tostring(launcher.problem))
+		warn("[Eclipse startup] " .. tostring(launcher.problem))
 		if failureGui and failureGui.Parent then
 			failureGui.Enabled = true
 			return
@@ -146,7 +136,6 @@ function launcherValue.start(plugin, eclipseScript)
 		if failureGui then
 			failureGui:Destroy()
 		end
-		shared:Destroy()
 		pcall(toolbar.Destroy, toolbar)
 	end
 

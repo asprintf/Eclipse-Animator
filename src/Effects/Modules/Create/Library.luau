@@ -20,7 +20,7 @@ Library.chipPadding = 14
 Library.chipTextSize = 12
 Library.menuWidth = 180
 Library.previewGap = 6
-Library.detailSeparator = "  \u{2022}  "
+Library.detailSeparator = "  |  "
 
 Library.messages = {
 	nothing = "Select what you want to save first.",

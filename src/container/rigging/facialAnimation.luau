@@ -103,13 +103,16 @@ function facial.write(sequence, rig, raw, plan, timeline)
 		table.insert(ordered, frame)
 	end
 	table.sort(ordered)
+	local timestamp = buffer.create(4)
 	for index, frame in ordered do
 		local time = frame / raw.FPS
-		local keyframe = existing[time]
+		buffer.writef32(timestamp, 0, time)
+		local storedTime = buffer.readf32(timestamp, 0)
+		local keyframe = existing[storedTime]
 		if not keyframe then
 			keyframe = Instance.new("Keyframe")
 			keyframe.Time, keyframe.Name, keyframe.Parent = time, tostring(frame), sequence
-			existing[time] = keyframe
+			existing[storedTime] = keyframe
 		end
 		local parent = keyframe
 		for _, name in path do

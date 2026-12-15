@@ -180,7 +180,6 @@ function curveValue.attach(sparse, dense, authored, frames, sources, fps, budget
 		end
 
 		local key, following = sparse[frame], authored[index + 1]
-		local sourceMetadata = {}
 		local representative
 		local preferred = -1
 
@@ -219,14 +218,6 @@ function curveValue.attach(sparse, dense, authored, frames, sources, fps, budget
 			end
 
 			local previous, nextKey = points[cursor.at], points[cursor.at + 1]
-			table.insert(sourceMetadata, {
-				owner = source.owner,
-				path = source.path,
-				index = source.index,
-				previous = previous,
-				following = nextKey,
-				timing = source.timing,
-			})
 			consider(previous and points[cursor.firstAtFrame[cursor.at]] or points[1])
 			if nextKey and math.abs(nextKey.frame - frame) < 0.00001 then
 				consider(nextKey)
@@ -241,7 +232,7 @@ function curveValue.attach(sparse, dense, authored, frames, sources, fps, budget
 				representative.back, representative.amplitude, representative.period
 		end
 
-		key.BlenderCurve = { sources = sourceMetadata }
+		key.BlenderCurve = {}
 		if not following then
 			continue
 		end

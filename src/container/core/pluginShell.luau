@@ -9,7 +9,7 @@ local windowFx = require("windowFx")
 
 local visibility = require("visibility")
 local state = require("state")
-local pluginShell = { ReleaseVersion = "v1.0988", ReleaseDate = "11-22-2026" }
+local pluginShell = { ReleaseVersion = "v1.0989", ReleaseDate = "12-14-2026" }
 
 function pluginShell.displayVersion(source, owner)
 	local origin = string.split(tostring(source or ""), ".")[1]
@@ -95,7 +95,7 @@ local function attach(plugin: any, eclipseScript: Instance, launcher)
 		require("projectData").isOwnerAccount()
 	)
 	local build = version .. "-" .. pluginShell.ReleaseDate
-	eclipseScript:SetAttribute("EclipseBuild", "v10988-main-2026-11-22")
+	eclipseScript:SetAttribute("EclipseBuild", "v10989-main-2026-12-14")
 	eclipseScript:SetAttribute("EclipseReleaseVersion", pluginShell.ReleaseVersion)
 	eclipseScript:SetAttribute("EclipseBuildVersion", pluginShell.ReleaseVersion)
 	attachedSource, mainGui, helpersGui = eclipseScript, eclipseUi, miscUi

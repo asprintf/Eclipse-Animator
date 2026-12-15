@@ -7,13 +7,14 @@ local emitRuntime = require("emitRuntime")
 
 local joints = {}
 local rigs = setmetatable({}, { __mode = "k" })
+local managed = setmetatable({}, { __mode = "k" })
 local busy = false
 
 local function rescale(frame, scale)
 	return CFrame.new(frame.Position * scale) * frame.Rotation
 end
 
-local function recover(constraint)
+local function recover(constraint, originalAttachment)
 	local enabled = constraint:GetAttribute("EclipseConstraintEnabled")
 	if enabled == nil then
 		return
@@ -32,7 +33,7 @@ local function recover(constraint)
 	end
 
 	local rest = constraint:GetAttribute("EclipseConstraintRestC0")
-	if rest and constraint.Attachment0 then
+	if rest and constraint.Attachment0 and (not originalAttachment or constraint.Attachment0 == originalAttachment) then
 		constraint.Attachment0.CFrame = rescale(rest, scale)
 	end
 
@@ -66,7 +67,7 @@ local function restoreMotor(motor)
 		motor:SetAttribute("EclipseConstraintBorrowedScale", nil)
 		motor:SetAttribute("EclipseConstraintBorrowedC0", nil)
 		motor:SetAttribute("EclipseConstraintBorrowedC1", nil)
-	else
+	elseif motor:GetAttribute("EclipseConstraintProxy") then
 		motor:Destroy()
 	end
 end
@@ -75,6 +76,7 @@ function joints.recover(scope)
 	for _, motor in rigTraversal.descendants(scope) do
 		if
 			motor:IsA("Motor6D")
+			and not managed[motor]
 			and (
 				motor:GetAttribute("EclipseConstraintProxy")
 				or motor:GetAttribute("EclipseConstraintBorrowedC0")
@@ -85,20 +87,33 @@ function joints.recover(scope)
 	end
 
 	for _, constraint in rigTraversal.descendants(scope) do
-		if constraint:IsA("AnimationConstraint") then
+		if constraint:IsA("AnimationConstraint") and not managed[constraint] then
 			recover(constraint)
 		end
 	end
 
 	for _, object in rigTraversal.descendants(scope) do
-		if object:IsA("Model") then
+		if object:IsA("Model") and not rigs[object] then
 			object:SetAttribute("EclipseNativeJointScale", nil)
 		end
 	end
 
-	if scope:IsA("Model") then
+	if scope:IsA("Model") and not rigs[scope] then
 		scope:SetAttribute("EclipseNativeJointScale", nil)
 	end
+end
+
+local function releaseRow(constraint, row)
+	row.users -= 1
+	if row.users > 0 then
+		return
+	end
+	managed[constraint], managed[row.motor] = nil, nil
+	if row.kinematicChanged then
+		row.kinematicChanged:Disconnect()
+	end
+	restoreMotor(row.motor)
+	recover(constraint, row.attachment)
 end
 
 local function remove(entry)
@@ -107,10 +122,7 @@ local function remove(entry)
 	end
 
 	for constraint, row in entry.rows do
-		restoreMotor(row.motor)
-		if constraint.Parent then
-			recover(constraint)
-		end
+		releaseRow(constraint, row)
 	end
 end
 
@@ -121,7 +133,7 @@ function joints.release(rig)
 	end
 
 	for constraint, row in entry.rows do
-		if constraint.Parent and constraint.Attachment0 and row.motor.Parent then
+		if row.users == 1 and constraint.Parent and constraint.Attachment0 and row.motor.Parent then
 			row.motor.C0 = rescale(row.restC0 * row.transform, rig:GetScale() / entry.scale)
 		end
 	end
@@ -129,6 +141,7 @@ function joints.release(rig)
 	joints.flush(rig)
 	rigs[rig] = nil
 	remove(entry)
+	rigTraversal.invalidateMotors(rig)
 	rig:SetAttribute("EclipseNativeJointScale", nil)
 end
 
@@ -143,12 +156,26 @@ function joints.clear()
 	end
 end
 
+local function ready(constraint)
+	local a, b = constraint.Attachment0, constraint.Attachment1
+	return constraint.Enabled and a and b and a.Parent and b.Parent
+		and a.Parent:IsA("BasePart") and b.Parent:IsA("BasePart")
+end
+
 function joints.prepare(rig)
 	if busy or not rig or not rig:IsA("Model") then
 		return
 	end
 
 	local entry = rigs[rig]
+	if entry and not entry.dirty and entry.incomplete then
+		for _, constraint in entry.incomplete do
+			if ready(constraint) then
+				entry.dirty = true
+				break
+			end
+		end
+	end
 	if entry and not entry.dirty then
 		return
 	end
@@ -190,11 +217,7 @@ function joints.prepare(rig)
 	local ok, err = xpcall(function()
 		for constraint, row in entry.rows do
 			if not constraint:IsDescendantOf(rig) or not row.motor.Parent then
-				restoreMotor(row.motor)
-				if constraint.Parent then
-					recover(constraint)
-				end
-
+				releaseRow(constraint, row)
 				entry.rows[constraint] = nil
 			end
 		end
@@ -217,22 +240,32 @@ function joints.prepare(rig)
 			end
 		end
 
+		entry.incomplete = nil
 		for _, constraint in constraints do
 			if entry.rows[constraint] then
 				continue
 			end
 
+			local sharedRow = managed[constraint]
+			if sharedRow then
+				entry.rows[constraint] = sharedRow
+				sharedRow.users += 1
+				if sharedRow.motor.Part1 then
+					claimed[sharedRow.motor.Part1] = true
+				end
+				continue
+			end
+
 			recover(constraint)
+			if not ready(constraint) then
+				entry.incomplete = entry.incomplete or {}
+				table.insert(entry.incomplete, constraint)
+				continue
+			end
+
 			local a, b = constraint.Attachment0, constraint.Attachment1
 			if
-				not constraint.Enabled
-				or not a
-				or not b
-				or not a.Parent
-				or not b.Parent
-				or not a.Parent:IsA("BasePart")
-				or not b.Parent:IsA("BasePart")
-				or claimed[b.Parent]
+				claimed[b.Parent]
 				or occupied[b.Parent]
 					and (occupied[b.Parent].Enabled or occupied[b.Parent].Part0 ~= a.Parent)
 			then
@@ -256,22 +289,26 @@ function joints.prepare(rig)
 			motor.C1 = b.CFrame
 			motor.Part0 = a.Parent
 			motor.Part1 = b.Parent
-			entry.rows[constraint] =
-				{ motor = motor, transform = constraint.Transform, restC0 = a.CFrame }
+			local row = {
+				motor = motor,
+				transform = constraint.Transform,
+				restC0 = a.CFrame,
+				attachment = a,
+				users = 1,
+			}
+			managed[constraint], managed[motor] = row, row
+			entry.rows[constraint] = row
 			constraint:SetAttribute("EclipseConstraintEnabled", constraint.Enabled)
 			constraint:SetAttribute("EclipseConstraintTransform", constraint.Transform)
 			constraint:SetAttribute("EclipseConstraintRestC0", a.CFrame)
 			constraint:SetAttribute("EclipseConstraintKinematic", constraint.IsKinematic)
 			constraint.IsKinematic = false
 			constraint.Enabled = true
-			table.insert(
-				entry.connections,
-				constraint:GetPropertyChangedSignal("IsKinematic"):Connect(function()
-					if constraint.IsKinematic then
-						constraint.IsKinematic = false
-					end
-				end)
-			)
+			row.kinematicChanged = constraint:GetPropertyChangedSignal("IsKinematic"):Connect(function()
+				if constraint.IsKinematic then
+					constraint.IsKinematic = false
+				end
+			end)
 			if not borrowed then
 				motor.Parent = constraint.Parent
 			end
@@ -279,6 +316,7 @@ function joints.prepare(rig)
 			claimed[b.Parent] = true
 		end
 
+		rigTraversal.invalidateMotors(rig)
 		entry.dirty = false
 	end, debug.traceback)
 	busy = false

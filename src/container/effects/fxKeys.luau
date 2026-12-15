@@ -5,6 +5,7 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 local httpService = game:GetService("HttpService")
 local fxScene = require("fxScene")
 local paths = require("paths")
+local preview = require("rigPreview")
 
 local fxKeys = {}
 
@@ -75,6 +76,7 @@ local function walkPath(root, path)
 end
 
 function fxKeys.pathOf(instance)
+	instance = preview.original(instance)
 	local scene = sceneFolder()
 	if scene and (instance == scene or instance:IsDescendantOf(scene)) then
 		return "Scene2:" .. paths.of(instance, scene, true)
@@ -269,7 +271,7 @@ function fxKeys.move(id, frame)
 	return true
 end
 
-function fxKeys.targets(id, pathsByTarget)
+function fxKeys.targets(id, pathsByTarget, originalsOnly)
 	local key = keys[id]
 	if not key then
 		return {}
@@ -277,9 +279,8 @@ function fxKeys.targets(id, pathsByTarget)
 
 	key.TargetPaths = key.TargetPaths or {}
 	key.MissingPaths = key.MissingPaths or {}
-	local result = {}
 	for index = #(key.MissingPaths or {}), 1, -1 do
-		local target = fxKeys.resolvePath(key.MissingPaths[index])
+		local target = preview.original(fxKeys.resolvePath(key.MissingPaths[index]))
 		if alive(target) then
 			if not table.find(key.Targets, target) then
 				table.insert(key.Targets, target)
@@ -293,7 +294,6 @@ function fxKeys.targets(id, pathsByTarget)
 			local path = pathsByTarget and pathsByTarget[target] or fxKeys.pathOf(target)
 			if pathsByTarget then pathsByTarget[target] = path end
 			key.TargetPaths[target] = path
-			table.insert(result, 1, target)
 		else
 			local path = key.TargetPaths[target]
 			if path and not table.find(key.MissingPaths, path) then table.insert(key.MissingPaths, path) end
@@ -302,17 +302,25 @@ function fxKeys.targets(id, pathsByTarget)
 		end
 	end
 
+	local result = table.clone(key.Targets)
+	if not originalsOnly and preview.active() then
+		for index, target in result do
+			result[index] = preview.localOf(target)
+		end
+	end
 	return result
 end
 
 function fxKeys.has(id, instance)
+	instance = preview.original(instance)
 	local key = keys[id]
 	return key ~= nil and table.find(key.Targets, instance) ~= nil
 end
 
 function fxKeys.setTarget(id, instance, enabled)
+	instance = preview.original(instance)
 	local key = keys[id]
-	if not key then
+	if not key or (enabled and not alive(instance)) then
 		return
 	end
 
@@ -378,7 +386,8 @@ function fxKeys.insert(frame, targets)
 		keys[key.Id] = key
 	end
 
-	for _, target in targets or {} do
+	for _, instance in targets or {} do
+		local target = preview.original(instance)
 		if alive(target) and not table.find(key.Targets, target) then
 			table.insert(key.Targets, target)
 			key.TargetPaths = key.TargetPaths or {}
@@ -467,10 +476,7 @@ local function writeMarkers(target)
 	local state = getState()
 	local timeline = state and state.Timeline
 	local fps = timeline and timeline:GetState().FPS or 60
-	local byFrame = {}
-	for _, keyframe in target:GetKeyframes() do
-		byFrame[math.floor(keyframe.Time * fps + 0.5)] = keyframe
-	end
+	local byFrame = require("events").markerFrames(target, fps)
 
 	for _, key in fxKeys.list() do
 		local paths = {}
@@ -537,7 +543,7 @@ function fxKeys.write(target)
 		for index, instance in fxKeys.targets(key.Id) do
 			local reference = Instance.new("ObjectValue")
 			reference.Name = "Target"
-			reference.Value = instance
+			reference.Value = preview.original(instance)
 			reference:SetAttribute("Path", fxKeys.pathOf(instance))
 			reference:SetAttribute("Order", index)
 			reference.Parent = item
@@ -586,9 +592,9 @@ function fxKeys.load(source)
 				return (a:GetAttribute("Order") or 0) < (b:GetAttribute("Order") or 0)
 			end)
 			for _, reference in references do
-				local instance = reference.Value
+				local instance = preview.original(reference.Value)
 				if not alive(instance) then
-					instance = fxKeys.resolvePath(reference:GetAttribute("Path"))
+					instance = preview.original(fxKeys.resolvePath(reference:GetAttribute("Path")))
 				end
 
 				if alive(instance) and not table.find(key.Targets, instance) then

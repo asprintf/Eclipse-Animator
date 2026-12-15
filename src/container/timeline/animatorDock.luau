@@ -286,7 +286,7 @@ function dock.setDocked(value)
 
 			widget = created
 			widget.Title = "Eclipse Animator - Timeline | "
-				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or "v1.0988")
+				.. tostring(ui.EclipseGUI:GetAttribute("EclipseVersion") or require("pluginShell").ReleaseVersion)
 			widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 			widget:BindToClose(function()
 				if busy then
@@ -386,11 +386,7 @@ function dock.setDocked(value)
 		return false
 	end
 
-	require("notification").show(
-		"DOCKED MODE",
-		"Keybinds only work in the viewport while using docked mode. There's no fix unfortunately. Turning this off is recommended.",
-		6
-	)
+	require("notification").show("DOCKED MODE", "Shortcuts go to the panel or viewport you clicked last.", 6)
 	return true
 end
 

@@ -82,6 +82,16 @@ local function park(model)
 		return
 	end
 
+	local preview = require("rigPreview")
+	if preview.active() then
+		if preview.localOf(model) ~= model then
+			return false
+		end
+		if preview.original(model) ~= model then
+			objectsModule.paint(model, false, 0)
+			return false
+		end
+	end
 	local storage = parked()
 
 	if parkedModels[model] and model.Parent == storage then

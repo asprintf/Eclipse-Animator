@@ -883,12 +883,7 @@ function preview.select(rig)
 
 		full.rig = rig
 		if
-			not full.view.step(
-				refs.State.CameraControls
-						and refs.State.CameraControls.isEditing()
-						and cameraRig.fov(rig)
-					or nil
-			)
+			not full.view.step()
 		then
 			preview.exitFull()
 			return false
@@ -1434,12 +1429,7 @@ function preview.toggleFull()
 		refs.State.ignoreSelectionChanged = restoring
 	end
 	if
-		not full.view.step(
-			refs.State.CameraControls
-					and refs.State.CameraControls.isEditing()
-					and cameraRig.fov(rig)
-				or nil
-		)
+		not full.view.step()
 	then
 		preview.exitFull()
 		return false
@@ -1928,9 +1918,9 @@ updateView = function(cameras)
 	set(field, "TextEditable", not linked)
 	set(field, "Interactable", not linked)
 	set(field, "TextTransparency", linked and 0.65 or 0)
-	if linked then
-		set(field, "Text", string.format("%.1f", rig and cameraRig.fov(rig) or 70))
-	elseif not field:IsFocused() then
+	if linked and not rig then
+		set(field, "Text", "70.0")
+	elseif not linked and not field:IsFocused() then
 		set(field, "Text", tostring(static))
 	end
 
@@ -1955,6 +1945,9 @@ updateView = function(cameras)
 			fov = static
 		end
 		local cf, renderFov, _, effectFov, effectView = cameraRig.renderFrame(rig, fov)
+		if linked then
+			set(field, "Text", string.format("%.1f", effectFov))
+		end
 		authoredPreviewFov = renderFov
 		scene.setHideAccessories(accessoryState and accessoryState.hidden)
 		scene.setShowDecals(framingSettings.decals ~= false)
@@ -2044,12 +2037,7 @@ function preview.syncCamera(dt)
 	end
 
 	if
-		not full.view.step(
-			refs.State.CameraControls
-					and refs.State.CameraControls.isEditing()
-					and cameraRig.fov(full.rig)
-				or nil
-		)
+		not full.view.step()
 	then
 		preview.exitFull()
 	end
@@ -2203,12 +2191,7 @@ function preview.init(options)
 				preview.select(rig)
 			elseif
 				not refs.PlaybackOwnsRefresh
-				and not full.view.step(
-					refs.State.CameraControls
-							and refs.State.CameraControls.isEditing()
-							and cameraRig.fov(rig)
-						or nil
-				)
+				and not full.view.step()
 			then
 				preview.exitFull()
 			end

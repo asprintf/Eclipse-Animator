@@ -417,7 +417,7 @@ function View:_pool(kind, parent, class)
 end
 
 function View:_line(kind, a, b, color, thickness, transparency)
-	local w, h = self.plot.AbsoluteSize.X, self.plot.AbsoluteSize.Y
+	local w, h = self.sceneSize.X, self.sceneSize.Y
 	a, b = clipped(a, b, w, h)
 	if not a then
 		return
@@ -433,7 +433,7 @@ function View:_line(kind, a, b, color, thickness, transparency)
 	line.Position = UDim2.fromScale((a.X + b.X) * 0.5 / w, (a.Y + b.Y) * 0.5 / h)
 
 	local size =
-		UDim2.fromScale(delta.Magnitude / w, math.max(1, (thickness or 1) * self:_scale()) / h)
+		UDim2.fromScale(delta.Magnitude / w, math.max(1, (thickness or 1) * self.sceneScale) / h)
 	local rotation = math.deg(math.atan2(delta.Y, delta.X))
 	if line.Size ~= size then
 		line.Size = size
@@ -459,8 +459,8 @@ function View:_diamond(point, color, selected, size, kind, opacity)
 	if
 		point.X < -5
 		or point.Y < -5
-		or point.X > self.plot.AbsoluteSize.X + 5
-		or point.Y > self.plot.AbsoluteSize.Y + 5
+		or point.X > self.sceneSize.X + 5
+		or point.Y > self.sceneSize.Y + 5
 	then
 		return
 	end
@@ -473,7 +473,7 @@ function View:_diamond(point, color, selected, size, kind, opacity)
 	local item = self:_pool(kind or "keys", self.scene)
 	item.AnchorPoint = Vector2.new(0.5, 0.5)
 	item.Position =
-		UDim2.fromScale(point.X / self.plot.AbsoluteSize.X, point.Y / self.plot.AbsoluteSize.Y)
+		UDim2.fromScale(point.X / self.sceneSize.X, point.Y / self.sceneSize.Y)
 	item.Size = UDim2.fromOffset(size or 7, size or 7)
 	item.Rotation = 45
 	item.BackgroundColor3 = selected and self.colors.selectedKey or color
@@ -500,8 +500,8 @@ end
 
 function View:_drawEnvelope(channel)
 	local m = channel.envelope
-	local w = self.plot.AbsoluteSize.X
-	local s = self:_scale()
+	local w = self.sceneSize.X
+	local s = self.sceneScale
 	local color = self.colors.text
 	for _, value in { m.Reference + m.Min, m.Reference + m.Max } do
 		local y = self:toScreen(0, value, channel).Y
@@ -567,7 +567,7 @@ function View:_layoutSidebar()
 	end
 end
 
-function View:toScreen(frameValue, value, channel)
+function View:toScreen(frameValue, value, channel, plotSize)
 	if channel then
 		value = (value - (channel.displayOffset or 0)) / (channel.displayScale or 1)
 		if channel.displayClamp then
@@ -576,7 +576,7 @@ function View:toScreen(frameValue, value, channel)
 	end
 
 	local v = self.viewport
-	local size = self.plot.AbsoluteSize
+	local size = plotSize or self.plot.AbsoluteSize
 	return Vector2.new(
 		(frameValue - v.frameMin) / (v.frameMax - v.frameMin) * size.X,
 		(v.valueMax - value) / (v.valueMax - v.valueMin) * size.Y
@@ -594,17 +594,18 @@ function View:fromScreen(point, channel)
 	return v.frameMin + point.X / math.max(size.X, 1) * (v.frameMax - v.frameMin), value
 end
 
-function View:_hitPosition(hit)
-	return hit.normalized * self.plot.AbsoluteSize + (self.sceneOffset or Vector2.zero)
+function View:_hitPosition(hit, plotSize)
+	return hit.normalized * (plotSize or self.plot.AbsoluteSize) + (self.sceneOffset or Vector2.zero)
 end
 
 function View:hitTest(point)
+	local plotSize, scale = self.plot.AbsoluteSize, self:_scale()
 	local best, distance = nil, math.huge
 	for _, hit in self.hits do
-		local d = (self:_hitPosition(hit) - point).Magnitude
-		if d <= (hit.kind == "handle" and 10 or 9) * self:_scale() then
+		local d = (self:_hitPosition(hit, plotSize) - point).Magnitude
+		if d <= (hit.kind == "handle" and 10 or 9) * scale then
 			local priority = (hit.kind == "handle" and -2 or 0) - (hit.channel.selected and 2 or 0)
-			priority *= self:_scale()
+			priority *= scale
 			if d + priority < distance then
 				best, distance = hit, d + priority
 			end
@@ -615,15 +616,16 @@ function View:hitTest(point)
 end
 
 function View:coincidentKeys(hit)
+	local plotSize, scale = self.plot.AbsoluteSize, self:_scale()
 	local found = {}
-	local point = self:_hitPosition(hit)
+	local point = self:_hitPosition(hit, plotSize)
 	for _, entry in self.hits do
 		if
 			entry.kind == "key"
 			and entry.key.value == hit.key.value
 			and entry.channel.displayOffset == hit.channel.displayOffset
 			and entry.channel.displayScale == hit.channel.displayScale
-			and (self:_hitPosition(entry) - point).Magnitude < 0.75 * self:_scale()
+			and (self:_hitPosition(entry, plotSize) - point).Magnitude < 0.75 * scale
 		then
 			table.insert(found, entry)
 		end
@@ -633,10 +635,11 @@ function View:coincidentKeys(hit)
 end
 
 function View:keysInRect(a, b)
+	local plotSize = self.plot.AbsoluteSize
 	local low, high = a:Min(b), a:Max(b)
 	local found = {}
 	for _, hit in self.hits do
-		local p = self:_hitPosition(hit)
+		local p = self:_hitPosition(hit, plotSize)
 		if
 			hit.kind == "key"
 			and p.X >= low.X
@@ -1576,7 +1579,6 @@ function View:render(viewport)
 
 	self.viewport = table.clone(viewport)
 	self.sceneViewport = table.clone(viewport)
-	self.sceneSize = self.plot.AbsoluteSize
 	self.sceneOffset = Vector2.zero
 	self.scene.Position = UDim2.new()
 	local v = self.viewport
@@ -1599,11 +1601,14 @@ function View:render(viewport)
 	table.clear(self.hits)
 	self.markerCount = 0
 	self.handleLineCount = 0
-	local w, h = self.plot.AbsoluteSize.X, self.plot.AbsoluteSize.Y
+	local plotSize = self.plot.AbsoluteSize
+	local w, h = plotSize.X, plotSize.Y
 	if w < 2 or h < 2 then
 		return
 	end
 
+	self.sceneSize = plotSize
+	self.sceneScale = self:_scale()
 	self:_drawGrid()
 	if v.cursorValue then
 		local y = self:toScreen(0, v.cursorValue).Y
@@ -1635,6 +1640,7 @@ function View:render(viewport)
 		end
 	end
 
+	local keyColors = require("keyColors")
 	local remaining = maxLines
 	for ci, channel in visible do
 		local color = channel.color or self.colors[channel.axis] or self.colors.text
@@ -1651,8 +1657,8 @@ function View:render(viewport)
 			if
 				self:_line(
 					"curves",
-					self:toScreen(a.X, a.Y, channel),
-					self:toScreen(b.X, b.Y, channel),
+					self:toScreen(a.X, a.Y, channel, plotSize),
+					self:toScreen(b.X, b.Y, channel, plotSize),
 					color,
 					channel.selected and 2 or 1.4,
 					opacity
@@ -1750,12 +1756,12 @@ function View:render(viewport)
 				and finite(key.frame)
 				and finite(key.value)
 			then
-				local point = self:toScreen(key.frame, key.value, channel)
+				local point = self:toScreen(key.frame, key.value, channel, plotSize)
 				if point.X >= -5 and point.X <= w + 5 and point.Y >= -5 and point.Y <= h + 5 then
 					local selected = key.selected or v.selection and v.selection[key] == true
 					self:_diamond(
 						point,
-						require("keyColors").get(key.keyData, channel.channelId) or color,
+						keyColors.get(key.keyData, channel.channelId) or color,
 						selected,
 						selected and 8 or 6,
 						nil,
@@ -1782,14 +1788,14 @@ function View:render(viewport)
 								and finite(handle.frame)
 								and finite(handle.value)
 							then
-								local raw = self:toScreen(handle.frame, handle.value, channel)
+								local raw = self:toScreen(handle.frame, handle.value, channel, plotSize)
 								local delta = raw - point
 								local displayScale = math.min(
 									1,
-									84 * self:_scale() / math.max(0.001, delta.Magnitude)
+									84 * self.sceneScale / math.max(0.001, delta.Magnitude)
 								)
 
-								local margin = 5 * self:_scale()
+								local margin = 5 * self.sceneScale
 								if delta.X > 0 then
 									displayScale = math.min(
 										displayScale,

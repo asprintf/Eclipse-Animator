@@ -201,13 +201,13 @@ local function start(plugin: any, eclipseScript: Instance, launcher)
 		end)
 		local restored, restoreError = pcall(project.gracefulShutdown)
 		if not restored then
-			warn(tostring(restoreError))
+			warn("[Eclipse shutdown] " .. tostring(restoreError))
 		end
 
 		for _, rig in closingRigs do
 			local ok, err = pcall(project.restoreRigToDefaultPose, rig)
 			if not ok then
-				warn(tostring(err))
+				warn("[Eclipse restore] " .. tostring(err))
 			end
 		end
 

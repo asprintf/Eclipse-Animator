@@ -1665,6 +1665,14 @@ function hierarchy.build(rig, baseItem, saved)
 
 			table.insert(item.childItems, child)
 			table.insert(ordered, child)
+			if child.itemKind == "mastercontrol" then
+				local control = child.linkedRigInstance
+				if entries[control] and entries[control].hidden then
+					for childIndex, childKey in (children[control] or {}) do
+						attach(childKey, item, childIndex, depth + 1)
+					end
+				end
+			end
 		end
 
 		for childIndex, childKey in (children[key] or {}) do

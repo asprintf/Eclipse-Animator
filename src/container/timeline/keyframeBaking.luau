@@ -491,6 +491,54 @@ return function(Timeline)
 		return any
 	end
 
+	local function partialRotation(bucket)
+		for _, id in ipairs(qrotIds) do
+			local a, b = bucket[scratchPrevFrame[id]], bucket[scratchNextFrame[id]]
+			if a and a.Channels[id].partialRotation or b and b.Channels[id].partialRotation then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function signedRotationView(bucket)
+		local compiled = graphCurves.compile(bucket)
+		if compiled.signedRotation then
+			return compiled.signedRotation
+		end
+
+		local view = table.clone(bucket)
+		for frame, key in bucket do
+			if key.GraphOnly or not key.Channels or not key.Time then
+				continue
+			end
+
+			local reference = graphCurves.quaternionReference(bucket, key.Time)
+			if not reference then
+				continue
+			end
+
+			local channels
+			for _, id in ipairs(qrotIds) do
+				local channel = key.Channels[id]
+				local value = channel and channel.Value
+				local axis = reference[id:sub(6)]
+				if value and value * axis < 0 and math.abs(value + axis) < 1e-5 then
+					channels = channels or table.clone(key.Channels)
+					channels[id] = table.clone(channel)
+					channels[id].Value = -value
+				end
+			end
+			if channels then
+				view[frame] = table.clone(key)
+				view[frame].Channels = channels
+			end
+		end
+
+		compiled.signedRotation = view
+		return view
+	end
+
 	local function evaluateLegacyMotorC0(self, motor, time, loopEndTime, bucket, evaluationState)
 		local timelineState = evaluationState or timelineState
 
@@ -753,6 +801,26 @@ return function(Timeline)
 			end
 		end
 
+		local rotationDisabled = hasDisabled and (
+			scratchDisabled.qrot_w or scratchDisabled.qrot_x or scratchDisabled.qrot_y or scratchDisabled.qrot_z
+		)
+		local flipDisabled
+		if rotationDisabled then
+			local first = graphCurves.quaternionReference(bucket, -math.huge)
+			flipDisabled = first and (
+				first.w * defaultDecomposed.qrot_w + first.x * defaultDecomposed.qrot_x
+				+ first.y * defaultDecomposed.qrot_y + first.z * defaultDecomposed.qrot_z
+			) < 0
+		end
+		if not qrotShared and (rotationDisabled or partialRotation(bucket)) then
+			bucket = signedRotationView(bucket)
+			for _, id in ipairs(qrotIds) do
+				local a, b = bucket[scratchPrevFrame[id]], bucket[scratchNextFrame[id]]
+				scratchPrevValue[id] = a and a.Channels[id].Value
+				scratchNextValue[id] = b and b.Channels[id].Value
+			end
+		end
+
 		table.clear(scratchValues)
 		for _, chId in ipairs(channelIds) do
 			local pFrame = scratchPrevFrame[chId]
@@ -780,6 +848,9 @@ return function(Timeline)
 				scratchValues[chId] = nValue
 			else
 				scratchValues[chId] = defaultDecomposed[chId]
+				if flipDisabled and scratchDisabled[chId] and chId:sub(1, 5) == "qrot_" then
+					scratchValues[chId] = -scratchValues[chId]
+				end
 			end
 		end
 
@@ -1059,17 +1130,21 @@ return function(Timeline)
 			return value, keyed
 		end
 
-		return pivotSpace.correct(
-			bucket,
-			previous,
-			following,
-			math.clamp((time - previous.Time) / (following.Time - previous.Time), 0, 1),
-			"C0",
-			loopEndTime,
-			offset,
-			value
-		),
-			keyed
+		local alpha = math.clamp((time - previous.Time) / (following.Time - previous.Time), 0, 1)
+		local compiled = graphCurves.compile(bucket)
+		local keys = compiled.hasPositionEdits and compiled.legacy or bucket
+		local corrected = pivotSpace.correct(
+			keys, previous, following, alpha, "C0", loopEndTime, offset, value
+		)
+		if compiled.hasPositionEdits and not pivotSpace.skip(previous, following) then
+			local base = interp.cframe(keys, previous, following, alpha, "C0", loopEndTime)
+			if base then
+				local edited = graphCurves.cframe(bucket, time, base, motor, loopEndTime, nil, true)
+				corrected += edited.Position - base.Position
+			end
+		end
+
+		return corrected, keyed
 	end
 
 	function Timeline:EvaluateMotorJointC0(

@@ -108,9 +108,10 @@ local function reportUnanimatableLimbs(rig, motors, passive)
 		end
 	end
 
+	local root = masterControl.root(rig)
 	local problems = {}
 	for _, part in objects do
-		if part:IsA("BasePart") and limbNames[part.Name] and not driven[part] then
+		if part:IsA("BasePart") and limbNames[part.Name] and part ~= root and not driven[part] then
 			table.insert(problems, part.Name .. ": " .. limbProblem(part, objects, passive))
 		end
 	end
@@ -129,6 +130,7 @@ local function reportUnanimatableLimbs(rig, motors, passive)
 	local message = "Eclipse can't animate some limbs on " .. rig.Name .. ". " .. problems[1]
 	if #problems > 1 then
 		message ..= " (+" .. (#problems - 1) .. " more in Output)"
+		warn(message .. "\n" .. key)
 	end
 
 	pcall(function()
@@ -833,7 +835,29 @@ function parenting.newEvaluator(
 		elseif sample.parented and not childAt(motor, time) then
 			local following = sample.following
 			if following and not keyIsParented(motor, following) then
-				localCf = interpolateSpace(motor, sample.previous, following, time, true)
+				local previous = sample.previous
+				localCf = interpolateSpace(motor, previous, following, time, true)
+				local bucket = keys[motor]
+				local compiled = graphCurves.compile(bucket)
+				if localCf and compiled.hasPoseEdits then
+					local reference = (previous or following).C0
+					if previous and previous.Time < time and following.Time > previous.Time then
+						local alpha = (time - previous.Time) / (following.Time - previous.Time)
+						reference = interp.cframe(
+							compiled.legacy, previous, following, alpha, "C0", loopEndTime
+						) or reference
+					end
+					if reference then
+						local edited = graphCurves.cframe(
+							bucket, time, reference, motor, loopEndTime, defaults[motor], true
+						)
+						if reference == localCf then
+							localCf = edited
+						elseif edited ~= reference then
+							localCf *= reference:ToObjectSpace(edited)
+						end
+					end
+				end
 			end
 
 			localCf = localCf or evaluateC0(motor, time)

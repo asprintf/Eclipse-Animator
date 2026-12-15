@@ -30,7 +30,7 @@ local function playbackFailure(self, issue)
 	local message = tostring(issue)
 	if self._lastPlaybackFailure ~= message then
 		self._lastPlaybackFailure = message
-		warn(message)
+		warn("[Eclipse Playback] " .. message)
 		pcall(function()
 			require("notification").show(
 				"PLAYBACK STOPPED",

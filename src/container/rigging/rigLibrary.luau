@@ -7,6 +7,7 @@ local paths = require("paths")
 local storage = require("storage")
 local rig = {}
 local templates = {}
+local legacyRigs = setmetatable({}, { __mode = "k" })
 local generation = 0
 
 local function stamp(object, root)
@@ -77,24 +78,53 @@ local function restSignature(object, state)
 	return ""
 end
 
-function rig.save(source, state)
+local function signatures(source, state, includeLegacy)
 	local signature = {}
+	local legacy = includeLegacy and {}
 	for _, object in source:GetDescendants() do
 		if
 			not paths.excluded(object, source)
 			and (object:IsA("BasePart") or object:IsA("JointInstance") or object:IsA("Bone"))
 		then
 			local content = object:IsA("MeshPart") and object.MeshId or ""
-			table.insert(signature, paths.of(object, source) .. content .. restSignature(object, state))
+			local path = paths.of(object, source) .. content
+			table.insert(signature, path .. restSignature(object, state))
+			if legacy then
+				table.insert(legacy, path)
+			end
 		end
 	end
 
 	table.sort(signature)
-	signature = table.concat(signature, "|")
+	if legacy then
+		table.sort(legacy)
+	end
+	return table.concat(signature, "|"), legacy and table.concat(legacy, "|")
+end
+
+function rig.save(source, state)
 	local id = source:GetAttribute("EclipseLibraryRigId")
 	local saved = typeof(id) == "string" and storage.rig(id)
+	local signature, legacy = signatures(source, state, saved)
 	if saved and saved.signature == signature then
 		return id
+	end
+
+	if saved and saved.signature == legacy then
+		local cached = legacyRigs[source]
+		if not cached or cached.id ~= id then
+			local original = storage.loadRig(id)
+			local ok, previous = pcall(signatures, original, {})
+			original:Destroy()
+			if not ok then
+				error(previous, 0)
+			end
+			cached = { id = id, signature = previous }
+			legacyRigs[source] = cached
+		end
+		if cached.signature == signature then
+			return id
+		end
 	end
 
 	id = http:GenerateGUID(false):gsub("%-", "")

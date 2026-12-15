@@ -1351,14 +1351,8 @@ end
 local function projectionOff()
 	local p = projection
 	projection = nil
-	if not p or not p.camera.Parent or workspace.CurrentCamera ~= p.camera then
-		return
-	end
-
-	if cameraAvailable(p.camera) and math.abs(p.camera.FieldOfView - p.projectedFov) < 0.01 then
-		p.camera.FieldOfView = p.fov
-		p.camera.CFrame = p.frame
-		p.camera.Focus = p.focus
+	if p then
+		p.release()
 	end
 end
 
@@ -1439,13 +1433,11 @@ local function toggleProjection()
 	local depth = math.max(0.5, (center - camera.CFrame.Position):Dot(camera.CFrame.LookVector))
 	center = camera.CFrame.Position + camera.CFrame.LookVector * depth
 	local frame, fov = require("fov").atDistance(camera.CFrame, camera.FieldOfView, depth)
-	projection = {
-		camera = camera,
-		fov = camera.FieldOfView,
-		frame = camera.CFrame,
-		focus = camera.Focus,
-		projectedFov = fov,
-	}
+	local release = recovery.beginProjection(camera, fov)
+	if not release then
+		return
+	end
+	projection = { camera = camera, release = release }
 	camera.CFrame = frame
 	camera.Focus = CFrame.new(center)
 	camera.FieldOfView = fov

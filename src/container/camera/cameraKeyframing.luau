@@ -2788,6 +2788,7 @@ return function(Timeline)
 
 			keyData.Channels[id] = keyData.Channels[id] or {}
 			keyData.Channels[id].Value = decomposed[id]
+			keyData.Channels[id].partialRotation = nil
 		end
 
 		keyData.WholePoseScale = {
@@ -2970,6 +2971,30 @@ return function(Timeline)
 		end
 
 		require("layers").recordScale(self, motor, decomposed, frameNumber, options)
+		local channels = keyData.Channels
+		local rotations = 0
+		for _, id in channelIds do
+			if id:sub(1, 5) == "qrot_" then
+				rotations += 1
+			end
+		end
+		if rotations > 0 and rotations < 4 then
+			local base = decomposeC0(keyData.C0)
+			local complete = channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z
+			local dot = 0
+			for _, id in { "qrot_w", "qrot_x", "qrot_y", "qrot_z" } do
+				local current = complete and channels[id]
+				dot += (current and current.Value or base[id]) * decomposed[id]
+			end
+			if dot < 0 then
+				for _, id in channelIds do
+					if id:sub(1, 5) == "qrot_" then
+						decomposed[id] = -decomposed[id]
+					end
+				end
+			end
+		end
+
 		local touchedScale = false
 		for _, id in ipairs(channelIds) do
 			keyData.Channels[id] = keyData.Channels[id] or {}
@@ -2982,6 +3007,14 @@ return function(Timeline)
 			end
 		end
 
+		if rotations > 0 then
+			local sparse = not (channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z)
+			for _, id in { "qrot_w", "qrot_x", "qrot_y", "qrot_z" } do
+				if channels[id] then
+					channels[id].partialRotation = sparse or nil
+				end
+			end
+		end
 		keyData.C0 = self:_reconstructC0FromKeyData(keyData) or keyData.C0
 		if options and options.LayerParented ~= nil then
 			keyData.Parented = options.LayerParented

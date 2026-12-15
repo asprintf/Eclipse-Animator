@@ -123,12 +123,24 @@ local function loopOffsets(targets, instance)
 	return fxEmit.emitLoop.chain(instance, loopRoot(targets, instance))
 end
 
-local function effectsFor(targets, byRoot, collect)
-	local root = #targets == 1 and targets[1]
-	if root and byRoot[root] then return byRoot[root] end
-	local result = collect(targets)
-	if root then byRoot[root] = result end
-	return result
+local function effectsFor(targets, cache, collect)
+	local node = cache
+	for _, target in targets do
+		local child = node[target]
+		if not child then
+			child = {}
+			node[target] = child
+		end
+		node = child
+	end
+	if not node.sources then
+		node.sources = collect(targets)
+		node.offsets = {}
+		for _, source in node.sources do
+			node.offsets[source] = loopOffsets(targets, source)
+		end
+	end
+	return node
 end
 
 local function text(parent, name, props)
@@ -202,6 +214,7 @@ function KeyEditor.new(options)
 		self.state.EclipseFXKeys = self.focusApi
 	end
 
+	self.emissions = require("eventEmit").new()
 	self:setupScrub()
 	self.meshScrub = require("MeshScrub").new()
 	self:sync()
@@ -320,6 +333,14 @@ function KeyEditor:setupScrub()
 	clock:setEventsProvider(function()
 		return self:scrubEvents()
 	end)
+	clock:setScaleSampler(function(emitter)
+		local track = clock.tracks[emitter]
+		if track and track.eventBurst then
+			local scale = track.original.TimeScale
+			return scale and scale > 0 and scale or 1
+		end
+		return nil
+	end)
 	self.clock = clock
 end
 
@@ -338,23 +359,43 @@ function KeyEditor:scrubEvents(wanted)
 		end
 	end
 	for _, event in events do include(event.emitter) end
-	local byRoot, pathsByTarget = {}, {}
+	local keys = fxKeys.list()
+	if self.emissions then
+		if wanted then self.emissions:prepare(rawState.Timeline.FPS or 60, true) end
+		if #events == 0 and #keys == 0 and #self.emissions.native > 0 then
+			if wanted then
+				for emitter in self.emissions.emitters do table.insert(wanted, emitter) end
+			end
+			return self.emissions.native
+		end
+		for _, event in self.emissions.native do
+			include(event.emitter)
+			table.insert(events, event)
+		end
+	end
+	local byRoot, pathsByTarget, settings = {}, {}, {}
 	local fps = rawState.Timeline.FPS or 60
-	for _, key in fxKeys.list() do
+	for _, key in keys do
 		local targets = fxKeys.targets(key.Id, pathsByTarget)
-		local emitters = effectsFor(targets, byRoot, fxEmit.nativeEmitters)
-		for _, emitter in emitters do
+		local group = effectsFor(targets, byRoot, fxEmit.nativeEmitters)
+		for _, emitter in group.sources do
 			include(emitter)
-			local count = math.max(0, math.round(self:emitValue(emitter, "EmitCount")))
-			if count > 0 then
-				local delay = math.max(0, self:emitValue(emitter, "EmitDelay"))
-				local duration = math.max(0, self:emitValue(emitter, "EmitDuration"))
-				for _, offset in loopOffsets(targets, emitter) do
+			local values = settings[emitter]
+			if not values then
+				values = { count = math.max(0, math.round(self:emitValue(emitter, "EmitCount"))) }
+				if values.count > 0 then
+					values.delay = math.max(0, self:emitValue(emitter, "EmitDelay"))
+					values.duration = math.max(0, self:emitValue(emitter, "EmitDuration"))
+				end
+				settings[emitter] = values
+			end
+			if values.count > 0 then
+				for _, offset in group.offsets[emitter] do
 					table.insert(events, {
 						emitter = emitter,
-						start = key.Frame / fps + offset + delay,
-						duration = duration,
-						count = count,
+						start = key.Frame / fps + offset + values.delay,
+						duration = values.duration,
+						count = values.count,
 					})
 				end
 			end
@@ -405,7 +446,10 @@ function KeyEditor:unwatchScrub()
 end
 
 function KeyEditor:refreshScrub(invalidate)
-	if self.scrubSuspended or not self:isActive() then self:clearBeamScrub() end
+	if self.scrubSuspended or not self:isActive() then
+		self:clearBeamScrub()
+		if self.emissions then self.emissions:prepare(rawState.Timeline.FPS or 60, false) end
+	end
 	local clock = self.clock
 	if not clock then
 		return
@@ -414,6 +458,7 @@ function KeyEditor:refreshScrub(invalidate)
 	local allowed = not self.scrubSuspended and self:isActive() and self:previewAllowed()
 	local events = if allowed then self:scrubEvents(wanted) else {}
 	local previous = self.scrubEventsSnapshot or {}
+	if events == previous and not invalidate then return end
 	if #events ~= #previous then
 		invalidate = true
 	else
@@ -421,6 +466,7 @@ function KeyEditor:refreshScrub(invalidate)
 			local before = previous[index]
 			if event.emitter ~= before.emitter or event.start ~= before.start
 				or event.duration ~= before.duration or event.count ~= before.count
+				or event.burst ~= before.burst or event.perTick ~= before.perTick
 			then
 				invalidate = true
 				break
@@ -715,7 +761,7 @@ function KeyEditor:copySelected()
 	local entries = {}
 	for _, id in ids do
 		local key = fxKeys.get(id)
-		table.insert(entries, { offset = key.Frame - first, targets = fxKeys.targets(id) })
+		table.insert(entries, { offset = key.Frame - first, targets = fxKeys.targets(id, nil, true) })
 	end
 
 	KeyEditor.clipboard = entries
@@ -969,17 +1015,24 @@ function KeyEditor:step()
 		return
 	end
 
+	if self.scrubSuspended and (timeline.Playing or timeline.CurrentTime ~= self.suspendedAt) then
+		self.scrubSuspended = false
+		self.nextScrubCheck = 0
+	end
+	if self.emissions then
+		local active = not self.scrubSuspended and self:isActive()
+		if self.emissions:prepare(fps, active) then self.nextScrubCheck = 0 end
+		self.emissions:step(timeline.CurrentTime or 0, timeline.Playing == true, active and self:previewAllowed())
+	end
 	self:stepBeamScrub()
 	self:stepMeshScrub()
 	if self.clock then
-		if self.scrubSuspended and (timeline.Playing or timeline.CurrentTime ~= self.suspendedAt) then
-			self.scrubSuspended = false
-			self.nextScrubCheck = 0
-		end
 
 		local allowed = self:previewAllowed()
 		local now = os.clock()
-		if allowed ~= self.lastAllowed or now >= (self.nextScrubCheck or 0) then
+		local live = require("rigPreview").active()
+		if allowed ~= self.lastAllowed or live ~= self.lastLive or now >= (self.nextScrubCheck or 0) then
+			self.lastLive = live
 			self.lastAllowed = allowed
 			self.nextScrubCheck = now + 0.5
 			self:refreshScrub()
@@ -996,99 +1049,137 @@ function KeyEditor:step()
 	end
 end
 
+local function watchBeam(source)
+	local watcher = { revision = 0 }
+	local function changed()
+		watcher.revision += 1
+	end
+	watcher.changed = source.Changed:Connect(changed)
+	watcher.attributes = source.AttributeChanged:Connect(changed)
+	return watcher
+end
+
+local function disconnectBeam(watcher)
+	watcher.changed:Disconnect()
+	watcher.attributes:Disconnect()
+end
+
 function KeyEditor:clearBeamScrub()
 	for _, keyed in self.beamScrubs or {} do
 		for _, record in keyed do
-			record.handle:Cancel()
-			record.changed:Disconnect()
-			record.attributes:Disconnect()
+			if record.handle then record.handle:Cancel() end
 		end
 	end
+	for _, watcher in self.beamWatchers or {} do
+		disconnectBeam(watcher)
+	end
+	self.beamWatchers = {}
 	self.beamScrubs = {}
 	self.beamSources = {}
+	self.beamPlanCache = nil
 end
 
 function KeyEditor:beamPlan()
 	local clock = os.clock()
 	local revision = fxKeys.revision()
+	local live = require("rigPreview").active()
 	local cache = self.beamPlanCache
-	if cache and cache.revision == revision and clock < cache.expires then
+	if cache and cache.live == live and cache.revision == revision and clock < cache.expires then
 		return cache.rows
 	end
 
 	local rows, byRoot, pathsByTarget = {}, {}, {}
 	for _, key in fxKeys.list() do
 		local targets = fxKeys.targets(key.Id, pathsByTarget)
-		for _, source in effectsFor(targets, byRoot, fxEmit.beamEffects) do
-			for loopIndex, offset in loopOffsets(targets, source) do
-				table.insert(rows, { key = key, source = source, loopIndex = loopIndex, offset = offset })
+		local group = effectsFor(targets, byRoot, fxEmit.beamEffects)
+		for _, source in group.sources do
+			for loopIndex, offset in group.offsets[source] do
+				local occurrence = loopIndex == 1 and key.Id or key.Id .. ":" .. loopIndex
+				table.insert(rows, { key = key, source = source, occurrence = occurrence, offset = offset })
 			end
 		end
 	end
 
-	self.beamPlanCache = { rows = rows, revision = revision, expires = clock + 0.5 }
+	self.beamPlanCache = { rows = rows, revision = revision, live = live, expires = clock + 0.5 }
 	return rows
 end
 
 function KeyEditor:stepBeamScrub()
 	if self.scrubSuspended or not self:isActive() or not self:previewAllowed() then
-		if next(self.beamScrubs or {}) then
+		if self.beamSources and next(self.beamSources) then
 			self:clearBeamScrub()
 		end
 		return
 	end
 	local plan = self:beamPlan()
-	if #plan == 0 and not next(self.beamScrubs or {}) then
+	if #plan == 0 and not (self.beamSources and next(self.beamSources)) then
 		return
 	end
 	local timeline = rawState.Timeline
 	local now = timeline.CurrentTime
 	local fps = timeline.FPS or 60
-	local emit = require("eclipseEmit")
-	local previous = self.beamScrubs or {}
-	local wanted, sources = {}, {}
+	local emit = require("effectBridge")
+	local watchers = self.beamWatchers or {}
+	local scrubs = self.beamScrubs or {}
+	local sources = {}
+	local tickId = (self.beamTick or 0) + 1
+	self.beamTick = tickId
+	self.beamScrubs, self.beamWatchers, self.beamSources = scrubs, watchers, sources
 	for _, row in plan do
-		local key, source, loopIndex, offset = row.key, row.source, row.loopIndex, row.offset
+		local source = row.source
 		sources[source] = true
-		do
-			do
-			local occurrence = loopIndex == 1 and key.Id or key.Id .. ":" .. loopIndex
-			local elapsed = now - key.Frame / fps - offset
-			if elapsed < 0 then continue end
-			local record = previous[occurrence] and previous[occurrence][source]
-			if record and (record.dirty or elapsed < record.elapsed) then
-				record.handle:Cancel()
-				record.changed:Disconnect()
-				record.attributes:Disconnect()
-				record = nil
+		local elapsed = now - row.key.Frame / fps - row.offset
+		if elapsed < 0 then continue end
+
+		local watcher = watchers[source]
+		if not watcher then
+			watcher = watchBeam(source)
+			watchers[source] = watcher
+		end
+		watcher.tickId = tickId
+		local occurrence = row.occurrence
+		local records = scrubs[occurrence]
+		if not records then
+			records = {}
+			scrubs[occurrence] = records
+		end
+		local record = records[source]
+		if not record or record.revision ~= watcher.revision or elapsed < record.elapsed then
+			if record and record.handle then record.handle:Cancel() end
+			local seed = 0
+			local name = tostring(occurrence) .. source:GetFullName()
+			for i = 1, #name do
+				seed = (seed * 31 + name:byte(i)) % 2147483647
 			end
-			if not record then
-				local seed = 0
-				for _, byte in { string.byte(tostring(occurrence) .. source:GetFullName(), 1, -1) } do
-					seed = (seed * 31 + byte) % 2147483647
-				end
-				record = { handle = emit.Emit(source, { Manual = true, Seed = seed }), elapsed = 0 }
-				local function changed() record.dirty = true end
-				record.changed = source.Changed:Connect(changed)
-				record.attributes = source.AttributeChanged:Connect(changed)
-			end
+			record = {
+				handle = emit.Emit(source, { Manual = true, Seed = seed }),
+				elapsed = 0,
+				revision = watcher.revision,
+			}
+			records[source] = record
+		end
+		record.tickId = tickId
+		if record.handle then
 			record.handle:Advance(elapsed - record.elapsed)
-			record.elapsed = elapsed
-			wanted[occurrence] = wanted[occurrence] or {}
-			wanted[occurrence][source] = record
+			if record.handle.Completed then record.handle = nil end
+		end
+		record.elapsed = elapsed
+	end
+	for id, records in scrubs do
+		for source, record in records do
+			if record.tickId ~= tickId then
+				if record.handle then record.handle:Cancel() end
+				records[source] = nil
 			end
 		end
+		if not next(records) then scrubs[id] = nil end
 	end
-	for id, keyed in previous do
-		for source, record in keyed do
-			if not wanted[id] or wanted[id][source] ~= record then
-				record.handle:Cancel()
-				record.changed:Disconnect()
-				record.attributes:Disconnect()
-			end
+	for source, watcher in watchers do
+		if watcher.tickId ~= tickId then
+			disconnectBeam(watcher)
+			watchers[source] = nil
 		end
 	end
-	self.beamScrubs, self.beamSources = wanted, sources
 end
 
 function KeyEditor:meshEntries()
@@ -1102,8 +1193,9 @@ function KeyEditor:meshEntries()
 		end
 
 		local targets = fxKeys.targets(key.Id, pathsByTarget)
-		for _, source in effectsFor(targets, byRoot, fxEmit.meshEffects) do
-			for loopIndex, offset in loopOffsets(targets, source) do
+		local group = effectsFor(targets, byRoot, fxEmit.meshEffects)
+		for _, source in group.sources do
+			for loopIndex, offset in group.offsets[source] do
 				local elapsed = now - key.Frame / fps - offset
 				if elapsed >= 0 then
 					local tag = loopIndex == 1 and key.Id or key.Id .. ":" .. loopIndex
@@ -1675,6 +1767,10 @@ function KeyEditor:destroy()
 	end
 
 	self.destroyed = true
+	if self.emissions then
+		self.emissions:destroy()
+		self.emissions = nil
+	end
 	self:clearBeamScrub()
 	self:closePicker(true)
 	self:unwatchScrub()

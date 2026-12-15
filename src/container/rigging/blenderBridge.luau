@@ -27,6 +27,7 @@ local direction, live, busy, message, ack =
 local nextPoll, requested = 0, 0
 local polling = false
 local importing = false
+local importPaused = false
 local version = 0
 local failure, signature
 local retryAt, retries, followUntil, requestAt = 0, 0, 0, 0
@@ -362,6 +363,8 @@ function bridge.disconnect(reason)
 	end
 
 	session, live, context = nil, false, nil
+	manifest, bindings, pairs, objects = nil, nil, {}, {}
+	importPaused = false
 	playback, pendingTake, pendingKeys, sentKeys, sentPose = nil, nil, nil, nil, nil
 	pendingParts, pendingTransfer, partIndex = nil, nil, nil
 	pullPending, importNotice = false, nil
@@ -531,7 +534,7 @@ function bridge.mode(value, enabled)
 			refs.State.Timeline:GetState().Playing = false
 		end
 
-		direction, live = value, enabled
+		direction, live = value, enabled and not importPaused
 		playback, sentPose, sentKeys, pendingTake, pendingKeys = nil, nil, nil, nil, nil
 		pendingParts, pendingTransfer, partIndex = nil, nil, nil
 		followUntil = 0
@@ -540,6 +543,9 @@ function bridge.mode(value, enabled)
 		message = enabled and "Live sync on" or "Live sync paused"
 		changed()
 		request("/mode", { session = owner, direction = value, live = enabled })
+		if valid(owner) and enabled then
+			importPaused, live = false, true
+		end
 	end)
 end
 
@@ -547,9 +553,9 @@ function bridge.pull()
 	local owner = session
 	operation(function()
 		assert(valid(owner), "reconnect from the current file")
-		pullPending = true
 		request("/bake", { session = owner })
 		if valid(owner) then
+			pullPending, importPaused = true, false
 			message = "Sampling Blender animation..."
 		end
 	end)
@@ -691,7 +697,7 @@ local function poll()
 		return
 	end
 
-	if busy or polling or os.clock() < retryAt then
+	if busy or polling or importPaused or os.clock() < retryAt then
 		return
 	end
 
@@ -798,11 +804,25 @@ local function poll()
 
 			message = notice or importNotice or result.status or message
 		end, debug.traceback)
+		local failedImport = importing
 		polling, importing = false, false
 		if not ok and session == owner then
-			retries += 1
-			retryAt = os.clock() + math.min(8, interval * 2 ^ math.min(retries, 4))
-			failure = clean(err) .. " - retrying automatically"
+			local detail = clean(err)
+			local reason = detail:lower()
+			if
+				failedImport
+				or reason:find("not enough memory", 1, true)
+				or reason:find("not enough resources", 1, true)
+			then
+				importPaused, live, pullPending = true, false, false
+				retries, retryAt = 0, 0
+				failure = "Sync paused. Retry import or reconnect. " .. detail
+			else
+				retries += 1
+				retryAt = os.clock() + math.min(8, interval * 2 ^ math.min(retries, 4))
+				failure = detail .. " - retrying automatically"
+			end
+
 			if playback then
 				refs.State.Timeline:GetState().Playing = false
 			end

@@ -660,7 +660,7 @@ function editor.new(deps)
 		if self.onRefresh then
 			local ok, err = pcall(self.onRefresh)
 			if not ok then
-				warn(tostring(err))
+				warn("[Grease Pencil] " .. tostring(err))
 			end
 		end
 	end

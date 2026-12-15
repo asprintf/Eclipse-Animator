@@ -194,7 +194,7 @@ local function attach(options: {
 			positionOffsetY = pos.Y.Offset,
 		})
 		if not ok then
-			warn("Layout was not saved: " .. tostring(issue))
+			warn("[Eclipse Window] Layout was not saved: " .. tostring(issue))
 		end
 	end
 
@@ -205,7 +205,7 @@ local function attach(options: {
 
 		local ok, saved = pcall(data.getSetting, settingKey)
 		if not ok then
-			warn("Using the default layout: " .. tostring(saved))
+			warn("[Eclipse Window] Using the default layout: " .. tostring(saved))
 			return
 		end
 		if type(saved) ~= "table" then

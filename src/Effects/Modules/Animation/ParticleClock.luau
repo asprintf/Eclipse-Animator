@@ -47,10 +47,6 @@ function ParticleClock.repair(emitter: Instance)
 	emitter:SetAttribute(ParticleClock.timeScaleAttribute, nil)
 	emitter:SetAttribute(ParticleClock.transparencyAttribute, nil)
 	emitter:SetAttribute(ParticleClock.enabledAttribute, nil)
-
-	if emitter.TimeScale <= 0 then
-		emitter.TimeScale = 1
-	end
 end
 
 function ParticleClock.recover(root: Instance)
@@ -243,16 +239,32 @@ function ParticleClock:refreshEvents()
 	self.snapshot:requestPrebuild()
 
 	local grouped = {}
+	self.hasBursts = false
+	for _, track in self.tracks do track.eventBurst = false end
 
 	for _, event in (if self.eventsProvider then self.eventsProvider() else {}) do
 		if self.tracks[event.emitter] then
 			grouped[event.emitter] = grouped[event.emitter] or {}
 			table.insert(grouped[event.emitter], event)
+			if event.burst then
+				self.tracks[event.emitter].eventBurst = true
+				self.hasBursts = true
+			end
 		end
 	end
 
 	for emitter, track in self.tracks do
 		track.events = grouped[emitter] or {}
+		track.firstPending = 1
+		track.ordered = true
+		local last = -math.huge
+		for _, event in track.events do
+			if not (event.start >= last) then
+				track.ordered = false
+				break
+			end
+			last = event.start
+		end
 	end
 end
 
@@ -261,7 +273,8 @@ function ParticleClock:getPlayScale(): number
 end
 
 function ParticleClock:applyTimeScale(track, rate: number)
-	local value = math.clamp(rate * (track.original.TimeScale or 1), 0, 1)
+	local scale = track.original.TimeScale or 1
+	local value = math.clamp(rate * (scale > 0 and scale or 1), 0, 1)
 
 	if track.emitter.Parent and track.emitter.TimeScale ~= value then
 		track.emitter.TimeScale = value
@@ -270,6 +283,7 @@ end
 
 function ParticleClock:skipTo(track, time: number)
 	table.clear(track.progress)
+	track.firstPending = 1
 
 	for index, event in track.events do
 		track.progress[index] = ParticleClock.countBefore(event, time)
@@ -277,7 +291,12 @@ function ParticleClock:skipTo(track, time: number)
 end
 
 function ParticleClock:emitUntil(track, time: number)
-	for index, event in track.events do
+	local first = track.firstPending or 1
+	for index = first, #track.events do
+		local event = track.events[index]
+		if track.ordered and event.start > time then
+			break
+		end
 		local count = math.max(0, math.round(event.count))
 		local emitted = track.progress[index] or 0
 
@@ -285,18 +304,28 @@ function ParticleClock:emitUntil(track, time: number)
 			local goal = count
 
 			if event.duration > 0 then
-				goal = math.floor(count * math.clamp((time - event.start) / event.duration, 0, 1))
+				goal = math.floor(count * math.clamp((time - event.start) / event.duration, 0, 1) + (event.burst and 1e-9 or 0))
 			end
 
 			if goal > emitted then
 				pcall(function()
-					track.emitter:Emit(goal - emitted)
+					if event.burst then
+						track.clearBurst = event.clearBurst
+						event.burst(track.emitter, (goal - emitted) * (event.perTick or 1))
+					else
+						track.emitter:Emit(goal - emitted)
+					end
 				end)
 
 				track.progress[index] = goal
+				emitted = goal
 			end
 		end
+		if index == first and emitted >= count then
+			first += 1
+		end
 	end
+	track.firstPending = first
 end
 
 function ParticleClock:getLiveTracks()
@@ -318,12 +347,12 @@ function ParticleClock:limitTracks(tracks, before: number)
 		local events = {}
 
 		for _, event in track.events do
-			if event.start < before - ParticleClock.epsilon then
+			if event.start < before - (event.burst and 1e-7 or ParticleClock.epsilon) then
 				table.insert(events, event)
 			end
 		end
 
-		table.insert(limited, { emitter = track.emitter, events = events })
+		table.insert(limited, { emitter = track.emitter, events = events, before = before })
 	end
 
 	return limited
@@ -333,6 +362,10 @@ function ParticleClock:rebuild(target: number, playing: boolean, liveFrom: numbe
 	local skipTime = if liveFrom and liveFrom < target then liveFrom else target
 
 	for _, track in self.order do
+		if track.clearBurst then
+			track.clearBurst(track.emitter)
+			track.clearBurst = nil
+		end
 		if track.emitter.Parent then
 			track.emitter:Clear()
 			self:applyTimeScale(track, 0)
@@ -409,10 +442,12 @@ function ParticleClock:update()
 	local target = self:getTarget()
 	local playing = self:isPlaying()
 	local tolerance = self:getTolerance()
-	local moved = self.lastTarget == nil or math.abs(target - self.lastTarget) > ParticleClock.epsilon
+	local epsilon = if self.hasBursts then 1e-7 else ParticleClock.epsilon
+	local moved = self.lastTarget == nil or math.abs(target - self.lastTarget) > epsilon
+	local rewind = self.hasBursts and self.lastTarget ~= nil and target < self.lastTarget - epsilon
 
 	if playing then
-		local jumped = self.lastTarget ~= nil and target < self.lastTarget - tolerance
+		local jumped = rewind or self.lastTarget ~= nil and target < self.lastTarget - tolerance
 		local resumed = not self.wasPlaying and self.frozenValid and not changed and self.lastTarget ~= nil and math.abs(target - self.lastTarget) <= tolerance
 
 		if (not self.wasPlaying and not resumed) or jumped or changed then
@@ -437,7 +472,7 @@ function ParticleClock:update()
 		self.snapshot:setTimeScale(scale, self.snapshot:refreshFactors(target))
 		self.lastAdvance = if self.wasPlaying and self.lastTarget then math.max(target - self.lastTarget, 0) else 0
 		self.frozenValid = true
-	elseif self:canFreeze(target, changed) then
+	elseif not rewind and self:canFreeze(target, changed) then
 		self:freeze(target)
 	elseif self.wasPlaying or moved or changed or (refreshed and not self.frozenValid) then
 		self:rebuild(target, false)
@@ -462,14 +497,18 @@ function ParticleClock:stop(keepCache: boolean?)
 	for _, track in self.order do
 		local emitter = track.emitter
 
+		if track.clearBurst then
+			track.clearBurst(track.emitter)
+			track.clearBurst = nil
+		end
 		if emitter.Parent then
 			emitter:Clear()
-			emitter.TimeScale = if (track.original.TimeScale or 0) > 0 then track.original.TimeScale else 1
-			emitter.Enabled = track.restEnabled
-			emitter:SetAttribute(ParticleClock.timeScaleAttribute, nil)
-			emitter:SetAttribute(ParticleClock.transparencyAttribute, nil)
-			emitter:SetAttribute(ParticleClock.enabledAttribute, nil)
 		end
+		emitter.TimeScale = track.original.TimeScale or 1
+		emitter.Enabled = track.restEnabled
+		emitter:SetAttribute(ParticleClock.timeScaleAttribute, nil)
+		emitter:SetAttribute(ParticleClock.transparencyAttribute, nil)
+		emitter:SetAttribute(ParticleClock.enabledAttribute, nil)
 	end
 
 	if keepCache then

@@ -5,7 +5,7 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 local state = require("state")
 local workBudget = {}
 local runs = {}
-local steps = setmetatable({}, { __mode = "k" })
+local steps = setmetatable({}, { __mode = "kv" })
 local watcher
 
 local stall = 5

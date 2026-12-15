@@ -14,6 +14,7 @@ local refs
 
 local evaluation
 local physicsSource
+local exportPoseScope = {}
 
 local function withEvaluation(fn)
 	if evaluation then
@@ -1164,7 +1165,7 @@ function l.withPose(timeline, time, fn)
 	end
 
 	l.ensure(raw)
-	local tracks = l.sampleTracks(timeline, time)
+	local tracks = l.sampleTracks(timeline, time, exportPoseScope[coroutine.running()])
 	local before = raw.Keyframes
 	local previousPhysics = physicsSource
 	physicsSource = before
@@ -1968,7 +1969,25 @@ function l.withBaked(timeline, fn, scope)
 			animation.restoreProperties(rig, props)
 		end
 
-		return fn()
+		local function withLayerPoses(sample)
+			local thread = coroutine.running()
+			local previousScope = exportPoseScope[thread]
+			raw.Keyframes, raw._LayerBaked = original, nil
+			local sampled, err = xpcall(function()
+				l.restoreActiveProperties()
+				exportPoseScope[thread] = scope
+				sample(scope)
+			end, debug.traceback)
+			exportPoseScope[thread] = previousScope
+			raw.Keyframes, raw._LayerBaked = baked, true
+			for rig, props in propertyBake do
+				animation.restoreProperties(rig, props)
+			end
+			if not sampled then
+				error(err, 0)
+			end
+		end
+		return fn(withLayerPoses)
 	end, debug.traceback)
 	raw.Keyframes = original
 	raw._LayerBaked = nil

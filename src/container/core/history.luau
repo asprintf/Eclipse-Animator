@@ -118,15 +118,16 @@ local nativeEcho = 0.5
 local armEcho = 0.25
 local shortcutEcho = 0.5
 local armRetry = 1
-local armRetryLimit = 30
 local armFailures = 0
 local armSelection = {}
 local shortcutRoutes =
 	{ undo = { source = nil, at = -math.huge }, redo = { source = nil, at = -math.huge } }
-local routedAt = { undo = -math.huge, redo = -math.huge }
-local chordPolls = { undo = { down = false, at = nil }, redo = { down = false, at = nil } }
+local chordPolls = {}
+local chordActions = {
+	undo = { "Undo", "UndoAlternate" },
+	redo = { "Redo", "RedoAlternate", "RedoShift" },
+}
 local chordPollDelay = 0.08
-local chordPollWindow = 0.15
 local armed = false
 local armingStudio = false
 local armPending = false
@@ -219,9 +220,6 @@ end
 
 local function trackSelection()
 	selectionDirty = true
-	if armed and not armPending and not sameSelection() then
-		armPending = true
-	end
 
 	local count = 0
 	for _ in trackedParents do
@@ -365,7 +363,7 @@ local function armStudio()
 	if undoName ~= sentinel then
 		armed, armEchoes = false, 0
 		armFailures += 1
-		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
+		armRetryAt = os.clock() + armRetry
 		markStudioBase()
 		return false
 	end
@@ -383,7 +381,7 @@ local function armStudio()
 	if not ok then
 		armed, armEchoes = false, 0
 		armFailures += 1
-		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
+		armRetryAt = os.clock() + armRetry
 		error(issue, 0)
 	end
 
@@ -442,7 +440,7 @@ local function maintainArm(strict)
 		armed = false
 		if armRetryAt <= os.clock() then
 			armFailures += 1
-			armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
+			armRetryAt = os.clock() + armRetry
 		end
 
 		if armFailures <= 1 then
@@ -455,7 +453,7 @@ local function maintainArm(strict)
 	local armedUndo, armedRedo = studioTop()
 	if err and not (armedUndo == sentinel and armedRedo == sentinel) then
 		armFailures += 1
-		armRetryAt = os.clock() + math.min(armRetryLimit, armRetry * 2 ^ (armFailures - 1))
+		armRetryAt = os.clock() + armRetry
 	end
 end
 
@@ -1303,9 +1301,20 @@ local function syncStudio()
 	return true
 end
 
-local function routeShortcut(direction, source)
+local function chordKey(direction)
+	for _, action in chordActions[direction] do
+		if shortcuts.isDown(action) then
+			return Enum.KeyCode[shortcuts.get(action).Key]
+		end
+	end
+end
+
+local function routeShortcut(direction, source, inputKey)
 	local now = os.clock()
-	routedAt[direction] = now
+	local key = inputKey or chordKey(direction)
+	if key then
+		chordPolls[key] = { direction = direction }
+	end
 	local last = shortcutRoutes[direction]
 	if last.source ~= nil and last.source ~= source and now - last.at < shortcutEcho then
 		last.source = nil
@@ -1404,33 +1413,32 @@ local function pruneExternal()
 	end
 end
 
-local function chordDown(direction)
-	if direction == "undo" then
-		return shortcuts.isDown("Undo") or shortcuts.isDown("UndoAlternate")
-	end
-
-	return shortcuts.isDown("Redo") or shortcuts.isDown("RedoAlternate") or shortcuts.isDown("RedoShift")
-end
-
 local function pollChords()
 	local usable = not applyingUndoRedo
 		and isActive()
 		and userInputService.isWindowFocused()
 		and not userInputService:GetFocusedTextBox()
-	for direction, poll in chordPolls do
-		local ok, down = pcall(chordDown, direction)
-		down = usable and ok and down == true
-		if down and not poll.down then
-			poll.at = os.clock()
-		elseif not down then
+	for key, poll in chordPolls do
+		if not userInputService:IsKeyDown(key) then
+			chordPolls[key] = nil
+		elseif not usable or chordKey(poll.direction) ~= key then
+			-- Releasing a modifier does not start another shortcut on the same held key.
 			poll.at = nil
 		end
+	end
+	if not usable then
+		return
+	end
 
-		poll.down = down
-		if poll.at and os.clock() - poll.at >= chordPollDelay then
-			local at = poll.at
-			poll.at = nil
-			if routedAt[direction] < at - chordPollWindow then
+	local now = os.clock()
+	for direction in chordActions do
+		local key = chordKey(direction)
+		if key then
+			local poll = chordPolls[key]
+			if not poll then
+				chordPolls[key] = { direction = direction, at = now }
+			elseif poll.direction == direction and poll.at and now - poll.at >= chordPollDelay then
+				poll.at = nil
 				routeShortcut(direction, "poll")
 			end
 		end
@@ -1958,7 +1966,17 @@ local function isShiftHeld()
 		or userInputService:IsKeyDown(Enum.KeyCode.RightShift)
 end
 
+local function resetShortcuts()
+	table.clear(shortcutHeld)
+	table.clear(chordPolls)
+	for _, route in shortcutRoutes do
+		route.source = nil
+		route.at = -math.huge
+	end
+end
+
 function history.init(markerInst)
+	resetShortcuts()
 	for _, c in connections do
 		c:Disconnect()
 	end
@@ -2026,7 +2044,7 @@ function history.init(markerInst)
 			if direction and not shortcutHeld[input.KeyCode] then
 				shortcutHeld[input.KeyCode] =
 					{ input = input, direction = direction, nextAt = os.clock() + 0.65 }
-				routeShortcut(direction, "key")
+				routeShortcut(direction, "key", input.KeyCode)
 			end
 		end)
 	)
@@ -2035,13 +2053,12 @@ function history.init(markerInst)
 		connections,
 		userInputService.InputEnded:Connect(function(input)
 			shortcutHeld[input.KeyCode] = nil
+			chordPolls[input.KeyCode] = nil
 		end)
 	)
 	table.insert(
 		connections,
-		userInputService.WindowFocusReleased:Connect(function()
-			table.clear(shortcutHeld)
-		end)
+		userInputService.WindowFocusReleased:Connect(resetShortcuts)
 	)
 	table.insert(
 		connections,
@@ -2144,7 +2161,7 @@ function history.disconnect()
 
 	armed = false
 
-	table.clear(shortcutHeld)
+	resetShortcuts()
 	table.clear(externalRecordings)
 	placementLive = false
 	for rig in rigCandidates do

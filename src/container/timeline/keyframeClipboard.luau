@@ -1843,7 +1843,10 @@ return function(Timeline)
 		timelineState._DeleteHotkeyBound = true
 
 		userInputService.InputBegan:Connect(function(input, gameProcessed)
-			if userInputService:GetFocusedTextBox() or userInputService.isCapturingKeys() then
+			if mainState.WorkspaceSelection or mainState.ViewportBoxSelecting
+				or not userInputService.isWindowFocused()
+				or userInputService:GetFocusedTextBox() or userInputService.isCapturingKeys()
+			then
 				return
 			end
 

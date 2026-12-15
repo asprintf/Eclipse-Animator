@@ -620,6 +620,7 @@ function preview.status()
 			and {
 				time = current.displayFrame and current.displayFrame.time or current.clock.now,
 				simulatedTime = current.clock.now,
+				availableVisuals = #current.clock.particles.created - #current.clock.particles.pool,
 				cached = current.displayFrame ~= nil,
 				cacheFrames = #current.cache.order,
 				cacheValues = current.cache.weight,

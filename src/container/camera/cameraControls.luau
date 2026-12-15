@@ -29,8 +29,8 @@ local rotationCursor = require("rotateCursor")
 local controls = {}
 local refs, drag, handles, hovered
 
-function controls.isEditing()
-	return drag ~= nil
+function controls.isEditing(rig)
+	return drag ~= nil and (rig == nil or drag.rig == rig)
 end
 
 local function selected()

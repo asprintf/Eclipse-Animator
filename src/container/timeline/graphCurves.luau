@@ -9,6 +9,7 @@ local policy = require("policy")
 local channelEasing = require("channelEasing")
 local curvesValue = {}
 local cache = setmetatable({}, { __mode = "k" })
+local weakSource = { __mode = "v" }
 local pointHandles
 local empty = { channels = {}, legacy = {}, hasGraph = false }
 local ids = {
@@ -362,6 +363,43 @@ local function alignedQuaternions(channels)
 	return view
 end
 
+local function rotationReferences(bucket)
+	local points = {}
+	for _, key in bucket or {} do
+		if
+			not key.Disabled
+			and not key.GraphOnly
+			and typeof(key.C0) == "CFrame"
+			and type(key.Time) == "number"
+		then
+			local q, complete = {}, true
+			for _, axis in { "w", "x", "y", "z" } do
+				local channel = key.Channels and key.Channels["qrot_" .. axis]
+				if not channel or channel.Disabled or type(channel.Value) ~= "number" then
+					complete = false
+					break
+				end
+
+				q[axis] = channel.Value
+			end
+
+			table.insert(points, {
+				time = key.Time,
+				q = complete and quaternion.normalize(q) or quaternion.fromCFrame(key.C0),
+			})
+		end
+	end
+
+	table.sort(points, function(a, b)
+		return a.time < b.time
+	end)
+	for i = 2, #points do
+		points[i].q = quaternion.alignSign(points[i - 1].q, points[i].q)
+	end
+
+	return points
+end
+
 function curvesValue.compile(bucket)
 	if not bucket then
 		return empty
@@ -372,7 +410,7 @@ function curvesValue.compile(bucket)
 		return saved
 	end
 
-	local entry = { channels = {}, legacy = bucket, hasGraph = false }
+	local entry = { channels = {}, hasGraph = false }
 	local hasOnly = false
 	for _, key in pairs(bucket) do
 		if type(key) == "table" then
@@ -400,6 +438,16 @@ function curvesValue.compile(bucket)
 
 					entry.hasGraph = true
 					entry.channels[id] = entry.channels[id] or {}
+					if point.recordedRotation then
+						entry.hasRecordedRotations = true
+					end
+					if point.poseEdit and not point.Empty then
+						entry.hasPoseEdits = true
+						entry.channels[id].hasPoseEdits = true
+						if id:sub(1, 4) == "loc_" then
+							entry.hasPositionEdits = true
+						end
+					end
 					table.insert(
 						entry.channels[id],
 						{ key = key, point = point, time = key.Time, frame = key.Frame }
@@ -442,6 +490,15 @@ function curvesValue.compile(bucket)
 		end
 	end
 
+	if not hasOnly then
+		local source = weakSource
+		if entry.hasLegacyRotation then
+			source = { __mode = "v", __index = { legacy = table.clone(bucket) } }
+		end
+
+		setmetatable(entry, { __index = setmetatable({ legacy = bucket }, source) })
+	end
+
 	local channels = entry.channels
 	entry.fullQuaternionTransform = channels.loc_x ~= nil
 		and not entry.hasLegacyRotation
@@ -451,10 +508,43 @@ function curvesValue.compile(bucket)
 		and channels.qrot_x ~= nil
 		and channels.qrot_y ~= nil
 		and channels.qrot_z ~= nil
+
 	if channels.qrot_w and channels.qrot_x and channels.qrot_y and channels.qrot_z then
 		entry.alignedQuaternion = alignedQuaternions(channels)
-	end
+	elseif entry.hasRecordedRotations then
+		local references = rotationReferences(bucket)
+		entry.quaternionReferences = references
+		for _, axis in { "w", "x", "y", "z" } do
+			local at = 1
+			local id = "qrot_" .. axis
+			local rows = channels[id]
+			local aligned
+			for index = 1, rows and #rows or 0 do
+				local row = rows[index]
+				if not row.point.recordedRotation or row.key.GraphOnly then
+					continue
+				end
 
+				while references[at] and references[at].time < row.time do
+					at += 1
+				end
+				local sample = references[at]
+				local reference = sample and sample.time == row.time and sample.q
+				if reference and reference[axis] * row.point.Value < 0
+					and math.abs(reference[axis] + row.point.Value) < 1e-5
+				then
+					aligned = aligned or table.clone(rows)
+					aligned[index] = table.clone(row)
+					aligned[index].point = negatedPoint(row.point)
+				end
+			end
+			if aligned then
+				entry.alignedQuaternion = entry.alignedQuaternion or table.clone(channels)
+				entry.alignedQuaternion[id] = aligned
+				entry.displayChannels = entry.alignedQuaternion
+			end
+		end
+	end
 	cache[bucket] = entry
 	return entry
 end
@@ -1138,40 +1228,7 @@ end
 function curvesValue.quaternionReference(bucket, time)
 	local entry = curvesValue.compile(bucket)
 	if not entry.quaternionReferences then
-		local points = {}
-		for _, key in bucket or {} do
-			if
-				not key.Disabled
-				and not key.GraphOnly
-				and typeof(key.C0) == "CFrame"
-				and type(key.Time) == "number"
-			then
-				local q, complete = {}, true
-				for _, axis in { "w", "x", "y", "z" } do
-					local channel = key.Channels and key.Channels["qrot_" .. axis]
-					if not channel or channel.Disabled or type(channel.Value) ~= "number" then
-						complete = false
-						break
-					end
-
-					q[axis] = channel.Value
-				end
-
-				table.insert(points, {
-					time = key.Time,
-					q = complete and quaternion.normalize(q) or quaternion.fromCFrame(key.C0),
-				})
-			end
-		end
-
-		table.sort(points, function(a, b)
-			return a.time < b.time
-		end)
-		for i = 2, #points do
-			points[i].q = quaternion.alignSign(points[i - 1].q, points[i].q)
-		end
-
-		entry.quaternionReferences = points
+		entry.quaternionReferences = rotationReferences(bucket)
 	end
 
 	local points = entry.quaternionReferences
@@ -1226,9 +1283,31 @@ function curvesValue.fullTransform(bucket, time, motor, loopEndTime)
 	) * CFrame.new(0, 0, 0, q.x, q.y, q.z, q.w)
 end
 
-function curvesValue.cframe(bucket, time, base, motor, loopEndTime, rest)
+local function editedAt(channel, time)
+	if not channel.hasPoseEdits then
+		return false
+	end
+
+	local low, high = 1, #channel
+	while low <= high do
+		local middle = (low + high) // 2
+		local row = channel[middle]
+		if row.time == time then
+			return row.point.poseEdit
+		elseif row.time < time then
+			low = middle + 1
+		else
+			high = middle - 1
+		end
+	end
+
+	local a, b = channel[high], channel[low]
+	return a and a.point.poseEdit or b and b.point.poseEdit
+end
+
+function curvesValue.cframe(bucket, time, base, motor, loopEndTime, rest, editsOnly)
 	local entry = curvesValue.compile(bucket)
-	if not entry.hasGraph then
+	if not entry.hasGraph or editsOnly and not entry.hasPoseEdits then
 		return base
 	end
 
@@ -1243,14 +1322,14 @@ function curvesValue.cframe(bucket, time, base, motor, loopEndTime, rest)
 		local channel = entry.channels[id]
 		local disabled = anyDisabled
 			and (motor:GetAttribute("EclipseChannelDisabled_" .. id) == true)
-		if disabled and entry.rotationOrder and id:sub(1, 4) == "rot_" then
+		if disabled and not editsOnly and entry.rotationOrder and id:sub(1, 4) == "rot_" then
 			local r = rest
 				or motor and motor:GetAttribute("EclipseAnimatorDefaultC0")
 				or CFrame.identity
 			local x, y, z = curvesValue.euler(r, entry.rotationOrder)
 			values[id] = ({ rot_x = x, rot_y = y, rot_z = z })[id]
 			hasRotation = true
-		elseif channel and not disabled then
+		elseif channel and not disabled and (not editsOnly or editedAt(channel, time)) then
 			values[id] = curvesValue.value(channel, time, loopEndTime)
 			if string.sub(id, 1, 3) == "rot" then
 				hasRotation = true
@@ -1265,6 +1344,7 @@ function curvesValue.cframe(bucket, time, base, motor, loopEndTime, rest)
 		if
 			entry.channels[id]
 			and not (anyDisabled and motor:GetAttribute("EclipseChannelDisabled_" .. id))
+			and (not editsOnly or editedAt(entry.channels[id], time))
 		then
 			hasQuaternion = true
 			break
@@ -1291,6 +1371,7 @@ function curvesValue.cframe(bucket, time, base, motor, loopEndTime, rest)
 			if
 				entry.channels[id]
 				and not (anyDisabled and motor:GetAttribute("EclipseChannelDisabled_" .. id))
+				and (not editsOnly or editedAt(entry.channels[id], time))
 				and not curvesValue.preservesRotation(entry.channels[id], time, loopEndTime)
 			then
 				q[axis] =
@@ -1415,6 +1496,8 @@ function curvesValue.recordPose(bucket, key, cframe, channelIds)
 			end
 
 			point.Value, point.Empty = value, nil
+			point.poseEdit = nil
+			point.recordedRotation = id:sub(1, 5) == "qrot_" or nil
 			if rotation and order then
 				point.RotationOrder = order
 			end

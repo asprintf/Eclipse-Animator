@@ -87,7 +87,7 @@ end
 function events.vfxDisabled()
 	require("notification").show(
 		"VFX",
-		"Native emitting is no longer supported. Use Code Begin and Code End.",
+		"Moon Emit tracks cannot be imported. Use the Emit tab on an Eclipse event.",
 		6
 	)
 end
@@ -168,7 +168,14 @@ function events.subscribe(callback)
 	end
 end
 
+local emitRevision = 0
+
+function events.emitRevision()
+	return emitRevision
+end
+
 local function notifyChanged()
+	emitRevision += 1
 	for callback in listeners do
 		callback()
 	end
@@ -655,6 +662,7 @@ function events.get(rig)
 			local restored = read(latest.EclipseEvents)
 			restored.Rig, restored.DocumentId = rig, getDocument(latest)
 			tracks[rig] = restored
+			emitRevision += 1
 			state.currentProjectSaved = false
 			return restored
 		end
@@ -756,6 +764,21 @@ function events.loadSubtitles(sequence, options)
 	return loaded
 end
 
+function events.markerFrames(sequence, fps)
+	local frames = {}
+	local seconds = buffer.create(4)
+	for _, key in sequence:GetKeyframes() do
+		local time = key.Time
+		local frame = math.round(time * fps)
+		buffer.writef32(seconds, 0, frame / fps)
+		if time == buffer.readf32(seconds, 0) then
+			frames[frame] = key
+		end
+	end
+
+	return frames
+end
+
 function events.writeSubtitles(target)
 	local track = events.subtitleTrack()
 	local folder = Instance.new("Folder")
@@ -772,10 +795,7 @@ function events.writeSubtitles(target)
 	end
 
 	local fps = state.Timeline:GetState().FPS
-	local keys = {}
-	for _, key in target:GetKeyframes() do
-		keys[math.round(key.Time * fps)] = key
-	end
+	local keys = events.markerFrames(target, fps)
 
 	for _, event in track.Events do
 		if event.Enabled == false or not event.Subtitle then
@@ -916,6 +936,20 @@ function events.load(rig, sequence, fps, options)
 					byFrame[frame] = event
 				end
 
+				if marker.Name == "EclipseVFX" then
+					local ok, payload = pcall(httpService.JSONDecode, httpService, marker.Value)
+					if ok and type(payload) == "table" and payload.Version == 1 then
+						local rows = emitData.copy(payload.Emits)
+						event.Emits = event.Emits or {}
+						if #rows > 0 then
+							table.move(rows, 1, #rows, #event.Emits + 1, event.Emits)
+							if type(payload.Speed) == "number" then
+								event.Speed = events.normalizeSpeed(payload.Speed)
+							end
+							continue
+						end
+					end
+				end
 				table.insert(event.Markers, { Name = marker.Name, Parameter = marker.Value })
 			end
 		end
@@ -946,6 +980,7 @@ function events.load(rig, sequence, fps, options)
 	end
 
 	tracks[rig] = track
+	emitRevision += 1
 	if not track.ProjectSubtitles then
 		events.migrateSubtitles(track)
 	end
@@ -961,10 +996,7 @@ function events.export(rig, sequence, fps)
 		return
 	end
 
-	local byFrame = {}
-	for _, key in sequence:GetKeyframes() do
-		byFrame[math.floor(key.Time * fps + 0.5)] = key
-	end
+	local byFrame = events.markerFrames(sequence, fps)
 
 	for _, event in track.Events do
 		if event.Enabled == false then
@@ -987,6 +1019,18 @@ function events.export(rig, sequence, fps)
 				Cue = subtitleData.copy(event.Subtitle),
 			})
 			subtitleMarker.Parent = key
+		end
+
+		if event.Emits and #event.Emits > 0 then
+			local marker = Instance.new("KeyframeMarker")
+			local speed = events.normalizeSpeed(event.Speed)
+			marker.Name = "EclipseVFX"
+			marker.Value = httpService:JSONEncode({
+				Version = 1,
+				Emits = emitData.copy(event.Emits),
+				Speed = speed ~= 1 and speed or nil,
+			})
+			marker.Parent = key
 		end
 
 		for _, value in events.markers(event) do

@@ -491,7 +491,7 @@ function cameraParts.safeStep()
 	local ok, err = pcall(cameraParts.step)
 	if not ok and err ~= lastError then
 		lastError = err
-		warn(tostring(err))
+		warn("[ATTACHPART] " .. tostring(err))
 	end
 end
 

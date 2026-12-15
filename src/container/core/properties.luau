@@ -2149,7 +2149,7 @@ function tracksValue.restore(rig, data, timeline, sanitize)
 	inertRows[rig] = if #inert > 0 then inert else nil
 	if #inert > 0 and not sameInert(data.inert, inert) then
 		warn(
-			rig.Name
+			"[Eclipse] " .. rig.Name
 				.. ": kept "
 				.. #inert
 				.. " saved property track(s) this object can't use right now. They stay in the project and load again when the object supports them."
@@ -2262,7 +2262,7 @@ function tracksValue.read(sequence, rig, timeline, sanitize)
 		else
 			unreadable[rig] = folder:Clone() or unreadable[rig]
 			warn(
-				rig.Name
+				"[Eclipse] " .. rig.Name
 					.. ": the saved property tracks could not be read. They are kept unchanged in the project; everything else is open."
 			)
 		end

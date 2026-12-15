@@ -366,7 +366,7 @@ function converter.restoreShapes(arm, data)
 			skipped += 1
 			if skipped == 1 then
 				warn(
-					"Armature bone shape could not be restored for "
+					"[Eclipse] Armature bone shape could not be restored for "
 						.. tostring(type(bone) == "table" and bone.id or bone)
 						.. ": "
 						.. tostring(problem)

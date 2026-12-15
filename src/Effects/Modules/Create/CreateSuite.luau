@@ -517,19 +517,32 @@ end
 
 function CreateSuite:show()
 	if self:isShown() then
-		return
+		return true
 	end
 
 	self.returnProject = nil
 	self.interface:setEnabled(true)
 	self.interface:showCreate()
 	self.shown = true
-	self:startSystems()
+	local step = "Opening VFX"
+	local ok, problem = xpcall(function()
+		self:startSystems(function(name)
+			step = name
+		end)
+	end, debug.traceback)
+	if not ok then
+		self:hide()
+		self:onHidden()
+		warn("[Eclipse VFX] " .. step .. " failed: " .. tostring(problem))
+		self:notify(step .. " failed. Reopen VFX to retry.")
+		return false
+	end
 	self:refreshButton()
 
 	if self.shownHandler then
 		self.shownHandler()
 	end
+	return true
 end
 
 function CreateSuite:setShownHandler(handler: (() -> ())?)
@@ -588,30 +601,29 @@ function CreateSuite:runStep(label: string, callback: () -> ())
 
 		if not self.stepWarnings[label] then
 			self.stepWarnings[label] = true
-			warn(label .. " failed: " .. tostring(err))
+			warn("[Eclipse VFX] " .. label .. " failed: " .. tostring(err))
 		end
+	elseif self.stepWarnings then
+		self.stepWarnings[label] = nil
 	end
 
 	return ok
 end
 
-function CreateSuite:startSystems()
+function CreateSuite:startSystems(setStep)
 	if self.asset:isOpen() and not self.asset:getEffects() then
 		self.asset:close()
 	end
 
 	for _, name in { "selection", "hierarchy", "inspector", "toolbox", "library", "preview", "paths", "textures", "meshes" } do
-		self:runStep("Starting " .. name, function()
-			self[name]:start()
-		end)
+		setStep("Starting " .. name)
+		self[name]:start()
 	end
 
-	self:runStep("Undo scope", function()
-		self.undoScope:switch(self.asset:getProject())
-	end)
-	self:runStep("Editor helpers", function()
-		self.helpers:setEffects(self.asset:getEffects())
-	end)
+	setStep("Opening undo scope")
+	self.undoScope:switch(self.asset:getProject())
+	setStep("Starting editor helpers")
+	self.helpers:setEffects(self.asset:getEffects())
 end
 
 function CreateSuite:closePopups()
@@ -626,28 +638,25 @@ function CreateSuite:closePopups()
 end
 
 function CreateSuite:stopSystems()
-	self:closePopups()
-	self.window:endRename()
-	self.window:endDrag()
-	self.preview:stop()
-	self.paths:stop()
-	self.flipbooks:stop()
-	self.screens:stop()
-	self.meshParticles:stop()
-	self.strikes:stop()
-	self.sounds:stop()
-	self.library:stop()
-	self.generators:finishEdit()
-	self.textures:stop()
-	self.meshes:stop()
-	self.inspector:stop()
-	self.toolbox:stop()
-	self.hierarchy:stop()
-	self.selection:stop()
-	self.hideManager:showAll()
-	self.history:destroy()
-	self.undoScope:switch(nil)
-	self.helpers:release()
+	local function stop(name, object, method)
+		self:runStep("Closing " .. name, function()
+			object[method](object)
+		end)
+	end
+	stop("popups", self, "closePopups")
+	stop("rename", self.window, "endRename")
+	stop("drag", self.window, "endDrag")
+	for _, name in { "preview", "paths", "flipbooks", "screens", "meshParticles", "strikes", "sounds", "library" } do
+		stop(name, self[name], "stop")
+	end
+	stop("generators", self.generators, "finishEdit")
+	for _, name in { "textures", "meshes", "inspector", "toolbox", "hierarchy", "selection" } do
+		stop(name, self[name], "stop")
+	end
+	stop("visibility", self.hideManager, "showAll")
+	stop("history", self.history, "destroy")
+	stop("undo scope", self.undoScope, "switch")
+	stop("helpers", self.helpers, "release")
 end
 
 function CreateSuite:onSelectionChanged(instances: { Instance })

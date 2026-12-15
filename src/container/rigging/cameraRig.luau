@@ -139,7 +139,7 @@ function cameraRig.attachedImportedFov(target, time)
 	return cameraRig.clamp(degrees)
 end
 
-function cameraRig.fov(rig, time, visited)
+function cameraRig.fov(rig, time, visited, livePose)
 	visited = visited or {}
 	if visited[rig] then
 		return cameraRig.default(rig)
@@ -149,6 +149,9 @@ function cameraRig.fov(rig, time, visited)
 	local rawValue = require("rawState").Timeline
 	local stateModule = require("state")
 	local motor = cameraRig.motor(rig, "FovPart")
+	if (livePose or time == nil) and motor and stateModule.CameraControls and stateModule.CameraControls.isEditing(rig) then
+		return cameraRig.decode(motor, motor.C0)
+	end
 	local layersModule = require("layers")
 	local bucket = motor and rawValue.Keyframes[motor]
 	local authored = false
@@ -175,22 +178,21 @@ function cameraRig.fov(rig, time, visited)
 		local target = require("target").attachmentObject(rig, time)
 		local source = target and cameraRig.owner(target)
 		if source and source ~= rig then
-			return cameraRig.fov(source, time, visited)
+			return cameraRig.fov(source, time, visited, livePose)
 		end
 
-		local imported = cameraRig.attachedImportedFov(target, time)
+		local imported = cameraRig.attachedImportedFov(target, if livePose then nil else time)
 		if imported then
 			return imported
 		end
 	end
 
-	if time ~= nil and motor and stateModule.Timeline then
+	if not livePose and time ~= nil and motor and stateModule.Timeline then
 		local value = layersModule.has(rawValue) and layersModule.c0(stateModule.Timeline, motor, time)
 			or stateModule.Timeline:EvaluateMotorC0(motor, time, bucket)
 		return cameraRig.decode(motor, value)
 	end
 
-	local motor = cameraRig.motor(rig, "FovPart")
 	return motor and cameraRig.decode(motor, motor.C0) or cameraRig.default(rig)
 end
 
@@ -239,15 +241,10 @@ function cameraRig.renderFrame(rig, fov, unshaken, time)
 			view *= cameraRig.viewOffset(rig, time)
 		end
 
-		local fovTime = time
-		if liveRender and not fov then
-			local raw = require("rawState").Timeline
-			if not (raw and (raw.Playing or raw.Exporting)) then
-				fovTime = nil
-			end
-		end
-
-		local authoredFov = cameraRig.clamp(fov or cameraRig.fov(rig, fovTime))
+		-- Paused previews follow the applied pose, including uncommitted FOV edits.
+		local raw = require("rawState").Timeline
+		local livePose = liveRender and not (raw.Playing or raw.Exporting)
+		local authoredFov = cameraRig.clamp(fov or cameraRig.fov(rig, time, nil, livePose))
 		local cf, renderFov, focus = require("fov").render(
 			view,
 			authoredFov,
@@ -666,15 +663,23 @@ function cameraRig.releaseCamera(camera)
 		return false
 	end
 
+	local marked = false
+	for _, name in cameraMarks do
+		if camera:GetAttribute(name) ~= nil then
+			marked = true
+			break
+		end
+	end
+	if not marked then return false end
+
 	local recovery = require("recovery")
 	local kind = enumNamed(
 		Enum.CameraType,
 		camera:GetAttribute("EclipseCameraTypeBeforeControl"),
 		recovery.restingCameraType(nil)
 	)
-	camera.CameraType = recovery.restingCameraType(
-		kind == Enum.CameraType.Scriptable and Enum.CameraType.Custom or kind
-	)
+	recovery.releaseView(camera)
+	camera.CameraType = kind
 	local fov = camera:GetAttribute("EclipseCameraFOVBeforeControl")
 	if typeof(fov) == "number" and fov == fov and fov >= 1 and fov <= 120 then
 		camera.FieldOfViewMode = enumNamed(
@@ -753,14 +758,10 @@ function cameraRig.startView(rig, getCamera)
 			local recovery = require("recovery")
 			if camera.CameraType == Enum.CameraType.Scriptable and not recovery.owns(camera) then
 				cameraRig.releaseCamera(camera)
-				if
-					camera.CameraType == Enum.CameraType.Scriptable and not recovery.owns(camera)
-				then
-					camera.CameraType = recovery.restingCameraType(nil)
-				end
 			end
 
 			local release, owns = recovery.acquire(camera)
+			recovery.captureView(camera)
 			saved[camera] = {
 				release = release,
 				owns = owns,
@@ -808,16 +809,13 @@ function cameraRig.startView(rig, getCamera)
 				values.release()
 				continue
 			end
-			pcall(function()
+			local restored = pcall(function()
 				camera.CFrame, camera.Focus = values.CFrame, values.Focus
 				camera.FieldOfViewMode, camera.FieldOfView =
 					values.FieldOfViewMode, values.FieldOfView
-				camera.CameraSubject, camera.CameraType =
-					values.CameraSubject,
-					values.CameraType == Enum.CameraType.Custom
-							and require("recovery").restingCameraType(values.CameraType)
-						or values.CameraType
+				camera.CameraSubject, camera.CameraType = values.CameraSubject, values.CameraType
 			end)
+			require("recovery").releaseView(camera, restored)
 			values.release()
 			pcall(cameraRig.releaseCamera, camera)
 		end

@@ -438,12 +438,14 @@ function scene.attach(viewport, sourceRoot, options)
 		return live and (not refreshGeneration or refreshGeneration == viewGeneration)
 	end
 
-	local function shallow(source)
+	local function shallow(source, parentReady)
 		if not live or not valid(source) then
 			return nil
 		end
 
-		local parent = source.Parent == sourceRoot and world or shallow(source.Parent)
+		local parent = source.Parent == sourceRoot and world
+			or parentReady and copies[source.Parent]
+			or shallow(source.Parent)
 		if not parent or not budget() then
 			return nil
 		end
@@ -519,7 +521,7 @@ function scene.attach(viewport, sourceRoot, options)
 		return c
 	end
 
-	local function geometry(part)
+	local function geometry(part, checkedModels)
 		local c = shallow(part)
 		if not c then
 			return
@@ -530,7 +532,7 @@ function scene.attach(viewport, sourceRoot, options)
 			local o = table.remove(stack)
 
 			if not o:IsA("BasePart") and allowed(o) then
-				shallow(o)
+				shallow(o, true)
 				for _, v in o:GetChildren() do
 					table.insert(stack, v)
 					if not budget() then
@@ -546,7 +548,8 @@ function scene.attach(viewport, sourceRoot, options)
 
 		local parent = part.Parent
 		while parent and parent ~= sourceRoot do
-			if parent:IsA("Model") then
+			if parent:IsA("Model") and not checkedModels[parent] then
+				checkedModels[parent] = true
 				for _, o in parent:GetChildren() do
 					if
 						o:IsA("Humanoid")
@@ -642,7 +645,7 @@ function scene.attach(viewport, sourceRoot, options)
 			return
 		end
 
-		local cf, fov = viewCf, viewFov
+		local checkedModels, rendered = {}, {}
 		local wanted, focus, seen = {}, {}, {}
 		local scanned = {}
 		local subjectCount = 0
@@ -722,7 +725,8 @@ function scene.attach(viewport, sourceRoot, options)
 
 		for part in wanted do
 			if valid(part) then
-				geometry(part)
+				geometry(part, checkedModels)
+				rendered[part] = true
 			end
 
 			if not budget() then
@@ -730,6 +734,8 @@ function scene.attach(viewport, sourceRoot, options)
 			end
 		end
 
+		refreshGeneration = viewGeneration
+		local cf, fov = viewCf, viewFov
 		local heap = {}
 
 		local function offer(part)
@@ -927,7 +933,9 @@ function scene.attach(viewport, sourceRoot, options)
 
 		local order = {}
 		for part in wanted do
-			table.insert(order, { part = part, distance = distance(part, cf.Position) })
+			if not rendered[part] then
+				table.insert(order, { part = part, distance = distance(part, cf.Position) })
+			end
 			if not budget() then
 				return
 			end
@@ -938,7 +946,7 @@ function scene.attach(viewport, sourceRoot, options)
 		end)
 		for _, row in order do
 			if valid(row.part) then
-				geometry(row.part)
+				geometry(row.part, checkedModels)
 			end
 
 			if not budget() then
@@ -1312,7 +1320,6 @@ function scene.attach(viewport, sourceRoot, options)
 
 			if viewCf and (forceRefresh or os.clock() >= nextRefresh) then
 				forceRefresh = false
-				refreshGeneration = viewGeneration
 				refresh()
 				refreshGeneration = nil
 				nextRefresh = os.clock() + 0.2
@@ -1396,12 +1403,17 @@ function scene.attach(viewport, sourceRoot, options)
 		end
 	end)
 
+	local closing
 	function session.destroy()
 		if not live then
 			return
 		end
 
 		live = false
+		if closing then
+			closing:Disconnect()
+			closing = nil
+		end
 		added:Disconnect()
 		removing:Disconnect()
 		lightingChanged:Disconnect()
@@ -1456,7 +1468,7 @@ function scene.attach(viewport, sourceRoot, options)
 		session.residentParts = 0
 	end
 
-	viewport.Destroying:Once(session.destroy)
+	closing = viewport.Destroying:Once(session.destroy)
 	return session
 end
 

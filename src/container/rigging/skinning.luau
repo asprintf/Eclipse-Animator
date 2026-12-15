@@ -500,7 +500,7 @@ function skinning.restoreOrphans(root)
 					.. ": "
 					.. tostring(err)
 				table.insert(failures, message)
-				warn(message)
+				warn("[Eclipse mesh recovery] " .. message)
 			else
 				restored += 1
 			end

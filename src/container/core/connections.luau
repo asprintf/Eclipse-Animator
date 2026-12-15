@@ -1420,7 +1420,7 @@ local function attach()
 				if armatureRuntime.isRig(rig) then
 					armatureRuntime.evaluate(rig)
 				else
-					boneIk.syncDeform(rig)
+					boneIk.updateDeform(rig, state.manipulationMotors)
 					boneIk.solveAllForRig(rig)
 					limbIk.apply(rig, state.Timeline:GetState().CurrentTime, false)
 				end
@@ -1506,7 +1506,7 @@ local function attach()
 					end)
 				end)
 				if not ok then
-					warn("Close cleanup: " .. tostring(problem))
+					warn("[Eclipse] Close cleanup: " .. tostring(problem))
 				end
 			end
 

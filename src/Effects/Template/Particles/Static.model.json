@@ -1,16 +1,149 @@
 {
   "className": "ParticleEmitter",
   "properties": {
-    "Rate": 1.0,
+    "DetailSize": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 1.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 1.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "BaseWarpStrength": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 1.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 1.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "AlphaErosion": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "DetailEnabled": {
+      "Bool": false
+    },
+    "WarpRotSpeed": {
+      "NumberRange": [
+        0.0,
+        0.0
+      ]
+    },
+    "DetailSquash": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "SerializedOverrides": {
+      "BinaryString": ""
+    },
+    "DetailScrollSpeedY": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "WarpContent": {
+      "Content": {
+        "Uri": "rbxassetid://136564188360271"
+      }
+    },
     "Speed": {
       "NumberRange": [
         0.0,
         0.0
       ]
     },
-    "TextureContent": "",
-    "SerializedOverrides": {
-      "BinaryString": ""
+    "WarpSize": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 1.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 1.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "WarpEnabled": {
+      "Bool": false
+    },
+    "DetailWarpStrength": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 1.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 1.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "WarpRotation": {
+      "NumberRange": [
+        0.0,
+        0.0
+      ]
     },
     "Lifetime": {
       "NumberRange": [
@@ -18,6 +151,89 @@
         1.0
       ]
     },
-    "FlipbookMode": "OneShot"
+    "FlipbookMode": "OneShot",
+    "DetailRotation": {
+      "NumberRange": [
+        0.0,
+        0.0
+      ]
+    },
+    "DetailRotSpeed": {
+      "NumberRange": [
+        0.0,
+        0.0
+      ]
+    },
+    "TextureContent": "",
+    "DetailContent": {
+      "Content": {
+        "Uri": "rbxassetid://114817445425875"
+      }
+    },
+    "Rate": 1.0,
+    "WarpSquash": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "DetailScrollSpeedX": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "WarpScrollSpeedX": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    },
+    "WarpScrollSpeedY": {
+      "NumberSequence": {
+        "keypoints": [
+          {
+            "time": 0.0,
+            "value": 0.0,
+            "envelope": 0.0
+          },
+          {
+            "time": 1.0,
+            "value": 0.0,
+            "envelope": 0.0
+          }
+        ]
+      }
+    }
   }
 }

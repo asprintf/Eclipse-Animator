@@ -202,8 +202,8 @@ function editor.open(timeline, track, id, anchor)
 	local tabs, pages, numericFields = {}, {}, {}
 	local speed, durationLabel, duration
 	local selectedTab = soundData.has(event.Sounds) and "Sound" or "Event"
-	local sessionSound
-	local layoutSound = function() end
+	local sessionSound, sessionEmit
+	local layoutPages = function() end
 
 	local function speedValue()
 		return selectedTab == "Sound" and sessionSound and sessionSound.speed()
@@ -406,7 +406,7 @@ function editor.open(timeline, track, id, anchor)
 	)
 	round(tabBar, 5)
 	outline(tabBar, 0.35)
-	local tabTitles = { "Event", "Code Begin", "Code End", "Sound" }
+	local tabTitles = { "Event", "Emit", "Code Begin", "Code End", "Sound" }
 	for index, tabTitle in tabTitles do
 		local tab = button(
 			tabBar,
@@ -439,8 +439,28 @@ function editor.open(timeline, track, id, anchor)
 				tabs[key].BackgroundTransparency = key == tabTitle and 0 or 1
 			end
 
-			layoutSound()
+			layoutPages()
 			sessionSound.setVisible(tabTitle == "Sound")
+			if tabTitle == "Emit" and not sessionEmit then
+				sessionEmit = require("eventEmitEditor").bind({
+					page = pages.Emit,
+					session = session,
+					make = make,
+					tag = tag,
+					round = round,
+					outline = outline,
+					label = label,
+					button = button,
+					box = box,
+					change = change,
+					commit = function()
+						editor.commit(timeline)
+					end,
+				})
+			end
+			if sessionEmit then
+				sessionEmit.setVisible(tabTitle == "Emit")
+			end
 			durationLabel.Visible = tabTitle == "Code End"
 			duration.Parent.Visible = tabTitle == "Code End"
 			speed.Text = tostring(speedValue())
@@ -573,6 +593,9 @@ function editor.open(timeline, track, id, anchor)
 
 		change("Enabled", current.Enabled == false)
 		enabled.Text = current.Enabled and "X Enabled" or "Disabled"
+		if sessionEmit and selectedTab == "Emit" then
+			sessionEmit.updateStatus()
+		end
 	end)
 	for _, field in { "CodeBegin", "CodeEnd" } do
 		local page = pages[field == "CodeBegin" and "Code Begin" or "Code End"]
@@ -778,10 +801,10 @@ function editor.open(timeline, track, id, anchor)
 			footerPositions[object] = object.Position
 		end
 	end
-	layoutSound = function()
-		local extra = selectedTab == "Sound" and 100 or 0
+	layoutPages = function()
+		local extra = if selectedTab == "Sound" then 100 elseif selectedTab == "Emit" then 122 else 0
 		window.Size = UDim2.fromOffset(width, height + extra)
-		pages.Sound.Size = UDim2.new(1, -20, 0, 108 + extra)
+		pages[selectedTab].Size = UDim2.new(1, -20, 0, 108 + extra)
 		for object, position in footerPositions do
 			object.Position = position + UDim2.fromOffset(0, extra)
 		end
@@ -789,7 +812,7 @@ function editor.open(timeline, track, id, anchor)
 			place(session, restingPosition(window))
 		end
 	end
-	layoutSound()
+	layoutPages()
 	window.Parent = parent
 	if parent:IsA("LayerCollector") then
 		table.insert(

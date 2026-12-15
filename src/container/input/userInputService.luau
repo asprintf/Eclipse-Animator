@@ -33,7 +33,6 @@ local viewportFocused = true
 local viewportPressAt = -math.huge
 local viewportPressWindow = 0.25
 local focusSink
-local dockOwned = false
 local clipboardFocus, clipboardOwner = false, false
 local armClipboard
 local maintainDockKeyboard
@@ -50,6 +49,9 @@ local selectAllRequest = Instance.new("BindableEvent")
 events.SelectAllRequested = selectAllRequest
 inputValue.SelectAllRequested = selectAllRequest.Event
 local capturedInputs = setmetatable({}, { __mode = "k" })
+local recoveredDockKeys = {}
+local dockSamples, previousDockSamples = {}, {}
+local samplingDock = false
 
 function inputValue.isCapturedInput(input)
 	return capturedInputs[input] == true
@@ -1144,7 +1146,7 @@ game:GetService("RunService")
 		if not ok then
 			inputValue.endTransformCamera()
 			releaseUiCamera()
-			warn("Camera navigation stopped: " .. tostring(err))
+			warn("[Eclipse] Camera navigation stopped: " .. tostring(err))
 		end
 	end)
 
@@ -1193,7 +1195,18 @@ local function emit(name, input, processed, owner)
 			return
 		end
 
-		viewportFocused = true
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			if not owner and not inputValue.isWindowFocused() then
+				return
+			end
+			local recovered = recoveredDockKeys[input.KeyCode]
+			if recovered and not pointerEnded(recovered) then
+				return
+			end
+			recoveredDockKeys[input.KeyCode] = nil
+		else
+			viewportFocused = true
+		end
 	end
 
 	if input then
@@ -1266,6 +1279,8 @@ local function emit(name, input, processed, owner)
 			task.delay(0, armClipboard)
 		end
 	elseif name == "WindowFocusReleased" then
+		samplingDock = false
+		table.clear(recoveredDockKeys)
 		inputValue.releaseClipboard()
 		inputValue.endTransformCamera()
 		releaseUiCamera()
@@ -1400,6 +1415,50 @@ local function emit(name, input, processed, owner)
 	end
 end
 
+local dockFallbackActions = {
+	"TogglePlayback", "Copy", "Paste", "PasteFlipped",
+	"CopyKeyframes", "CutKeyframes", "PasteKeyframes", "DeleteKeys",
+	"Undo", "UndoAlternate", "Redo", "RedoAlternate", "RedoShift",
+}
+
+local function pollDockKeys()
+	if not widget or not widget.Enabled
+		or not (focused or viewportFocused and inputValue.pointerInWidget())
+		or capture or inputValue:GetFocusedTextBox() or not clipboardActive()
+	then
+		samplingDock = false
+		return
+	end
+
+	dockSamples, previousDockSamples = previousDockSamples, dockSamples
+	table.clear(dockSamples)
+	for _, input in native:GetKeysPressed() do
+		local key = input.KeyCode
+		dockSamples[key] = input
+		if samplingDock and not previousDockSamples[key] and not held[key]
+			and not pointerEnded(input) and not duplicate("InputBegan", input)
+		then
+			local shortcuts = require("shortcuts")
+			for _, action in dockFallbackActions do
+				if shortcuts.matches(action, input) then
+					emit("InputBegan", input, false, widget)
+					recoveredDockKeys[key] = input
+					break
+				end
+			end
+		end
+	end
+	for key, input in recoveredDockKeys do
+		if not dockSamples[key] then
+			recoveredDockKeys[key] = nil
+			if keyObjects[key] and keyObjects[key][input] then
+				emit("InputEnded", input, false, widget)
+			end
+		end
+	end
+	samplingDock = true
+end
+
 for _, name in { "InputBegan", "InputChanged", "InputEnded", "WindowFocusReleased" } do
 	local event = Instance.new("BindableEvent")
 	events[name] = event
@@ -1458,7 +1517,6 @@ table.insert(
 		end
 
 		viewportFocused = true
-		dockOwned = false
 		focused, over, textBox = false, false, nil
 		table.clear(dockPresses)
 		table.clear(pressed)
@@ -1482,6 +1540,7 @@ table.insert(
 		if maintainDockKeyboard then
 			maintainDockKeyboard()
 		end
+		pollDockKeys()
 		table.clear(seen.InputChanged)
 
 		if uiCamera and uiCamera.navigation then
@@ -1680,11 +1739,11 @@ function inputValue:IsKeyDown(key)
 		end
 	end
 
-	return held[key] == true or not inputValue.isDockKeyboardFocused() and native:IsKeyDown(key)
+	return held[key] == true or viewportFocused and not inputValue.isDockKeyboardFocused() and native:IsKeyDown(key)
 end
 
 local function returnFocus(keep, viewport)
-	local docked = not viewport and widget and widget.Enabled and focused and dockOwned
+	local docked = not viewport and widget and widget.Enabled and focused
 	keep = docked or keep
 	local host = docked and widget or game:GetService("CoreGui")
 	if not focusSink or not focusSink.Parent or focusSink.Parent.Parent ~= host then
@@ -1896,6 +1955,8 @@ end
 
 function inputValue.detach()
 	inputValue.endTransformCamera()
+	samplingDock = false
+	table.clear(recoveredDockKeys)
 	for key in keyReleases do
 		clearKey(key)
 	end
@@ -1918,7 +1979,6 @@ function inputValue.detach()
 	table.clear(held)
 	table.clear(pressed)
 	table.clear(dockPresses)
-	dockOwned = false
 	widget, focused, over, textBox = nil, false, false, nil
 end
 
@@ -1956,7 +2016,6 @@ function inputValue.attach(target)
 
 	local function release()
 		table.clear(dockPresses)
-		dockOwned = false
 		focused, over, textBox = false, false, nil
 		viewportFocused = os.clock() - viewportPressAt < viewportPressWindow
 		clearModifiers()
@@ -1981,7 +2040,6 @@ function inputValue.attach(target)
 
 	connect(widget.WindowFocused, function()
 		focused = true
-		dockOwned = true
 		viewportFocused = false
 		task.defer(function()
 			if alive() and widget == target then
@@ -2127,41 +2185,32 @@ function inputValue.attachSurface(root, regions)
 	if surfaces[root] then return true end
 	surfaces[root] = regions or {}
 	local owned, watched = {}, {}
-	local pruneAt = 2048
 
 	local function connect(signal, callback)
-		if #owned > pruneAt then
-			local live = {}
-			for _, c in owned do
-				if c.Connected then
-					table.insert(live, c)
-				end
-			end
-
-			owned = live
-			local nativeLive = {}
-			for _, c in nativeConnections do
-				if c.Connected then
-					table.insert(nativeLive, c)
-				end
-			end
-
-			nativeConnections = nativeLive
-			pruneAt = math.max(2048, #owned * 2)
-		end
-
 		local c = signal:Connect(function(...)
 			if alive() then
 				callback(...)
 			end
 		end)
-		table.insert(owned, c)
-		table.insert(nativeConnections, c)
+		owned[c], nativeConnections[c] = true, c
 		return c
 	end
 
+	local function unwatch(object)
+		local links = watched[object]
+		if not links then
+			return
+		end
+
+		watched[object] = nil
+		for _, c in links do
+			c:Disconnect()
+			owned[c], nativeConnections[c] = nil, nil
+		end
+	end
+
 	local function watch(object)
-		if not object:IsA("GuiObject") or watched[object] then
+		if not object:IsA("GuiObject") or watched[object] or not object:IsDescendantOf(root) then
 			return
 		end
 
@@ -2198,17 +2247,6 @@ function inputValue.attachSurface(root, regions)
 				end)
 			)
 		end
-
-		table.insert(
-			links,
-			connect(object.Destroying, function()
-				for _, c in links do
-					c:Disconnect()
-				end
-
-				watched[object] = nil
-			end)
-		)
 	end
 
 	for _, object in root:GetDescendants() do
@@ -2216,17 +2254,20 @@ function inputValue.attachSurface(root, regions)
 	end
 
 	connect(root.DescendantAdded, watch)
+	connect(root.DescendantRemoving, unwatch)
 	connect(root.Destroying, function()
 		surfaces[root] = nil
 		if uiCamera and uiCamera.owner == root then
 			releaseUiCamera()
 		end
 
-		for _, c in owned do
+		for c in owned do
 			c:Disconnect()
+			nativeConnections[c] = nil
 		end
 
 		table.clear(owned)
+		table.clear(watched)
 	end)
 end
 

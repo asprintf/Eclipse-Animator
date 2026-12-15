@@ -292,15 +292,23 @@ function playback.prepare(timeline, time, posedRig, posedTime, isCurrent)
 		return ready and not closed and version == preparationVersion and isCurrent()
 	end
 
-	local waitLimit = os.clock() + 2
+	local lastProgress = os.clock()
+	local simulatedTime, availableVisuals
 	while not closed and version == preparationVersion and isCurrent() do
 		if not playback.preview(timeline, time, true, true, posedRig, posedTime) then
 			return false
 		end
 
 		local status = previewModule.status()
-		if not status or status.ready or os.clock() >= waitLimit then
+		if not status or status.ready then
 			return not closed and version == preparationVersion and isCurrent()
+		end
+		if status.simulatedTime ~= simulatedTime or status.availableVisuals ~= availableVisuals then
+			simulatedTime, availableVisuals = status.simulatedTime, status.availableVisuals
+			lastProgress = os.clock()
+		elseif os.clock() - lastProgress >= 5 then
+			require("notification").show("VFX PREVIEW", "Playback paused while effects were preparing. Try Play again.", 5)
+			return false
 		end
 
 		task.wait()

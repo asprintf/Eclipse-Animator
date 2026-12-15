@@ -62,7 +62,7 @@ local function saveFailure(message)
 	local committed = saveProgress and saveProgress.committed
 	local reason = notification.message(message):match("[^\n]+") or "Unknown error"
 	local stage = saveProgress and saveProgress.stage or "Saving animation"
-	warn(stage .. ": " .. tostring(message))
+	warn("[Eclipse save] " .. stage .. ": " .. tostring(message))
 	if committed and committed.Parent then
 		notification.show(
 			"SAVED - FOLLOW-UP FAILED",
@@ -475,6 +475,46 @@ end
 local rawProjectSequence
 local stampBakeSignature
 
+local function hasOnlyLocalMotorKeys(rig, motors, raw)
+	local layers = require("layers")
+	local target = require("target")
+	if #require("simulationCache").list(raw) > 0
+		or rig:GetAttribute("EclipseNativeJointScale")
+		or #propertiesModule.list(rig, true, true) > 0 then
+		return false
+	end
+	for _, motor in motors do
+		if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D")
+			or not motor.Part0 or not motor.Part1 or not motor.Part0:IsDescendantOf(rig)
+			or not motor.Part1:IsDescendantOf(rig) or r6Controls.isControl(motor.Part1)
+			or motor:GetAttribute("EclipseAddedObject") or motor:GetAttribute("EclipsePartRigJoint")
+			or motor:GetAttribute("EclipseDisabled") or layers.owner(motor) ~= rig
+			or target.is(motor) or target.isAttachment(motor)
+			or not parenting.keyIsParented(motor, nil, raw.ParentingDefaults[motor]) then
+			return false
+		end
+	end
+	for _, layer in raw.AnimationLayers.layers do
+		local props = layer.properties[rig]
+		if props and next(props.tracks) then return false end
+		for motor, bucket in layer.keys do
+			if next(bucket) == nil or layers.owner(motor) ~= rig then continue end
+			if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D")
+				or not motor:IsDescendantOf(rig) or raw.ParentingDefaults[motor] == false then
+				return false
+			end
+			for _, key in bucket do
+				if key.Parented == false or key.IKRestoreParented == false
+					or key.CamTargetParent or key.CamAttachTarget
+					or key.IK or key.HS then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
 local function buildKeyframeSequenceUnlayered(
 	rig,
 	finalName,
@@ -483,7 +523,9 @@ local function buildKeyframeSequenceUnlayered(
 	cameraRelative,
 	denseBake,
 	nativeExport,
-	authoredTracks
+	authoredTracks,
+	withLayerPoses,
+	physicsClips
 )
 	if not rig then
 		return nil
@@ -921,6 +963,7 @@ local function buildKeyframeSequenceUnlayered(
 	local moonTracks = {}
 	local motorSampleC0 = {}
 	local stepEasing = {}
+	local continuousGuards = {}
 	local detachedSampleWorld = {}
 	local nativeEasings = {}
 
@@ -1011,21 +1054,21 @@ local function buildKeyframeSequenceUnlayered(
 			end
 		end
 
-		for _, motor in ipairs(samplingTracks) do
-			local bucket = timelineKeyframes[motor]
-			require("mods").bakeBoundaries(motor, bucket, maxUserFrame, function(f)
-				frameSet[f] = true
-			end)
-			for frame in bucket or {} do
-				frameSet[frame] = true
-			end
-
+		local function collectEasingGuards(bucket, layered)
 			local frames, nextFrameByKey, nextByChannel, nextByLegacyChannel = {}, {}, {}, {}
 			for frame in bucket or {} do
 				table.insert(frames, frame)
 			end
 
 			table.sort(frames)
+			if layered then
+				local interp = require("interp")
+				for i = 2, #frames do
+					if interp.isFrameCut(bucket[frames[i - 1]], bucket[frames[i]]) then
+						guard(frames[i], true)
+					end
+				end
+			end
 			local channels, legacyChannels = {}, {}
 			for i = #frames, 1, -1 do
 				local frame = frames[i]
@@ -1062,6 +1105,24 @@ local function buildKeyframeSequenceUnlayered(
 				end
 			end
 
+			if nativeExport then
+				local previousIKFrame
+				for _, frame in frames do
+					local key = bucket[frame]
+					if key.Disabled or key.GraphOnly or typeof(key.IK) ~= "boolean" then
+						continue
+					end
+					local wasIK = previousIKFrame ~= nil and bucket[previousIKFrame].IK
+					if key.IK ~= wasIK then
+						guard(frame, true)
+						if wasIK and require("preferences").get("SmoothIKTransitions") then
+							guard(previousIKFrame, false)
+						end
+					end
+					previousIKFrame = frame
+				end
+			end
+
 			for frame, key in pairs(bucket or {}) do
 				for id, point in pairs(key.GraphCurves or {}) do
 					if point.Interpolation == "ConstantNext" then
@@ -1083,6 +1144,33 @@ local function buildKeyframeSequenceUnlayered(
 				end
 				for id, nextFrame in nextByChannel[frame] do
 					guardConstant(frame, nextFrame, require("channelEasing").view(key, id))
+				end
+			end
+		end
+
+		for _, motor in ipairs(samplingTracks) do
+			local bucket = timelineKeyframes[motor]
+			require("mods").bakeBoundaries(motor, bucket, maxUserFrame, function(f)
+				frameSet[f] = true
+			end)
+			for frame in bucket or {} do
+				frameSet[frame] = true
+			end
+
+			collectEasingGuards(bucket, nativeExport and not withLayerPoses)
+			if withLayerPoses then
+				for _, layer in timelineState.AnimationLayers.layers do
+					local authored = layer.keys[motor]
+					if authored and not layer.muted then
+						collectEasingGuards(nativeExport and keyframePolicy.activeBucket(authored) or authored, true)
+					end
+				end
+				for _, clip in physicsClips do
+					if clip.tracks[motor] then
+						collectEasingGuards(clip.tracks[motor], true)
+						guard(clip.first, true)
+						guard(clip.last, false)
+					end
 				end
 			end
 		end
@@ -1112,7 +1200,11 @@ local function buildKeyframeSequenceUnlayered(
 				for _, frame in frames do
 					local key = bucket[frame]
 					local guardFrame = frame - guardOffset(frame)
-					if
+					if nativeExport and frame > 0 and frame <= maxUserFrame
+						and parenting.keyIsParented(motor, key, default)
+							~= parenting.keyIsParented(motor, previous, default) then
+						guard(frame, true)
+					elseif
 						previous
 						and guardFrame > 0
 						and frame <= maxUserFrame
@@ -1152,7 +1244,7 @@ local function buildKeyframeSequenceUnlayered(
 			end
 		end
 
-		local direct = cameraRig.isRig(rig)
+		local direct = not withLayerPoses and cameraRig.isRig(rig)
 			and not cameraMotor
 			and not (
 				hasModifiers
@@ -1164,13 +1256,24 @@ local function buildKeyframeSequenceUnlayered(
 				or hasAnyDetached
 			)
 		local loopEnd = state.Timeline:IsLooping() and state.Timeline:GetPlaybackEndTime() or nil
-		local ok, err = xpcall(function()
+		local constrainedNative = nativeExport and (hasIk or hasAnyDetached or hasMasterKeys or hasHeadStabilizer)
+		local function samplePoses(layerScope)
+			local localMotors = nativeExport and layerScope == rig
+				and not (cameraRig.isRig(rig) or objectMotion or facePlan or importedArmature or master
+					or hasModifiers or hasAnyDetached or hasIk or hasHeadStabilizer or hasPivot or frameSkip)
+				and hasOnlyLocalMotorKeys(rig, animatedMotors, timelineState)
 			armatureRuntime.withSampling(rig, function()
 				local function sample(frame)
 					checkpoint()
 					local continuous = if nativeExport then true else nil
 					local time = state.Timeline:GetPoseTime(state.Timeline:FrameToTime(frame), continuous)
-					if not direct then
+					if localMotors then
+						require("layers").withPose(state.Timeline, time, function()
+							for _, motor in animatedMotors do
+								motor.C0 = state.Timeline:EvaluateMotorC0(motor, time, nil, loopEnd)
+							end
+						end)
+					elseif not direct then
 						state.Timeline:ApplyPoseAtTime(
 							rig,
 							time,
@@ -1229,7 +1332,7 @@ local function buildKeyframeSequenceUnlayered(
 						end
 
 						if
-							not direct
+							not direct and not localMotors
 							and motor:GetAttribute("TrackParent") == false
 							and motor.Part0
 							and motor.Part1
@@ -1245,18 +1348,48 @@ local function buildKeyframeSequenceUnlayered(
 					sample(frame)
 				end
 
+				if nativeExport and not frameSkip and next(stepEasing) then
+					local function distance(a, b)
+						return (a.Position - b.Position).Magnitude
+							+ (a.XVector - b.XVector).Magnitude
+							+ (a.YVector - b.YVector).Magnitude
+							+ (a.ZVector - b.ZVector).Magnitude
+					end
+					for i, first in sampleFrames do
+						local direction, last = stepEasing[first], sampleFrames[i + 1]
+						if direction and last then
+							local middle = (first + last) * 0.5
+							sample(middle)
+							for motor, poses in motorSampleC0 do
+								local a, b, at = poses[first], poses[last], poses[middle]
+								if a and b and at and a ~= b then
+									local held = direction == Enum.PoseEasingDirection.Out and a or b
+									if distance(at, a:Lerp(b, 0.5)) < distance(at, held) * 0.5 then
+										continuousGuards[motor] = continuousGuards[motor] or {}
+										continuousGuards[motor][first] = true
+									end
+								end
+							end
+						end
+					end
+				end
+
 				if sparse and not frameSkip and not denseBake then
 					local reduction = require("exportReduction")
 					local positionTolerance = cameraRelative and reduction.CAMERA_POSITION_ERROR
-						or reduction.NATIVE_POSITION_ERROR
+						or reduction.NATIVE_POSITION_ERROR * (constrainedNative and 0.5 or 1)
 					local basisTolerance = 2
 						* math.sin(
 							math.rad(
 								cameraRelative and reduction.CAMERA_ROTATION_DEGREES
-									or reduction.NATIVE_ROTATION_DEGREES
+									or reduction.NATIVE_ROTATION_DEGREES * (constrainedNative and 0.5 or 1)
 							) * 0.5
 						)
-					local function differs(a, b, middle)
+					local function differs(motor, a, b, middle)
+						if constrainedNative and defaultPose[motor] then
+							local rest = defaultPose[motor]
+							a, b, middle = rest:ToObjectSpace(a), rest:ToObjectSpace(b), rest:ToObjectSpace(middle)
+						end
 						local expected = reduction.lerp(a, b, 0.5)
 						return (expected.Position - middle.Position).Magnitude * inversePoseScale
 								> positionTolerance
@@ -1265,16 +1398,19 @@ local function buildKeyframeSequenceUnlayered(
 							or (expected.ZVector - middle.ZVector).Magnitude > basisTolerance
 					end
 
+					local refineIK = nativeExport and hasIk
+					local maxDepth = refineIK and 12 or reduction.PROBE_DEPTH
 					local function refine(first, last, depth)
-						if depth >= reduction.PROBE_DEPTH or stepEasing[first] then
+						if depth >= maxDepth or stepEasing[first]
+							or (refineIK and last - first < math.max(1e-6, last * 2^-22)) then
 							return
 						end
 
 						local middle = (first + last) * 0.5
 						sample(middle)
 						local split = false
-						for _, samples in motorSampleC0 do
-							if differs(samples[first], samples[last], samples[middle]) then
+						for motor, samples in motorSampleC0 do
+							if differs(motor, samples[first], samples[last], samples[middle]) then
 								split = true
 								break
 							end
@@ -1299,7 +1435,13 @@ local function buildKeyframeSequenceUnlayered(
 					table.sort(sampleFrames)
 				end
 			end)
-		end, debug.traceback)
+		end
+		local ok, err
+		if withLayerPoses then
+			ok, err = xpcall(withLayerPoses, debug.traceback, samplePoses)
+		else
+			ok, err = xpcall(samplePoses, debug.traceback)
+		end
 		if not direct then
 			for m, c0 in pairs(savedC0) do
 				m.C0 = c0
@@ -1377,8 +1519,8 @@ local function buildKeyframeSequenceUnlayered(
 								and motor.Part1.CFrame
 							or defaultPose[motor]
 							or motor.C0,
-						position = cameraRelative and reducer.CAMERA_POSITION_ERROR or nil,
-						rotation = cameraRelative and reducer.CAMERA_ROTATION_DEGREES or nil,
+						position = cameraRelative and reducer.CAMERA_POSITION_ERROR or constrainedNative and reducer.NATIVE_POSITION_ERROR * 0.5 or nil,
+						rotation = cameraRelative and reducer.CAMERA_ROTATION_DEGREES or constrainedNative and reducer.NATIVE_ROTATION_DEGREES * 0.5 or nil,
 						easing = not cameraRelative,
 					}
 				end
@@ -1712,12 +1854,16 @@ local function buildKeyframeSequenceUnlayered(
 			writeEasingForPose(pose, keyData, archivedPose)
 			if needsBake then
 				local emitted = nativeEasings[motor] and nativeEasings[motor][frameNumber]
-				pose.EasingStyle = (frameSkip or stepEasing[frameNumber])
+				local step = stepEasing[frameNumber]
+				if continuousGuards[motor] and continuousGuards[motor][frameNumber] then
+					step = nil
+				end
+				pose.EasingStyle = (frameSkip or step)
 						and Enum.PoseEasingStyle.Constant
 					or emitted and emitted.style
 					or Enum.PoseEasingStyle.Linear
 				pose.EasingDirection = frameSkip and Enum.PoseEasingDirection.Out
-					or stepEasing[frameNumber]
+					or step
 					or emitted and emitted.direction
 					or Enum.PoseEasingDirection.In
 			end
@@ -1954,7 +2100,20 @@ local function buildKeyframeSequenceForRig(
 	local storage = require("layerStorage")
 	local archive = storage.capture(rig, state.Timeline:GetState())
 	local authoredTracks = nativeExport and require("authoredTracks").plan(state.Timeline)
-	local sequence = layers.withBaked(state.Timeline, function()
+	local physicsClips = {}
+	if nativeExport and layers.has(state.Timeline:GetState()) then
+		local raw = state.Timeline:GetState()
+		local cache = require("simulationCache")
+		for _, clip in cache.list(raw) do
+			for motor in clip.tracks do
+				if layers.owner(motor) == rig and cache.has(raw.Keyframes[motor]) then
+					table.insert(physicsClips, clip)
+					break
+				end
+			end
+		end
+	end
+	local sequence = layers.withBaked(state.Timeline, function(withLayerPoses)
 		return require("poseCache").withFrozen(function()
 			return buildKeyframeSequenceUnlayered(
 				rig,
@@ -1964,7 +2123,9 @@ local function buildKeyframeSequenceForRig(
 				cameraRelative,
 				denseBake,
 				nativeExport,
-				authoredTracks
+				authoredTracks,
+				withLayerPoses,
+				physicsClips
 			)
 		end)
 	end, rig)
@@ -1994,9 +2155,11 @@ local function writeCameraFov(rig, sequence, includeSampler)
 	end
 end
 
+local duplicateBoneWarnings = setmetatable({}, { __mode = "k" })
+
 local function warnDuplicateBoneNames(rig)
 	local seen, duplicates = {}, {}
-	for _, object in rig:GetDescendants() do
+	for _, object in (rigTraversal.rigDescendants(rig)) do
 		if object:IsA("Bone") and not r6Controls.isControl(object) then
 			if seen[object.Name] and seen[object.Name] ~= object then
 				duplicates[object.Name] = true
@@ -2012,15 +2175,19 @@ local function warnDuplicateBoneNames(rig)
 	end
 
 	if #names == 0 then
+		duplicateBoneWarnings[rig] = nil
 		return
 	end
 
 	table.sort(names)
-	local message = "Roblox matches bones by name, so bones that share a name will all play the same animation in game: "
+	local signature = httpService:JSONEncode(names)
+	if duplicateBoneWarnings[rig] == signature then return end
+	duplicateBoneWarnings[rig] = signature
+	local message = "Repeated bone names on " .. rig.Name .. " can make native animation bindings ambiguous: "
 		.. table.concat(names, ", ", 1, math.min(#names, 5))
 		.. (#names > 5 and " and more" or "")
 		.. ". Give each bone a unique name."
-	warn(message)
+	warn("[Eclipse export] " .. message)
 	pcall(notification.show, "DUPLICATE BONE NAMES", message, 8)
 end
 
@@ -2426,7 +2593,7 @@ local function exportCurrentAnimation(options)
 	for _, result in results do
 		if result.error then
 			complete = false
-			warn(result.rigName .. ": " .. result.error)
+			warn("[Eclipse export] " .. result.rigName .. ": " .. result.error)
 		end
 	end
 
@@ -2810,8 +2977,8 @@ local function carryMissingRigs(rigsFolder, order)
 			continue
 		end
 
+		local fresh = entry and entry:Clone() or Instance.new("Folder")
 		local ok, err = pcall(function()
-			local fresh = entry and entry:Clone() or Instance.new("Folder")
 			fresh.Name = rig.Name
 			local previous = fresh:FindFirstChild("Animation")
 			if previous then
@@ -2828,22 +2995,8 @@ local function carryMissingRigs(rigsFolder, order)
 			table.insert(names, rig.Name)
 		end)
 		if not ok then
-			if entry then
-				carry(entry)
-				warn(
-					"Kept the last saved keys of the deleted "
-						.. rig.Name
-						.. " because its newer keys could not be stored. The rest of the project was saved.\n"
-						.. tostring(err)
-				)
-			else
-				warn(
-					"Could not store the keys of the deleted "
-						.. rig.Name
-						.. ". The rest of the project was saved.\n"
-						.. tostring(err)
-				)
-			end
+			fresh:Destroy()
+			error("Could not save the current keys for deleted rig " .. rig.Name .. ": " .. tostring(err), 0)
 		end
 	end
 
@@ -3830,7 +3983,7 @@ local function openProjectSaveUnlocked(save, original)
 		local fallback, label = fallbackProjectSave(save)
 		if fallback then
 			warn(
-				save.Name
+				"[Eclipse] " .. save.Name
 					.. " is missing its rig data; opening "
 					.. label
 					.. " instead. The original save is unchanged."
@@ -3863,7 +4016,7 @@ local function openProjectSaveUnlocked(save, original)
 		local sequence = entry:FindFirstChild("Animation")
 		if not sequence or not sequence:IsA("KeyframeSequence") then
 			warn(
-				save.Name
+				"[Eclipse] " .. save.Name
 					.. ": the saved entry "
 					.. entry.Name
 					.. " has no readable animation. It is kept unchanged in the project."
@@ -4028,7 +4181,7 @@ local function openProjectSaveUnlocked(save, original)
 		local message = tostring(ok and problem or result)
 		firstError = firstError or message
 		warn(
-			"Could not read the saved animation of "
+			"[Eclipse] Could not read the saved animation of "
 				.. candidate.rig.Name
 				.. "; it is kept unchanged in the project: "
 				.. message
@@ -4079,7 +4232,7 @@ local function openProjectSaveUnlocked(save, original)
 			)
 			if not added or addError ~= true then
 				warn(
-					"Could not add the saved rig "
+					"[Eclipse] Could not add the saved rig "
 						.. info.rig.Name
 						.. " to the timeline; its saved animation is kept unchanged in the project: "
 						.. tostring(addError)
@@ -4093,7 +4246,7 @@ local function openProjectSaveUnlocked(save, original)
 					pcall(project.importKeyframesFromSequence, info.rig, info.sequence)
 				if not imported then
 					warn(
-						"Could not read the saved animation of "
+						"[Eclipse] Could not read the saved animation of "
 							.. info.rig.Name
 							.. "; it is kept unchanged in the project: "
 							.. tostring(importError)
@@ -4230,7 +4383,7 @@ local function openProjectSave(save)
 		end
 
 		warn(
-			"Could not reopen "
+			"[Eclipse] Could not reopen "
 				.. tostring(save and save.Name)
 				.. ": "
 				.. tostring(result[2])

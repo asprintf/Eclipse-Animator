@@ -294,6 +294,9 @@ local function dispatch(
 			and (repeating or not firedCombos[input.KeyCode])
 		then
 			firedCombos[input.KeyCode] = true
+			if binding.Action == "TogglePlayback" and (timelineShown or graphRootState.HUDHidden) then
+				return require("visibility").input(input, heldKeys)
+			end
 			if
 				not repeating
 				and not eventOnlyKeys[input.KeyCode]
@@ -568,6 +571,9 @@ local function init()
 		connections,
 		userInputService.InputEnded:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.Keyboard then
+				if firedCombos[input.KeyCode] then
+					observedPress[input] = true
+				end
 				heldKeys[input.KeyCode] = nil
 				polledKeys[input.KeyCode] = nil
 				pressInputs[input.KeyCode] = nil
@@ -625,6 +631,9 @@ local function init()
 				do
 					if shortcuts.matches(action, input) then
 						dispatch(input, processed, action)
+						if action == "TogglePlayback" and not userInputService:IsKeyDown(key) then
+							require("visibility").release(input)
+						end
 						releaseComboLocksForKey(key)
 						return
 					end

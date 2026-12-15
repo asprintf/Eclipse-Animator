@@ -13,7 +13,7 @@ function MeshScrub.new()
 end
 
 function MeshScrub:meshParticle()
-	local ok, emit = pcall(require, "eclipseEmit")
+	local ok, emit = pcall(require, "effectBridge")
 	return ok and emit and emit.MeshParticle or nil
 end
 

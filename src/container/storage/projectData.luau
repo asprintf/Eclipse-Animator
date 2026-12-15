@@ -845,7 +845,7 @@ local function schedule(delaySeconds)
 			retries += 1
 
 			if not ok and retries == 5 then
-				warn("Still retrying native storage: " .. tostring(saved))
+				warn("[Eclipse settings] Still retrying native storage: " .. tostring(saved))
 			end
 		end
 
@@ -910,7 +910,7 @@ function dataValue.shutdownInteractiveSettings()
 
 	local ok, err = pcall(dataValue.flushInteractiveSettings)
 	if not ok then
-		warn("Pending edits retained for reload: " .. tostring(err))
+		warn("[Eclipse settings] Pending edits retained for reload: " .. tostring(err))
 	end
 end
 

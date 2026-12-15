@@ -1129,6 +1129,12 @@ end
 function Widget:bind()
 	local refs = self.refs
 	self:connect(self.toggle.Activated, function()
+		if self.startFailed then
+			self.startFailed = false
+			self.hostRequested = false
+			self:refresh()
+			if not self.running then return end
+		end
 		self:setOpen(not self.open)
 	end)
 	self:connect(self.hideButton.Activated, function()
@@ -1188,7 +1194,7 @@ function Widget:bind()
 	end)
 	local nextLinkCheck = 0
 	self:connect(frameProbeSignal("eclipseFx:1175", runService.Heartbeat), function()
-		if self:shouldShow() ~= self.shown or self:hostActive() ~= self.running then self:refresh() end
+		if self:shouldShow() ~= self.shown or self:hostActive() ~= self.hostRequested then self:refresh() end
 		local now = os.clock()
 		if now < nextLinkCheck or not self.shown or self.linkScan then
 			return
@@ -1329,8 +1335,8 @@ function Widget:refresh()
 	local show = self:shouldShow()
 	local changed = show ~= self.shown
 	local running = self:hostActive()
-	local runtimeChanged = running ~= self.running
-	self.running = running
+	local runtimeChanged = running ~= self.hostRequested
+	self.hostRequested = running
 	self.shown = show
 	self.root.Visible = show
 	if self.effectsRow then
@@ -1347,9 +1353,12 @@ function Widget:refresh()
 	end
 	if runtimeChanged then
 		if running then
-			self.host:start()
-			if self.keyEditor then self.keyEditor.scrubSuspended = false end
+			self.running = self.host:start()
+			self.startFailed = not self.running
+			if self.keyEditor then self.keyEditor.scrubSuspended = not self.running end
 		else
+			self.running = false
+			self.startFailed = false
 			self.host:stop()
 		end
 		if self.keyEditor then self.keyEditor:refreshScrub() end
@@ -1359,7 +1368,7 @@ function Widget:refresh()
 end
 
 function Widget:windowHidden()
-	return not self.shown or self.hiddenAll
+	return not self.shown or self.hiddenAll or self.startFailed == true
 end
 
 function Widget:applyWindows(instant)

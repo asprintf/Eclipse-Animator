@@ -11,6 +11,9 @@ local runService = game:GetService("RunService")
 
 local configuration = require(script.Parent.Parent.Utility.configuration)
 local emitStyle = require(script.Parent.Parent.Utility.emitStyle)
+local effectsRoot = script:FindFirstAncestor("Effects")
+local effectBridge = require(effectsRoot.Parent.container.utility.effectBridge)
+local particles = require(effectsRoot.Parent.Part_Icles.Particles)
 
 local Preview = {}
 Preview.__index = Preview
@@ -47,7 +50,7 @@ function Preview.new(bar: Frame, context)
 	self.token = 0
 	self.repeating = false
 	self.isolated = false
-	self.restores = {}
+	self.nativePlays = setmetatable({}, { __mode = "k" })
 	self.trail = nil
 	self.active = false
 	self.pendingStatus = false
@@ -136,7 +139,7 @@ function Preview:collect(className: string, roots: { Instance }?): { Instance }
 	local seen = {}
 
 	local function include(instance: Instance)
-		if instance:IsA(className) and not seen[instance] then
+		if instance:IsA(className) and not seen[instance] and not effectBridge.IsRuntime(instance) then
 			seen[instance] = true
 			table.insert(found, instance)
 		end
@@ -162,13 +165,8 @@ function Preview:isBurst(emitter: ParticleEmitter): boolean
 end
 
 function Preview:restoreEmitters()
-	for emitter, enabled in self.restores do
-		if emitter.Parent then
-			emitter.Enabled = enabled
-		end
-	end
-
-	table.clear(self.restores)
+	for play in self.nativePlays do play:Cancel() end
+	table.clear(self.nativePlays)
 end
 
 function Preview:cancel()
@@ -177,58 +175,37 @@ function Preview:cancel()
 end
 
 function Preview:fire(emitter: ParticleEmitter, token: number)
-	if token ~= self.token or not emitter.Parent then
-		return
-	end
-
-	local duration = self:getEmitValue(emitter, "EmitDuration")
+	if token ~= self.token or not emitter.Parent or effectBridge.IsRuntime(emitter) then return false end
 	local count = math.max(math.round(self:getEmitValue(emitter, "EmitCount")), 0)
-
-	if duration > 0 then
-		if self.restores[emitter] == nil then
-			self.restores[emitter] = emitter.Enabled
-		end
-
-		emitter.Enabled = true
-
-		task.delay(duration, function()
-			if token == self.token and self.restores[emitter] ~= nil then
-				if emitter.Parent then
-					emitter.Enabled = self.restores[emitter]
-				end
-
-				self.restores[emitter] = nil
-			end
-		end)
-
-		return
+	local duration = self:getEmitValue(emitter, "EmitDuration")
+	local delay = self:getEmitValue(emitter, "EmitDelay")
+	if duration == 0 and delay == 0 and not emitter:GetAttribute("LockRoll")
+		and emitter:GetAttribute("TimeScale_Start") == nil and emitter:GetAttribute("TimeScale_End") == nil then
+		particles.burst(emitter, count)
+		return true
 	end
-
-	if count > 0 then
-		emitter:Emit(count)
-	end
+	local handle = effectBridge.Emit(emitter, {
+		nativePreview = {
+			count = count,
+			duration = duration,
+			delay = delay,
+		},
+	})
+	self.nativePlays[handle] = true
+	return true, handle
 end
 
-function Preview:emitInstances(emitters: { Instance }): number
-	local token = self.token
+function Preview:emitInstances(emitters: { Instance }, handles): number
 	local fired = 0
-
 	for _, emitter in emitters do
 		if emitter:IsA("ParticleEmitter") and self:isBurst(emitter) then
-			local delay = self:getEmitValue(emitter, "EmitDelay")
-
-			fired += 1
-
-			if delay > 0 then
-				task.delay(delay, function()
-					self:fire(emitter, token)
-				end)
-			else
-				self:fire(emitter, token)
+			local started, handle = self:fire(emitter, self.token)
+			if started then
+				if handle and handles then handles[handle] = true end
+				fired += 1
 			end
 		end
 	end
-
 	return fired
 end
 

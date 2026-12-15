@@ -194,8 +194,8 @@ function GraphModel.sample(self: any, track, frame)
 		self._sampleLoopEnd = loopEnd
 	end
 
-	local scalar =
-		curves.compile(self.Timeline:GetState().Keyframes[track.motor]).channels[track.channelId]
+	local compiled = curves.compile(self.Timeline:GetState().Keyframes[track.motor])
+	local scalar = (compiled.displayChannels or compiled.channels)[track.channelId]
 	if
 		scalar
 		and not curves.preservesRotation(scalar, frame / self.Timeline:GetState().FPS, loopEnd)
@@ -434,7 +434,7 @@ function GraphModel.tracks(self: any, motors)
 					or "x",
 				keys = {},
 			}
-			local authored = compiled.channels[id]
+			local authored = (compiled.displayChannels or compiled.channels)[id]
 			if authored then
 				for _, item in ipairs(authored) do
 					if item.point.Empty then
@@ -536,14 +536,18 @@ function GraphModel.prepareDisplay(self: any, track, freezeScale)
 	end
 
 	local function segment(a, b, depth)
-		local mid = (a.X + b.X) * 0.5
-		local value = self:sample(track, mid)
-		if depth < 5 and #points < 512 and math.abs(value - (a.Y + b.Y) * 0.5) > tolerance then
-			segment(a, Vector2.new(mid, value), depth + 1)
-			segment(Vector2.new(mid, value), b, depth + 1)
-		else
-			append(b.X, b.Y)
+		if depth < 5 and #points < 512 then
+			local mid = (a.X + b.X) * 0.5
+			local value = self:sample(track, mid)
+			if math.abs(value - (a.Y + b.Y) * 0.5) > tolerance then
+				local center = Vector2.new(mid, value)
+				segment(a, center, depth + 1)
+				segment(center, b, depth + 1)
+				return
+			end
 		end
+
+		append(b.X, b.Y)
 	end
 
 	if keys[1] then
@@ -674,8 +678,8 @@ end
 
 function GraphModel.handles(self: any, track, key)
 	local fps = self.Timeline:GetState().FPS
-	local channel =
-		curves.compile(self.Timeline:GetState().Keyframes[track.motor]).channels[track.channelId]
+	local compiled = curves.compile(self.Timeline:GetState().Keyframes[track.motor])
+	local channel = (compiled.displayChannels or compiled.channels)[track.channelId]
 	if channel and not curves.preservesRotation(channel, key.frame / fps) then
 		for index, point in ipairs(channel) do
 			if point.frame == key.frame then
@@ -771,7 +775,15 @@ function GraphModel._adopt(self: any, track)
 		state.Keyframes[track.motor] = bucket
 	end
 
-	if curves.compile(bucket).channels[track.channelId] then
+	local compiled = curves.compile(bucket)
+	if compiled.channels[track.channelId] then
+		local display = compiled.displayChannels and compiled.displayChannels[track.channelId]
+		if display and display ~= compiled.channels[track.channelId] then
+			for _, row in ipairs(display) do
+				row.key.GraphCurves[track.channelId] = row.point
+			end
+			curves.invalidate(bucket)
+		end
 		return
 	end
 
@@ -981,6 +993,13 @@ function GraphModel._touch(self: any, tx)
 	tx.changed = true
 	for _, item in ipairs(tx.items) do
 		item.track.plotDirty = true
+		local bucket = self.Timeline:GetState().Keyframes[item.track.motor]
+		local key = bucket and bucket[item.key.frame]
+		local point = key and key.GraphCurves and key.GraphCurves[item.track.channelId]
+		if point and not point.Empty and item.track.channelId:sub(1, 6) ~= "scale_" then
+			point.poseEdit = true
+			point.recordedRotation = nil
+		end
 	end
 
 	for motor in pairs(tx.before) do
@@ -1467,6 +1486,10 @@ function GraphModel.insert(self: any, track, frame, value)
 	key.GraphCurves[track.channelId] = existing
 	key.GraphCurves[track.channelId].Value = value
 	key.GraphCurves[track.channelId].Empty = nil
+	if track.channelId:sub(1, 6) ~= "scale_" then
+		existing.poseEdit = true
+		existing.recordedRotation = nil
+	end
 	self:_touch(tx)
 	return self:commit(tx)
 end
@@ -2012,6 +2035,7 @@ function GraphModel.paste(self: any, clipboard, atFrame)
 		})
 	end
 
+	tx.items = pasted
 	self:_touch(tx)
 	self:commit(tx)
 	return true, pasted

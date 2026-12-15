@@ -81,8 +81,17 @@ function values.size(key)
 	return result
 end
 
-function values.components(key)
+function values.components(key, rawPose)
 	local pose = values.pose(key)
+	if not rawPose and state.Timeline and key.Motor and key.Time then
+		local raw = state.Timeline:GetState()
+		local bucket = raw.Keyframes[key.Motor]
+		if bucket and bucket[key.Frame] == key and graphCurves.compile(bucket).hasPoseEdits then
+			pose = graphCurves.cframe(
+				policy.activeBucket(bucket), key.Time, pose, key.Motor, nil, raw.DefaultPose[key.Motor], true
+			)
+		end
+	end
 	local x, y, z = pose:ToEulerAnglesXYZ()
 	return {
 		Position = { pose.X, pose.Y, pose.Z },
@@ -165,7 +174,7 @@ function values.edit(keys, group, axis, value)
 			raw._motorHasScale[key.Motor] = nil
 		else
 			local old = values.pose(key)
-			local numbers = values.components(key)
+			local numbers = values.components(key, true)
 			if all then
 				numbers[group] = table.clone(value)
 			else

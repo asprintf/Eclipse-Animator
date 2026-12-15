@@ -34,12 +34,8 @@ local function usableCFrame(value)
 		return false
 	end
 
-	for index, number in { value:GetComponents() } do
+	for _, number in { value:GetComponents() } do
 		if number ~= number or math.abs(number) == math.huge then
-			return false
-		end
-
-		if index <= 3 and math.abs(number) > 1e6 then
 			return false
 		end
 	end

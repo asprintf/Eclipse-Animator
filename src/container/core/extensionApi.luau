@@ -718,6 +718,7 @@ local function perform(action, request)
 			end
 			while index <= #steps do
 				if addsObject(steps[index]) then
+					-- Rebuild before the next edit so newly added tracks can be resolved.
 					require("project").batchStructure(function()
 						repeat
 							runStep(index)

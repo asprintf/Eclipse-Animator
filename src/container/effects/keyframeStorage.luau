@@ -24,7 +24,7 @@ local loadIssues = {}
 
 function storage.noteIssue(kind, detail)
 	table.insert(loadIssues, { kind = kind, detail = tostring(detail) })
-	warn(tostring(detail))
+	warn("[Eclipse] " .. tostring(detail))
 end
 
 function storage.loadIssues()
@@ -1719,7 +1719,7 @@ function storage.read(
 			if restored then
 				part = control or part
 			else
-				warn("Saved control could not be restored: " .. tostring(control))
+				warn("[Eclipse] Saved control could not be restored: " .. tostring(control))
 			end
 		end
 
@@ -1798,7 +1798,7 @@ function storage.read(
 
 		if #names > 0 then
 			warn(
-				rig.Name
+				"[Eclipse] " .. rig.Name
 					.. ": kept saved keys for missing objects or joints ("
 					.. table.concat(names, ", ")
 					.. "). They stay in the project and reload when the objects are restored."

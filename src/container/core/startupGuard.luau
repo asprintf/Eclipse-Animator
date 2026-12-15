@@ -8,7 +8,7 @@ function startupGuard.run(name, callback, ...)
 	if not result[1] then
 		table.insert(failures, name)
 		warn(
-			name
+			"[Eclipse startup] " .. name
 				.. " could not start. The rest of Eclipse keeps working.\n"
 				.. tostring(result[2])
 		)

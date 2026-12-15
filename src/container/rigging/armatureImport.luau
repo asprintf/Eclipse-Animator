@@ -436,6 +436,7 @@ local function bindAnchors(arm, rig)
 		return
 	end
 
+	require("boneIk").invalidateCache(rig)
 	if arm:FindFirstChild("EclipseArmatureGraph") then
 		armatureConverter.attach(arm, rig)
 		return
@@ -1265,7 +1266,7 @@ local function importData(data, target)
 			.. " solver bones). "
 		if #diagnostics > 0 then
 			notification.show("ARMATURE IMPORT NOTES", linked .. diagnostics[1])
-			warn(table.concat(diagnostics, "\n"))
+			warn("[Eclipse Armature] " .. table.concat(diagnostics, "\n"))
 		else
 			notification.show("ARMATURE ADDED", linked .. "Linked to " .. rigRoot.Name .. ".")
 		end

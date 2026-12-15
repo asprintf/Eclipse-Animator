@@ -562,7 +562,7 @@ function tool.new(refs, name, title, size, dockable, onClose, options)
 		end
 
 		if not notified then
-			warn("Tool close: " .. tostring(closeError))
+			warn("[Eclipse] Tool close: " .. tostring(closeError))
 		end
 	end
 

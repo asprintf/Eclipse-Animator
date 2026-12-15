@@ -409,6 +409,38 @@ local function import(refs, bindings, take, options, budget)
 		end
 	end
 
+	local function createKey(motor, frame, value, scale)
+		local key = {
+			Frame = frame,
+			Time = frame / raw.FPS,
+			Motor = motor,
+			Part = motor.Part1,
+			C0 = value,
+			Position = value.Position,
+			Rotation = value.Rotation,
+			Parented = true,
+			EasingStyle = "Linear",
+			EasingDirection = "In",
+			HandleType = "Vector",
+			Template = refs.TrackContainer,
+			SanitizeName = refs.State.UIHelpers.SanitizeName,
+			BlenderSource = true,
+		}
+		if scale then
+			key.WholePoseScale = scale
+			key.Channels = {}
+			for id, number in timeline:DecomposeC0(value) do
+				key.Channels[id] = { Value = number }
+			end
+
+			for id, number in key.WholePoseScale do
+				key.Channels[id] = { Value = number }
+			end
+		end
+		return key
+	end
+
+	local sparseTake = not take.baked and (take.keys or take.trackKeys)
 	local last = -1
 	for _, sample in take.frames do
 		budget()
@@ -426,39 +458,14 @@ local function import(refs, bindings, take, options, budget)
 				after[motor] = {}
 			end
 
-			after[motor][frame] = {
-				Frame = frame,
-				Time = frame / raw.FPS,
-				Motor = motor,
-				Part = motor.Part1,
-				C0 = value,
-				Position = value.Position,
-				Rotation = value.Rotation,
-				Parented = true,
-				EasingStyle = "Linear",
-				EasingDirection = "In",
-				HandleType = "Vector",
-				Template = refs.TrackContainer,
-				SanitizeName = refs.State.UIHelpers.SanitizeName,
-				BlenderSource = true,
-			}
 			local scale = scales[motor]
-			if scale then
-				local key = after[motor][frame]
-				key.WholePoseScale = { scale_x = scale.X, scale_y = scale.Y, scale_z = scale.Z }
-				key.Channels = {}
-				for id, number in timeline:DecomposeC0(value) do
-					key.Channels[id] = { Value = number }
-				end
-
-				for id, number in key.WholePoseScale do
-					key.Channels[id] = { Value = number }
-				end
-			end
+			local size = scale and { scale_x = scale.X, scale_y = scale.Y, scale_z = scale.Z }
+			after[motor][frame] = sparseTake and { C0 = value, WholePoseScale = size }
+				or createKey(motor, frame, value, size)
 		end
 	end
 
-	if not take.baked and (take.keys or take.trackKeys) then
+	if sparseTake then
 		for id, entry in bindings do
 			local plan = entry.rigidR6
 			local times = plan and sourceKeyTimes(plan, take.curves and take.curves[id], budget)
@@ -497,14 +504,15 @@ local function import(refs, bindings, take, options, budget)
 				end
 
 				local previousFrame = -1
-				for index, frame in authored do
+				for _, frame in authored do
+					budget()
 					assert(
 						codec.number(frame, 0, 20000) and frame > previousFrame and dense[frame],
 						"invalid authored keyframe"
 					)
 					previousFrame = frame
 					local key = dense[frame]
-					sparse[frame] = key
+					sparse[frame] = createKey(motor, frame, key.C0, key.WholePoseScale)
 				end
 
 				blenderCurve.attach(

@@ -64,7 +64,7 @@ end
 local function copyChildren(from, to)
 	local copy = assert(from:Clone(), "Unable to copy FX scene")
 	local ok, message = xpcall(function()
-		require("eclipseEmit").MeshParticle.restoreTree(copy)
+		require("effectBridge").MeshParticle.restoreTree(copy)
 		for _, child in copy:GetChildren() do
 			child.Parent = to
 		end

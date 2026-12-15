@@ -265,6 +265,7 @@ function PreviewClip.new(rig, sequence)
 	local self = setmetatable({
 		rig = rig,
 		duration = duration,
+		looped = sequence.Loop,
 		bindings = {},
 		byPart = {},
 		pose = originalPose,
@@ -327,7 +328,9 @@ function PreviewClip:seek(time)
 	if self.closed then return end
 	assert(finite(time), "Preview time must be a finite number of seconds.")
 	time = math.clamp(time, 0, self.duration)
-	if self.quantum then time = math.floor(time / self.quantum + 1e-7) * self.quantum end
+	if self.quantum and (self.looped or time < self.duration) then
+		time = math.floor(time / self.quantum + 1e-7) * self.quantum
+	end
 	local moved = self:followPlacement()
 	if self.applied and self.time == time and not moved then return end
 	if not self.applied then
@@ -395,24 +398,31 @@ function PreviewClip:close()
 				joint:SetAttribute("EclipseAnimatorDefaultC0", nil)
 			end
 		end
-		nativeJoints.flush(self.rig)
+	end
+	nativeJoints.release(self.rig)
+	if self.applied then
 		rigPose.restore(self.rig, self.pose)
 		rigPose.releaseBonds(self.rig)
 	end
 	if self.onClosed then self.onClosed() end
 end
 
+local endHold = 0.5
+
 function PreviewClip.clock()
-	local clock = { clips = {}, elapsed = 0, duration = 0 }
+	local clock = { clips = {}, elapsed = 0, replayTime = 0, duration = 0 }
 	function clock:clear()
 		if self.connection then self.connection:Disconnect(); self.connection = nil end
 		table.clear(self.clips)
-		self.elapsed, self.duration = 0, 0
+		self.elapsed, self.replayTime, self.duration = 0, 0, 0
 	end
 	function clock:advance(dt)
 		if not finite(dt) or dt <= 0 or self.duration == 0 then return end
 		self.elapsed = (self.elapsed + dt) % self.duration
-		for clip in self.clips do clip:seek(self.elapsed) end
+		self.replayTime = (self.replayTime + dt) % (self.duration + endHold)
+		for clip in self.clips do
+			clip:seek(if clip.looped then self.elapsed else self.replayTime)
+		end
 	end
 	function clock:restart(clips)
 		self:clear()

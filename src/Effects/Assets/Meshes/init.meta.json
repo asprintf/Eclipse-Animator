@@ -1,11 +1,11 @@
 {
   "properties": {
+    "SourceAssetId": 127023904578845.0,
     "ExplorerIconContent": {
       "Content": "None"
     },
     "SerializedOverrides": {
       "BinaryString": ""
-    },
-    "SourceAssetId": 127023904578845.0
+    }
   }
 }

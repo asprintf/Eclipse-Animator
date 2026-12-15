@@ -17,13 +17,53 @@ local ownedValue = "EclipseCameraOwned"
 local leaseValue = "EclipseCameraLease"
 local fovValue = "EclipseCameraFOVBeforeControl"
 local fovMode = "EclipseCameraFOVModeBeforeControl"
+local previewFrame = "EclipseCameraFrameBeforePreview"
+local previewFocus = "EclipseCameraFocusBeforePreview"
 
-local function leaseFor(camera, create)
+function recovery.captureView(camera)
+	camera:SetAttribute(previewFrame, camera.CFrame)
+	camera:SetAttribute(previewFocus, camera.Focus)
+end
+
+local function validFrame(frame)
+	if typeof(frame) ~= "CFrame" then
+		return false
+	end
+	for _, value in { frame:GetComponents() } do
+		if not (math.abs(value) < math.huge) then
+			return false
+		end
+	end
+	return true
+end
+
+function recovery.releaseView(camera, restored)
+	local frame = camera:GetAttribute(previewFrame)
+	local focus = camera:GetAttribute(previewFocus)
+	if frame == nil and focus == nil then
+		return
+	end
+	if
+		not restored
+		and camera.Parent
+		and camera.CameraType == Enum.CameraType.Scriptable
+		and camera:GetAttribute(ownedValue) == true
+		and validFrame(frame)
+		and validFrame(focus)
+	then
+		camera.CFrame, camera.Focus = frame, focus
+	end
+	camera:SetAttribute(previewFrame, nil)
+	camera:SetAttribute(previewFocus, nil)
+end
+
+local function leaseFor(camera, create, folderName)
+	folderName = folderName or "EclipseCameraLeases"
 	local core = game:GetService("CoreGui")
-	local folder = core:FindFirstChild("EclipseCameraLeases")
+	local folder = core:FindFirstChild(folderName)
 	if not folder and create then
 		folder = Instance.new("Folder")
-		folder.Name = "EclipseCameraLeases"
+		folder.Name = folderName
 		folder.Archivable = false
 		folder.Parent = core
 	end
@@ -43,6 +83,66 @@ local function leaseFor(camera, create)
 	end
 end
 
+local function discardLease(lease)
+	local folder = lease.Parent
+	lease:Destroy()
+	if folder and #folder:GetChildren() == 0 then
+		folder:Destroy()
+	end
+end
+
+local projections = {}
+local projectionLeases = "EclipseProjectionLeases"
+local projectedFov = "EclipseNavigationProjectedFOV"
+local originalFov = "EclipseNavigationPreviousFOV"
+local originalFrame = "EclipseNavigationPreviousFrame"
+local originalFocus = "EclipseNavigationPreviousFocus"
+
+local function restoreProjection(camera)
+	local expected = camera:GetAttribute(projectedFov)
+	if expected == nil or leaseFor(camera, false, projectionLeases) then
+		return false
+	end
+	local fov = camera:GetAttribute(originalFov)
+	local frame = camera:GetAttribute(originalFrame)
+	local focus = camera:GetAttribute(originalFocus)
+	local restore = camera.Parent ~= nil
+		and (camera.CameraType ~= Enum.CameraType.Scriptable or recovery.owns(camera))
+		and typeof(expected) == "number" and math.abs(camera.FieldOfView - expected) < 0.01
+		and typeof(fov) == "number" and fov >= 1 and fov <= 120
+		and validFrame(frame) and validFrame(focus)
+	if restore then
+		camera.FieldOfView = fov
+		camera.CFrame, camera.Focus = frame, focus
+	end
+	camera:SetAttribute(projectedFov, nil)
+	camera:SetAttribute(originalFov, nil)
+	camera:SetAttribute(originalFrame, nil)
+	camera:SetAttribute(originalFocus, nil)
+	return restore
+end
+
+function recovery.beginProjection(camera, fov)
+	if leaseFor(camera, false, projectionLeases) then
+		return nil
+	end
+	local lease = leaseFor(camera, true, projectionLeases)
+	camera:SetAttribute(originalFov, camera.FieldOfView)
+	camera:SetAttribute(originalFrame, camera.CFrame)
+	camera:SetAttribute(originalFocus, camera.Focus)
+	camera:SetAttribute(projectedFov, fov)
+	local function release()
+		if projections[camera] ~= release then
+			return
+		end
+		projections[camera] = nil
+		discardLease(lease)
+		restoreProjection(camera)
+	end
+	projections[camera] = release
+	return release
+end
+
 local unload
 local poses = setmetatable({}, { __mode = "k" })
 local joints = setmetatable({}, { __mode = "k" })
@@ -53,10 +153,6 @@ function recovery.restingCameraType(kind)
 	local editing = not game:GetService("RunService"):IsRunning()
 	if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.CameraType then
 		return editing and Enum.CameraType.Fixed or Enum.CameraType.Custom
-	end
-
-	if editing and (kind == Enum.CameraType.Custom or kind == Enum.CameraType.Scriptable) then
-		return Enum.CameraType.Fixed
 	end
 
 	return kind
@@ -261,6 +357,7 @@ local function restore(camera, expected)
 		return false
 	end
 
+	recovery.releaseView(camera)
 	if camera.Parent and camera.CameraType == Enum.CameraType.Scriptable then
 		camera.CameraType = recovery.restingCameraType(
 			cameraType(lease and lease:GetAttribute("Before") or camera:GetAttribute(typeValue))
@@ -284,11 +381,7 @@ local function restore(camera, expected)
 	camera:SetAttribute(typeValue, nil)
 	camera:SetAttribute(leaseValue, nil)
 	if lease then
-		local folder = lease.Parent
-		lease:Destroy()
-		if #folder:GetChildren() == 0 then
-			folder:Destroy()
-		end
+		discardLease(lease)
 	end
 
 	return true
@@ -435,7 +528,8 @@ function recovery.recover(scope, localOnly)
 			continue
 		end
 
-		if restore(object) then
+		local recovered = restore(object)
+		if restoreProjection(object) or recovered then
 			restored += 1
 		elseif legacy and object.CameraType == Enum.CameraType.Scriptable then
 			object.CameraType = recovery.restingCameraType(nil)
@@ -515,6 +609,10 @@ function recovery.cleanup()
 	for camera, entry in cameras do
 		restore(camera, entry.token)
 		cameras[camera] = nil
+	end
+
+	for _, release in projections do
+		release()
 	end
 
 	for object in roots do
@@ -1873,7 +1971,7 @@ function recovery.checkpoint()
 			.. "\nExisting recovery copies were kept. Use Save in Eclipse, then save the Studio place. Automatic recovery will retry."
 		if not session.stopped then
 			if not session.warned then
-				warn(tostring(result))
+				warn("[Eclipse recovery] " .. tostring(result))
 			end
 			session.warned = true
 			require("notification").show("RECOVERY COPY NOT SAVED", session.status, nil, "recoveryFailure")
@@ -1938,7 +2036,7 @@ function recovery.openAutosaves()
 			rows, errors = found, issues
 		else
 			errors = 1
-			warn(tostring(found))
+			warn("[Eclipse recovery] " .. tostring(found))
 		end
 	else
 		status.Text = session.status
@@ -2096,7 +2194,7 @@ function recovery.initAutosave(refs)
 		session.due = math.huge
 		session.status =
 			"Recovery copies could not be opened in this place. Save the project and the Studio place manually."
-		warn(tostring(journal))
+		warn("[Eclipse recovery] " .. tostring(journal))
 	end
 
 	local unsubscribe = require("history").subscribe(function()
@@ -2134,7 +2232,7 @@ function recovery.initAutosave(refs)
 		style.idle()
 	end)
 	if not styled then
-		warn(tostring(issue))
+		warn("[Eclipse recovery] " .. tostring(issue))
 	end
 
 	function session.stop()

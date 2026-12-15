@@ -188,7 +188,7 @@ local function unreference(value, state)
 	if value.propertyRig or value.propertyOwner then
 		local owner = assert(
 			value.propertyOwner and resolveObject(value.propertyOwner, state)
-				or paths.resolve(scope(state), value.propertyRig),
+				or value.propertyRig and paths.resolve(scope(state), value.propertyRig),
 			"Waiting for shared property owner"
 		)
 		return value.property and propertiesModule.enable(owner, value.property, true).Part1
@@ -589,16 +589,26 @@ function scene.prepare(state, value)
 		assert(type(entry.id) == "string" and not used[entry.id], "Duplicate Live rig")
 		used[entry.id] = true
 		local rig = entry.object and resolveObject(entry.object, state)
-			or paths.resolve(scope(state), entry.path)
-		if rig then
-			rig = require("rigPreview").localize(rig)
-		end
-
+			or entry.path and paths.resolve(scope(state), entry.path)
 		if not rig or rigId(rig, state) ~= entry.id then
 			rig = sharedRig(entry.id)
 		end
 
 		assert(rig and rig.Parent, "Waiting for shared rig " .. entry.id)
+		if rig:IsA("Model") then
+			local effect = rig:GetAttribute("EclipseEffectObject") == 1
+			local kind = rig:GetAttribute("EffectKind")
+			if effect and not kind or not effect and kind == "Impact Frames" then
+				error("Waiting for shared effect metadata", 0)
+			end
+			if not effect then
+				for _, row in entry.itemProperties and entry.itemProperties.tracks or {} do
+					if row.id == "Image" then
+						error("Waiting for shared impact frames", 0)
+					end
+				end
+			end
+		end
 		rig = require("rigPreview").localize(rig)
 		local available = motors(rig, state.Timeline:GetState())
 		for _, control in entry.r6Controls or {} do

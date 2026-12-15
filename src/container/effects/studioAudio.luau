@@ -42,8 +42,15 @@ function audio.preload(sounds, isCurrent, timeout)
 	end
 
 	local done, failure = false, nil
+	local fetched, failedAsset = false, nil
 	task.spawn(function()
-		local ok, err = pcall(contentProvider.PreloadAsync, contentProvider, sounds)
+		local ok, err = pcall(contentProvider.PreloadAsync, contentProvider, sounds, function(asset, status)
+			if status == Enum.AssetFetchStatus.Success then
+				fetched = true
+			else
+				failedAsset = asset
+			end
+		end)
 		if not ok then
 			failure = err
 		end
@@ -63,21 +70,18 @@ function audio.preload(sounds, isCurrent, timeout)
 		warn("couldnt preload audio: " .. tostring(failure))
 		return false
 	end
+	if failedAsset then
+		warn("couldnt preload audio " .. tostring(failedAsset))
+		return false
+	end
 
-	local function allLoaded()
+	if done and fetched then
 		for _, sound in sounds do
-			if not sound.IsLoaded then
-				return false
+			while not sound.IsLoaded and isCurrent() and os.clock() < deadline do
+				task.wait()
 			end
 		end
-
-		return true
 	end
-
-	while not allLoaded() and isCurrent() and os.clock() < deadline do
-		task.wait()
-	end
-
 	if not isCurrent() then
 		return false
 	end
