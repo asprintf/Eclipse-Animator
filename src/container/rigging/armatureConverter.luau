@@ -5,6 +5,7 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 local armatureData = require("chunkStore")
 local httpService = game:GetService("HttpService")
 local binding = require("binding")
+local m = require("m")
 local geometryModule = require("distance")
 local visibilityModule = require("armatureVisibility")
 local runtime = require("armatureRuntime")
@@ -51,6 +52,19 @@ local function storeRest(reference, target, plan)
 	end
 end
 
+local function bindOffset(arm, plan, bone, rest, target)
+	local world = plan.restWorlds[target]
+	if target:IsA("Bone") and arm:GetAttribute("EclipseAffineBoneBind") == true then
+		local matrix = m.mul(m.fromCFrame(plan.frame), m.translationScaled(m.read(bone.rest_matrix), plan.scale))
+		if (m.scale(matrix) - Vector3.one).Magnitude > 1e-5 then
+			local position = m.vector(m.inverse(matrix), world.Position - m.position(matrix))
+			local rotation = m.toCFrame(matrix).Rotation:Inverse() * world.Rotation
+			return CFrame.new(position) * rotation
+		end
+	end
+	return rest:Inverse() * world
+end
+
 function converter.build(data, rig)
 	local plan = binding.plan(data, rig)
 	local visibility = visibilityModule.classify(data)
@@ -58,6 +72,7 @@ function converter.build(data, rig)
 	arm.Name = "Armature"
 	arm:SetAttribute("EclipseArmature", true)
 	arm:SetAttribute("EclipseArmatureVersion", 4)
+	arm:SetAttribute("EclipseAffineBoneBind", true)
 	arm:SetAttribute("EclipseArmatureFit", plan.frame)
 	arm:SetAttribute("EclipseArmatureScale", plan.scale)
 	arm:SetAttribute("EclipseArmatureFitError", plan.errorDistance)
@@ -149,7 +164,7 @@ function converter.build(data, rig)
 				storeRest(target, first, plan)
 				anchor:SetAttribute(
 					"EclipseArmatureBindOffset",
-					rest:Inverse() * plan.restWorlds[first]
+					bindOffset(arm, plan, bone, rest, first)
 				)
 				if #entry.targets > 1 then
 					local copies = Instance.new("Folder")
@@ -157,7 +172,7 @@ function converter.build(data, rig)
 					for index, object in entry.targets do
 						local ref = Instance.new("ObjectValue")
 						ref.Name, ref.Value, ref.Parent = tostring(index), object, copies
-						ref:SetAttribute("BindOffset", rest:Inverse() * plan.restWorlds[object])
+						ref:SetAttribute("BindOffset", bindOffset(arm, plan, entry.data, rest, object))
 						storeRest(ref, object, plan)
 					end
 				end
@@ -264,7 +279,7 @@ function converter.attach(arm, rig, data)
 					storeRest(target, entry.targets[1], plan)
 					anchor:SetAttribute(
 						"EclipseArmatureBindOffset",
-						rest:Inverse() * plan.restWorlds[entry.targets[1]]
+						bindOffset(arm, plan, entry.data, rest, entry.targets[1])
 					)
 					if #entry.targets > 1 then
 						copies = Instance.new("Folder")
@@ -272,7 +287,7 @@ function converter.attach(arm, rig, data)
 						for index, object in entry.targets do
 							local ref = Instance.new("ObjectValue")
 							ref.Name, ref.Value, ref.Parent = tostring(index), object, copies
-							ref:SetAttribute("BindOffset", rest:Inverse() * plan.restWorlds[object])
+							ref:SetAttribute("BindOffset", bindOffset(arm, plan, entry.data, rest, object))
 							storeRest(ref, object, plan)
 						end
 					end

@@ -71,7 +71,7 @@ end
 local textService = game:GetService("TextService")
 local savedLabels = setmetatable({}, { __mode = "k" })
 
-local function fitSavedLabel(label, fullText)
+local function fitSavedLabel(label, fullText, suffix)
 	local data = savedLabels[label]
 	if not data then
 		data = { full = label.Text, displayed = label.Text, revision = 0 }
@@ -89,7 +89,7 @@ local function fitSavedLabel(label, fullText)
 		end
 	end
 	if fullText ~= nil then
-		data.full, data.displayed = fullText, fullText
+		data.full, data.displayed, data.suffix = fullText, fullText, suffix
 		label.Text = fullText
 	end
 	data.revision += 1
@@ -102,7 +102,7 @@ local function fitSavedLabel(label, fullText)
 			if label.Text ~= data.displayed then
 				data.full = label.Text
 			end
-			local revision, full = data.revision, data.full
+			local revision, full, tail = data.revision, data.full, data.suffix or ""
 			local scale, ancestor = 1, label
 			while ancestor do
 				for _, child in ancestor:GetChildren() do
@@ -123,23 +123,25 @@ local function fitSavedLabel(label, fullText)
 				if measure(full) <= width then
 					return full
 				end
-				if measure("...") > width then
-					return ""
+				local ending = "..." .. tail
+				if measure(ending) > width then
+					return tail ~= "" and measure(tail) <= width and tail or ""
 				end
+				local title = full:sub(1, #full - #tail)
 				local ends = { 0 }
-				for _, last in utf8.graphemes(full) do
+				for _, last in utf8.graphemes(title) do
 					table.insert(ends, last)
 				end
 				local low, high = 1, #ends
 				while low < high do
 					local mid = math.ceil((low + high) / 2)
-					if measure((full:sub(1, ends[mid]):gsub("%s+$", "")) .. "...") <= width then
+					if measure((title:sub(1, ends[mid]):gsub("%s+$", "")) .. ending) <= width then
 						low = mid
 					else
 						high = mid - 1
 					end
 				end
-				return (full:sub(1, ends[low]):gsub("%s+$", "")) .. "..."
+				return (title:sub(1, ends[low]):gsub("%s+$", "")) .. ending
 			end)
 			params:Destroy()
 			if not label.Parent then
@@ -163,15 +165,9 @@ end
 local function layoutSavedRow(row)
 	local label = row:FindFirstChild("Title") or row:FindFirstChild("Name")
 	local remove = row:FindFirstChild("DeleteSaved")
-	local toggle = row:FindFirstChild("VariantsToggle")
 	local reserved = 6
-	local removeLeft = remove and (-remove.Position.X.Offset + remove.Size.X.Offset * remove.AnchorPoint.X) or 25
-	if toggle and toggle.Visible then
-		local inset = remove and remove.Visible and removeLeft + 1 or 0
-		toggle.Position = UDim2.new(1, -inset, toggle.Position.Y.Scale, toggle.Position.Y.Offset)
-		reserved = inset + toggle.Size.X.Offset + 4
-	elseif remove and remove.Visible then
-		reserved = removeLeft + 4
+	if remove and remove.Visible then
+		reserved = -remove.Position.X.Offset + remove.Size.X.Offset * remove.AnchorPoint.X + 4
 	end
 	if label and label:IsA("TextLabel") then
 		label.TextWrapped = false
@@ -211,9 +207,9 @@ function AnimationList.attachDelete(row, selected, offset)
 	return button
 end
 
-local function importButton(template, kind, image)
+local function actionButton(template, name, text, image, attribute)
 	local button = Instance.new("TextButton")
-	button.Name = "Import" .. kind
+	button.Name = name
 	button.Text = ""
 	button.Size = UDim2.new(1, 0, 0, 24)
 	button.BackgroundColor3 = template.BackgroundColor3
@@ -222,7 +218,7 @@ local function importButton(template, kind, image)
 	button.ZIndex = template.ZIndex
 	button:SetAttribute("ThemeBg", "MenuSel")
 	button:SetAttribute("ThemeShade", -0.15)
-	button:SetAttribute("EclipseAnimationImport", true)
+	button:SetAttribute(attribute, true)
 	local corner = template:FindFirstChildOfClass("UICorner"):Clone()
 	corner.Parent = button
 	local outline = template:FindFirstChildOfClass("UIStroke"):Clone()
@@ -241,7 +237,7 @@ local function importButton(template, kind, image)
 	icon.Parent = button
 	local label = Instance.new("TextLabel")
 	label.Name = "Name"
-	label.Text = kind .. "..."
+	label.Text = text
 	label.Position = UDim2.fromOffset(29, 0)
 	label.Size = UDim2.new(1, -35, 1, 0)
 	label.BackgroundTransparency = 1
@@ -257,7 +253,6 @@ local function importButton(template, kind, image)
 end
 
 local previewed = setmetatable({}, { __mode = "k" })
-local variantButtons = setmetatable({}, { __mode = "k" })
 
 AnimationList.__index = AnimationList
 
@@ -284,9 +279,6 @@ function AnimationList.setPreview(button, active, animation)
 	end
 
 	theme.applyTree(button)
-	for child, value in variantButtons[button] or {} do
-		AnimationList.setPreview(child, active and value == animation, value)
-	end
 end
 
 local function disconnectAll(connections)
@@ -297,13 +289,14 @@ local function disconnectAll(connections)
 	table.clear(connections)
 end
 
-function AnimationList.new(template, container, onActivate, buttons, bounds)
+function AnimationList.new(template, container, onActivate, buttons)
 	for _, child in container:GetChildren() do
 		if
 			child ~= template
 			and (
 				child:GetAttribute("EclipseAnimationRow") == true
 				or child:GetAttribute("EclipseAnimationImport") == true
+				or child:GetAttribute("EclipseAnimationCycle") == true
 			)
 		then
 			child:Destroy()
@@ -314,7 +307,6 @@ function AnimationList.new(template, container, onActivate, buttons, bounds)
 		template = template,
 		templateLabel = template:FindFirstChild("Name"),
 		lifetimeConnections = {},
-		bounds = bounds or container,
 		container = container,
 		onActivate = onActivate,
 		buttons = buttons,
@@ -334,7 +326,7 @@ function AnimationList.new(template, container, onActivate, buttons, bounds)
 		}
 	do
 		local kind = entry[1]
-		local button = importButton(template, kind, entry[2])
+		local button = actionButton(template, "Import" .. kind, kind .. "...", entry[2], "EclipseAnimationImport")
 		button.Visible = false
 		button.LayoutOrder = -10 + index
 		button.Parent = container
@@ -392,15 +384,44 @@ function AnimationList:queueRefresh()
 	end)
 end
 
+local function selectVariant(row, index)
+	row.index = index
+	row.selected = index and row.animations[index]
+	local suffix = index and (" | " .. index .. "/" .. #row.animations) or ""
+	local text = row.base .. suffix
+	if row.text ~= text then
+		row.text = text
+		fitSavedLabel(row.button:FindFirstChild("Name"), text, suffix)
+	end
+end
+
+function AnimationList:activate(animation, cycle)
+	local item = self.byAnimation[animation]
+	if not item or not self:isLive() or not self.rig or not animation.Parent then
+		return
+	end
+	if AnimationList.isProjectComponent(animation) or (cycle and item.name ~= animation.Name) then
+		return
+	end
+	local saves = self.rig:FindFirstChild("AnimSaves")
+	local linked = saves and saves:IsA("ObjectValue") and saves.Value
+	if animation.Parent ~= saves and animation.Parent ~= linked then
+		return
+	end
+	if item.group then
+		selectVariant(item.group, item.index)
+	end
+	local open = not cycle and AnimationList.isPreview(item.button, animation)
+	self.onActivate(self.rig, animation, item.button, open and "open" or "preview")
+end
+
 function AnimationList:refresh()
 	if not self:isLive() then
 		return
 	end
 
-	local opened = self.pickerRow and self.pickerRow.base
-	self:closeVariants()
 	disconnectAll(self.saveConnections)
-	local animations, seenNames = {}, {}
+	local animations, seen = {}, {}
 	local rig = self.rig
 	for _, button in self.importButtons do
 		button.Visible = rig ~= nil and not self.multi
@@ -474,8 +495,8 @@ function AnimationList:refresh()
 						self:queueRefresh()
 					end)
 				)
-				if not seenNames[animation] then
-					seenNames[animation] = true
+				if not seen[animation] then
+					seen[animation] = true
 					table.insert(animations, animation)
 				end
 			end
@@ -501,324 +522,102 @@ function AnimationList:refresh()
 		table.insert(group, animation)
 	end
 
-	local present = {}
 	table.clear(self.buttons)
-	table.clear(self.byAnimation)
-	for order, group in ipairs(groupOrder) do
-		table.sort(group, function(a, b)
-			local x, y = suffixes[a], suffixes[b]
-			return x[1] == y[1] and x[2] < y[2] or x[1] < y[1]
-		end)
-		local base = bases[group[1]]
-		present[base] = true
-		local row = self.groupRows[base]
-		if not row then
-			local button = self.template:Clone()
-			button:SetAttribute("EclipseAnimationRow", true)
-			button.Visible = true
-			button.Parent = self.container
-			row = { button = button }
-			self.groupRows[base] = row
-			row.delete = AnimationList.attachDelete(button, function()
-				return row.selected
-			end)
-			button.MouseButton1Click:Connect(function()
-				if self.rig ~= rig then
-					return
-				end
-
-				self:activateRow(row)
-			end)
+	for animation, item in self.byAnimation do
+		if not seen[animation] then
+			item.button:Destroy()
+			self.byAnimation[animation] = nil
 		end
-
-		row.animations = group
-		row.base = base
-		row.rig = rig
-		row.selected = table.find(group, row.selected) and row.selected or group[1]
-		row.button.Name = base
-		row.button.LayoutOrder = order
-		if not row.toggle then
-			local toggle = Instance.new("TextButton")
-			toggle.Name = "VariantsToggle"
-			toggle.Text = ""
-			toggle.BackgroundTransparency = 1
-			toggle.AutoButtonColor = true
-			toggle.AnchorPoint = Vector2.new(1, 0)
-			toggle.Position = UDim2.new(1, 0, 0, 0)
-			toggle.Size = UDim2.new(0, 18, 1, 0)
-			toggle.ZIndex = row.button.ZIndex + 5
-			toggle.FontFace = self.template:FindFirstChild("Name").FontFace
-			toggle.TextSize = 13
-			local arrow = Instance.new("TextLabel")
-			arrow.Name = "Arrow"
-			arrow.Text = "v"
-			arrow.BackgroundTransparency = 1
-			arrow.Size = UDim2.fromScale(1, 1)
-			arrow.FontFace = toggle.FontFace
-			arrow.TextSize = toggle.TextSize
-			arrow.ZIndex = toggle.ZIndex + 1
-			arrow:SetAttribute("ThemeTxt", "Txt")
-			arrow:SetAttribute("EOrig_TextTransparency", 0)
-			arrow.Parent = toggle
-			toggle.Parent = row.button
-			row.toggle = toggle
-			toggle.MouseButton1Click:Connect(function()
-				if self.rig == row.rig then
-					self:openVariants(row)
-				end
-			end)
-		end
-
-		row.toggle.Visible = #group > 1
-		layoutSavedRow(row.button)
-
-		self:labelVariant(row)
-		for _, animation in group do
-			self.byAnimation[animation] = row.button
-		end
-
-		table.insert(self.buttons, row.button)
 	end
-
 	for base, row in self.groupRows do
-		if not present[base] then
+		if not groups[base] or #groups[base] < 2 then
 			row.button:Destroy()
 			self.groupRows[base] = nil
 		end
 	end
 
-	if opened and self.groupRows[opened] then
-		self:openVariants(self.groupRows[opened])
-	end
-end
-
-function AnimationList:labelVariant(row)
-	local index = table.find(row.animations, row.selected) or 1
-	local label = row.button:FindFirstChild("Name")
-	if label and label:IsA("TextLabel") then
-		fitSavedLabel(label, #row.animations > 1 and (row.base .. " | " .. index .. "/" .. #row.animations)
-			or row.selected.Name)
-	end
-end
-
-function AnimationList:activateRow(row)
-	if not self:isLive() then
-		return false
-	end
-
-	if self.rig ~= row.rig or not row.selected or not row.selected.Parent then
-		return false
-	end
-
-	if #row.animations > 1 and not AnimationList.isPreview(row.button, row.selected) then
-		if self.pickerRow ~= row then
-			self:openVariants(row)
-		end
-	end
-
-	return self:activateVariant(row, table.find(row.animations, row.selected) or 1)
-end
-
-function AnimationList:activateVariant(row, index)
-	if not self:isLive() then
-		return false
-	end
-
-	local animation = row.animations[index]
-	if self.rig ~= row.rig or not animation or not animation.Parent then
-		return false
-	end
-
-	local selected = AnimationList.isPreview(row.button, animation)
-	row.selected = animation
-	self:labelVariant(row)
-	self.onActivate(row.rig, animation, row.button, selected and "open" or "preview")
-	return true
-end
-
-function AnimationList.variantBounds(
-	position,
-	size,
-	homePosition,
-	homeSize,
-	screenPosition,
-	screenSize,
-	count
-)
-	local left = math.max(homePosition.X, screenPosition.X)
-	local top = math.max(homePosition.Y, screenPosition.Y)
-	local right =
-		math.max(left + 1, math.min(homePosition.X + homeSize.X, screenPosition.X + screenSize.X))
-	local bottom =
-		math.max(top + 1, math.min(homePosition.Y + homeSize.Y, screenPosition.Y + screenSize.Y))
-	local width = math.min(math.max(1, size.X), right - left)
-	local below = math.max(0, bottom - (position.Y + size.Y))
-	local above = math.max(0, position.Y - top)
-	local desired = math.min(196, count * 26)
-	local down = below >= desired or below >= above
-	local height = math.max(1, math.min(desired, down and below or above, bottom - top))
-	local y = down and position.Y + size.Y or position.Y - height
-	return Vector2.new(
-		math.clamp(position.X, left, right - width),
-		math.clamp(y, top, bottom - height)
-	) - screenPosition,
-		Vector2.new(width, height)
-end
-
-function AnimationList:closeVariants()
-	if self.pickerRow then
-		variantButtons[self.pickerRow.button] = nil
-	end
-
-	for _, connection in self.pickerConnections or {} do
-		connection:Disconnect()
-	end
-
-	self.pickerConnections = nil
-	self.pickerRow = nil
-	if self.picker then
-		self.picker:Destroy()
-		self.picker = nil
-	end
-end
-
-function AnimationList:openVariants(row)
-	if not self:isLive() then
-		return false
-	end
-
-	if self.picker and self.pickerRow == row then
-		self:closeVariants()
-		return
-	end
-
-	self:closeVariants()
-	local screen = self.container:FindFirstAncestorWhichIsA("LayerCollector")
-	if not screen then
-		return
-	end
-
-	local gui = Instance.new("Frame")
-	gui.Name = "EclipseAnimationVariants"
-	gui.Size = UDim2.fromScale(1, 1)
-	gui.BackgroundTransparency = 1
-	gui.BorderSizePixel = 0
-	gui.ZIndex = 10000
-	gui.Parent = screen
-	self.picker = gui
-	self.pickerRow = row
-	gui:SetAttribute("EclipseOwnedUI", true)
-	variantButtons[row.button] = {}
-	self.pickerConnections = {}
-
-	local function watch(signal, callback)
-		table.insert(self.pickerConnections, signal:Connect(callback))
-	end
-
-	watch(screen:GetPropertyChangedSignal("Enabled"), function()
-		if not screen.Enabled then
-			self:closeVariants()
-		end
-	end)
-	watch(self.container.AncestryChanged, function()
-		if self.container:FindFirstAncestorWhichIsA("LayerCollector") ~= screen then
-			self:closeVariants()
-		end
-	end)
-	watch(self.container.Destroying, function()
-		self:closeVariants()
-	end)
-	local ancestor = self.container
-	while ancestor and ancestor ~= screen do
-		if ancestor:IsA("GuiObject") then
-			local object = ancestor
-			watch(object:GetPropertyChangedSignal("Visible"), function()
-				if not object.Visible then
-					self:closeVariants()
+	for position, animation in animations do
+		local item = self.byAnimation[animation]
+		if not item then
+			local button = self.template:Clone()
+			button:SetAttribute("EclipseAnimationRow", true)
+			button.Visible = true
+			button.Parent = self.container
+			item = { button = button }
+			self.byAnimation[animation] = item
+			AnimationList.attachDelete(button, function()
+				return animation
+			end)
+			button.MouseButton1Click:Connect(function()
+				if self.rig == rig and self.byAnimation[animation] == item then
+					self:activate(animation, false)
 				end
 			end)
 		end
-
-		ancestor = ancestor.Parent
-	end
-
-	local list = Instance.new("ScrollingFrame")
-	list.Name = "Choices"
-	list.ZIndex = gui.ZIndex + 1
-	list.BackgroundColor3 = self.template.BackgroundColor3
-	list.BorderSizePixel = 0
-	list.ScrollBarThickness = 4
-	list.CanvasSize = UDim2.fromOffset(0, #row.animations * 26)
-	list.ScrollingDirection = Enum.ScrollingDirection.Y
-	list.ClipsDescendants = true
-	list.Parent = gui
-	local bounds = self.bounds
-
-	local function layoutPicker()
-		if self.picker ~= gui then
-			return
+		item.group, item.index = nil, nil
+		item.button.LayoutOrder = #groupOrder + position
+		if item.name ~= animation.Name then
+			item.name = animation.Name
+			item.button.Name = animation.Name
+			fitSavedLabel(item.button:FindFirstChild("Name"), animation.Name)
 		end
-
-		local position, size = AnimationList.variantBounds(
-			row.button.AbsolutePosition,
-			row.button.AbsoluteSize,
-			bounds.AbsolutePosition,
-			bounds.AbsoluteSize,
-			gui.AbsolutePosition,
-			gui.AbsoluteSize,
-			#row.animations
-		)
-		list.Size = UDim2.fromOffset(size.X, size.Y)
-		list.Position = UDim2.fromOffset(position.X, position.Y)
+		table.insert(self.buttons, item.button)
 	end
 
-	layoutPicker()
-	for _, object in { row.button, bounds, gui } do
-		watch(object:GetPropertyChangedSignal("AbsolutePosition"), layoutPicker)
-		watch(object:GetPropertyChangedSignal("AbsoluteSize"), layoutPicker)
-	end
-
-	list:SetAttribute("ThemeBg", "TopBtn")
-	local layout = Instance.new("UIListLayout")
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 2)
-	layout.Parent = list
-	for index, animation in row.animations do
-		local button = self.template:Clone()
-		button.Name = "Variant" .. index
-		for _, object in button:GetDescendants() do
-			if object:IsA("GuiObject") then
-				object.ZIndex += gui.ZIndex + 2
+	local icon = self.template:FindFirstChild("Icon", true)
+	for order, group in groupOrder do
+		if #group < 2 then
+			continue
+		end
+		table.sort(group, function(a, b)
+			local x, y = suffixes[a], suffixes[b]
+			return x[1] == y[1] and x[2] < y[2] or x[1] < y[1]
+		end)
+		local base = bases[group[1]]
+		local row = self.groupRows[base]
+		if not row then
+			local button = actionButton(
+				self.template,
+				"Cycle" .. base,
+				base,
+				icon and icon.Image or "",
+				"EclipseAnimationCycle"
+			)
+			button.Parent = self.container
+			row = { button = button, base = base }
+			self.groupRows[base] = row
+			button.MouseButton1Click:Connect(function()
+				if self.rig == rig and self.groupRows[base] == row then
+					local index = (row.index or 0) % #row.animations + 1
+					self:activate(row.animations[index], true)
+				end
+			end)
+		end
+		row.animations = group
+		row.button.LayoutOrder = order
+		local selected
+		for index, animation in group do
+			local item = self.byAnimation[animation]
+			item.group, item.index = row, index
+			if AnimationList.isPreview(item.button, animation) then
+				selected = index
 			end
 		end
-		button.ZIndex += gui.ZIndex + 2
-		button.Visible = true
-		button.Size = UDim2.new(1, -4, 0, 24)
-		button.LayoutOrder = index
-		button.Parent = list
-		local label = button:FindFirstChild("Name")
-		if label then
-			label.Text = animation.Name
-			label.Size = UDim2.new(1, -30, label.Size.Y.Scale, label.Size.Y.Offset)
-		end
-
-		AnimationList.setPreview(button, previewed[row.button] == animation, animation)
-		variantButtons[row.button][button] = animation
-		AnimationList.attachDelete(button, function()
-			return animation
-		end)
-		button.MouseButton1Click:Connect(function()
-			self:activateVariant(row, index)
-		end)
+		selectVariant(row, selected or table.find(group, row.selected))
+		table.insert(self.buttons, row.button)
 	end
+end
 
-	theme.applyTree(list)
-	watch(require("userInputService").InputBegan, function(input)
-		if input.KeyCode == Enum.KeyCode.Escape then
-			self:closeVariants()
-		end
-	end)
-	return list
+local function clearRows(self)
+	for _, item in self.byAnimation do
+		item.button:Destroy()
+	end
+	for _, row in self.groupRows do
+		row.button:Destroy()
+	end
+	table.clear(self.byAnimation)
+	table.clear(self.groupRows)
+	table.clear(self.buttons)
 end
 
 function AnimationList:clearSections()
@@ -889,7 +688,7 @@ function AnimationList:setRigs(rigs)
 		content.Parent = frame
 		local rows = layout:Clone()
 		rows.Parent = content
-		local list = AnimationList.new(self.template, content, self.onActivate, {}, self.bounds)
+		local list = AnimationList.new(self.template, content, self.onActivate, {})
 		list.multi = true
 		list:setRig(rig)
 		local section = { rig = rig, list = list, frame = frame }
@@ -925,11 +724,7 @@ function AnimationList:setRig(rig)
 	self.pending = false
 	disconnectAll(self.rigConnections)
 	disconnectAll(self.saveConnections)
-	for _, row in self.groupRows do
-		row.button:Destroy()
-	end
-
-	table.clear(self.groupRows)
+	clearRows(self)
 	self.rig = rig
 	if rig then
 		table.insert(
@@ -970,20 +765,13 @@ function AnimationList:Destroy()
 	disconnectAll(self.lifetimeConnections)
 	disconnectAll(self.rigConnections)
 	disconnectAll(self.saveConnections)
-	self:closeVariants()
 	self:clearSections()
 	for _, button in self.importButtons do
 		button:Destroy()
 	end
 
 	table.clear(self.importButtons)
-	for _, row in self.groupRows do
-		row.button:Destroy()
-	end
-
-	table.clear(self.groupRows)
-	table.clear(self.byAnimation)
-	table.clear(self.buttons)
+	clearRows(self)
 	self.rig = nil
 end
 

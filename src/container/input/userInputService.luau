@@ -33,6 +33,7 @@ local viewportFocused = true
 local viewportPressAt = -math.huge
 local viewportPressWindow = 0.25
 local focusSink
+local dockTextBoxes = {}
 local clipboardFocus, clipboardOwner = false, false
 local armClipboard
 local maintainDockKeyboard
@@ -1167,6 +1168,12 @@ local function duplicate(name, input)
 	return objects ~= nil and objects[input] == true
 end
 
+local dockFallbackActions = {
+	"TogglePlayback", "Copy", "Paste", "PasteFlipped",
+	"CopyKeyframes", "CutKeyframes", "PasteKeyframes", "DeleteKeys",
+	"Undo", "UndoAlternate", "Redo", "RedoAlternate", "RedoShift",
+}
+
 local function emit(name, input, processed, owner)
 	if
 		name == "InputChanged"
@@ -1192,6 +1199,23 @@ local function emit(name, input, processed, owner)
 
 	if name == "InputBegan" and input then
 		if pointerEnded(input) then
+			if input.UserInputType == Enum.UserInputType.Keyboard
+				and input.UserInputState == Enum.UserInputState.End
+				and not seen.InputBegan[input] and not seen.InputEnded[input]
+				and not capture and not captured[input.KeyCode]
+				and inputValue.ownsClipboard()
+			then
+				local shortcuts = require("shortcuts")
+				for _, action in dockFallbackActions do
+					if action ~= "TogglePlayback" and action ~= "DeleteKeys" and action ~= "CutKeyframes"
+						and shortcuts.matches(action, input)
+					then
+						seen.InputBegan[input] = true
+						events.InputBegan:Fire(input, processed)
+						break
+					end
+				end
+			end
 			return
 		end
 
@@ -1414,12 +1438,6 @@ local function emit(name, input, processed, owner)
 		events[name]:Fire(input, processed)
 	end
 end
-
-local dockFallbackActions = {
-	"TogglePlayback", "Copy", "Paste", "PasteFlipped",
-	"CopyKeyframes", "CutKeyframes", "PasteKeyframes", "DeleteKeys",
-	"Undo", "UndoAlternate", "Redo", "RedoAlternate", "RedoShift",
-}
 
 local function pollDockKeys()
 	if not widget or not widget.Enabled
@@ -1860,8 +1878,8 @@ maintainDockKeyboard = function()
 		return
 	end
 	if not focusSink or not focusSink.Parent or not focusSink:IsFocused() then
-		for _, object in widget:GetDescendants() do
-			if object ~= focusSink and object:IsA("TextBox") and object:IsFocused() then
+		for object in dockTextBoxes do
+			if object ~= focusSink and object:IsDescendantOf(widget) and object:IsFocused() then
 				textBox = object
 				return
 			end
@@ -1979,6 +1997,7 @@ function inputValue.detach()
 	table.clear(held)
 	table.clear(pressed)
 	table.clear(dockPresses)
+	table.clear(dockTextBoxes)
 	widget, focused, over, textBox = nil, false, false, nil
 end
 
@@ -2137,6 +2156,7 @@ function inputValue.attach(target)
 		end
 
 		if object:IsA("TextBox") then
+			dockTextBoxes[object] = true
 			if object:IsFocused() then
 				textBox = object
 			end
@@ -2163,6 +2183,7 @@ function inputValue.attach(target)
 				connection:Disconnect()
 			end
 
+			dockTextBoxes[object] = nil
 			watched[object] = nil
 		end
 
@@ -2461,6 +2482,7 @@ function inputValue.destroy()
 
 	focusSink = nil
 	clipboardFocus, clipboardOwner = false, false
+	table.clear(dockTextBoxes)
 	widget, focused, over, textBox = nil, false, false, nil
 	capture = nil
 	viewportFocused = false

@@ -373,7 +373,7 @@ function mainMenu.attach(ui)
 					continue
 				end
 
-				if child.Name == "RigAnimations" and child.Parent == scroll then
+				if child.Name == "RigAnimations" and child.Parent == scroll and child:IsA("Frame") then
 					sections = true
 				end
 
@@ -382,6 +382,7 @@ function mainMenu.attach(ui)
 					and child ~= template
 					and not child:IsDescendantOf(template)
 					and not child:GetAttribute("EclipseAnimationImport")
+					and not child:GetAttribute("EclipseAnimationCycle")
 					and (child.Parent == scroll or child:GetAttribute("EclipseAnimationRow"))
 				then
 					total += 1
@@ -392,10 +393,28 @@ function mainMenu.attach(ui)
 			empty.Visible = total == 0 and not sections
 		end
 
-		scroll.DescendantAdded:Connect(function()
-			refresh()
-		end)
-		scroll.DescendantRemoving:Connect(refresh)
+		if panel == main.Right then
+			local pending = false
+			local function queueCount()
+				if pending then
+					return
+				end
+				pending = true
+				task.defer(function()
+					pending = false
+					if scroll.Parent then
+						refresh()
+					end
+				end)
+			end
+			scroll.DescendantAdded:Connect(queueCount)
+			scroll.DescendantRemoving:Connect(queueCount)
+		else
+			scroll.DescendantAdded:Connect(function()
+				refresh()
+			end)
+			scroll.DescendantRemoving:Connect(refresh)
+		end
 		refresh()
 	end
 

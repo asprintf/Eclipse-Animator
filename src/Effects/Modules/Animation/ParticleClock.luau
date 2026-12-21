@@ -464,8 +464,8 @@ function ParticleClock:update()
 
 		for _, track in self.order do
 			if track.emitter.Parent then
-				self:emitUntil(track, target)
 				self:applyTimeScale(track, scale)
+				self:emitUntil(track, target)
 			end
 		end
 

@@ -543,7 +543,12 @@ local function collect(rig, state, fullArchive)
 			local seen = {}
 			local encoded = 0
 			for frame, key in bucket do
-				table.insert(keys, { frame = frame, data = encode(key, seen) })
+				local stored = key
+				if hasMaster and key.WorldCFrame and key.MasterWorld == nil then
+					stored = table.clone(key)
+					stored.MasterWorld = CFrame.identity
+				end
+				table.insert(keys, { frame = frame, data = encode(stored, seen) })
 				encoded += 1
 				if encoded % 16 == 0 then
 					checkpoint()

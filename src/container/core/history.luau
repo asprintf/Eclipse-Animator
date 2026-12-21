@@ -1422,7 +1422,6 @@ local function pollChords()
 		if not userInputService:IsKeyDown(key) then
 			chordPolls[key] = nil
 		elseif not usable or chordKey(poll.direction) ~= key then
-			-- Releasing a modifier does not start another shortcut on the same held key.
 			poll.at = nil
 		end
 	end

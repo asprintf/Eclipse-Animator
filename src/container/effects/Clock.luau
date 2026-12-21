@@ -1615,6 +1615,30 @@ function Clock:read(object, key)
 	return self:wrap(value)
 end
 
+function Clock:callShared(value, ...)
+	local args = table.pack(...)
+	for index = 1, args.n do
+		args[index] = self:unwrap(args[index])
+		self.particles:handoff(args[index])
+	end
+	local results = table.pack(value(table.unpack(args, 1, args.n)))
+	for index = 1, results.n do
+		results[index] = self:wrapShared(results[index])
+	end
+	return table.unpack(results, 1, results.n)
+end
+
+function Clock:resumeShared(time)
+	local pending = self.deferredEmits
+	self.deferredEmits = nil
+	if not pending or math.abs(pending.time - time) > 1e-7 then return end
+	for _, call in pending.calls do
+		if self.closed or type(shared.vfx) ~= "table" or shared.vfx.emit ~= call.callback then return end
+		local ok, err = pcall(self.callShared, self, call.callback, table.unpack(call, 1, call.n))
+		if not ok then self:report(err) end
+	end
+end
+
 function Clock:sharedEmit(...)
 	if self.closed then
 		return
@@ -1622,6 +1646,23 @@ function Clock:sharedEmit(...)
 	local api = self.sharedEmitter
 	if not api then
 		local module = sharedCode.resolve("vfx", shared.vfx)
+		if not module then
+			if self.particles.native then
+				if not self.playFrom or self.now >= self.playFrom - 1e-7 then
+					return self:callShared(shared.vfx.emit, ...)
+				end
+			else
+				local pending = self.deferredEmits
+				if not pending or pending.time ~= self.now then
+					pending = { time = self.now, calls = {} }
+					self.deferredEmits = pending
+				end
+				local args = table.pack(...)
+				args.callback = shared.vfx.emit
+				table.insert(pending.calls, args)
+			end
+			return
+		end
 		api = self:codeEnvironment().require(module)
 		assert(
 			type(api) == "table" and type(api.emit) == "function",
@@ -1663,16 +1704,7 @@ function Clock:wrapShared(value)
 			if self.closed then
 				return
 			end
-			local args = table.pack(...)
-			for index = 1, args.n do
-				args[index] = self:unwrap(args[index])
-				self.particles:handoff(args[index])
-			end
-			local results = table.pack(value(table.unpack(args, 1, args.n)))
-			for index = 1, results.n do
-				results[index] = self:wrapShared(results[index])
-			end
-			return table.unpack(results, 1, results.n)
+			return self:callShared(value, ...)
 		end
 		self.sharedValues[value] = wrapped
 		return wrapped

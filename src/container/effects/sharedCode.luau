@@ -1,6 +1,15 @@
 -- riftkuro
 
+local require = require(script:FindFirstAncestor("container").requireModule)
 local sharedCode = {}
+local warned = false
+
+local function missingEmitter()
+	if warned then return end
+	warned = true
+	warn("Add EmitModule to ServerScriptService or set shared.EclipsePreviewModules.vfx to that ModuleScript.")
+	require("notification").show("VFX PLAYBACK", "This effect cannot be scrubbed. Check Output.", 6)
+end
 
 local function valid(object)
 	return typeof(object) == "Instance" and object:IsA("ModuleScript") and object.Parent ~= nil
@@ -46,6 +55,10 @@ function sharedCode.resolve(name, value)
 		end
 		if found then
 			return found
+		end
+		if type(callback) == "function" then
+			missingEmitter()
+			return nil
 		end
 	end
 

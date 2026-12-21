@@ -645,6 +645,17 @@ function storage.prepareRead(sequence, budget)
 	local ok, value = pcall(function()
 		local value = document.unpackArchive(dataModule.read(node), budget)
 		validate(value)
+		if value.version == 2 then
+			for _, layer in value.layers do
+				assert(type(layer.tracks) == "table", "Missing animation layer tracks")
+				local ids = {}
+				for _, track in layer.tracks do
+					assert(type(track.id) == "string" and type(track.keys) == "table", "Invalid animation layer track")
+					assert(not ids[track.id], "Duplicate animation layer track")
+					ids[track.id] = true
+				end
+			end
+		end
 		return value
 	end)
 	if ok then

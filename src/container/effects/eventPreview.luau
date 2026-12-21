@@ -473,6 +473,12 @@ function preview.update(timeline, time, playing, continuous, posedRig, posedTime
 	end
 
 	session.clock.particles:setNative(native, hold)
+	if starting then
+		session.clock.playFrom = math.floor(time * session.fps + 1e-6) / session.fps
+	end
+	if native and playing and session.clock.deferredEmits then
+		session.clock:resumeShared(math.floor(time * session.fps + 1e-6) / session.fps)
+	end
 	lastTime = time
 	lastPlaying = playing
 	session.target = time
@@ -612,6 +618,10 @@ function preview.update(timeline, time, playing, continuous, posedRig, posedTime
 				timeline:ApplyPoseAtTime(rig, time, { OnlyRig = true, SkipControls = true })
 			end
 		end
+	end
+
+	if session.ready and playing and clock.deferredEmits then
+		clock:resumeShared(math.floor(time * session.fps + 1e-6) / session.fps)
 	end
 end
 

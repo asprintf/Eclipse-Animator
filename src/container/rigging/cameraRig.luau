@@ -241,7 +241,6 @@ function cameraRig.renderFrame(rig, fov, unshaken, time)
 			view *= cameraRig.viewOffset(rig, time)
 		end
 
-		-- Paused previews follow the applied pose, including uncommitted FOV edits.
 		local raw = require("rawState").Timeline
 		local livePose = liveRender and not (raw.Playing or raw.Exporting)
 		local authoredFov = cameraRig.clamp(fov or cameraRig.fov(rig, time, nil, livePose))

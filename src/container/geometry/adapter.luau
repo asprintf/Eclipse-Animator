@@ -943,7 +943,6 @@ function adapter.new(state)
 			apply()
 			restoreSelection()
 			self:refresh()
-			-- The scene has already been replaced. Finish this structural update before another edit can enter.
 			self:applyKeys(values, previous, true, nil)
 			raw.Playing = oldPlaying
 		end, debug.traceback)

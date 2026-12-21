@@ -5,7 +5,7 @@ local require = require(script:FindFirstAncestor("container").requireModule)
 local http = game:GetService("HttpService")
 local theme = require("theme")
 local video = {}
-local url = "http://127.0.0.1:49185"
+local url = "http://localhost:49185"
 
 local listeners = {}
 local refs, session, token, response
@@ -73,7 +73,7 @@ local function request(path, body)
 				or string.find(message, "not allowed", 1, true)
 			then
 				accessError =
-					"Allow Eclipse Animator HTTP access to 127.0.0.1 in Studio's plugin permissions, then retry."
+					"Allow Eclipse Animator HTTP access to localhost in Studio's plugin permissions, then retry."
 			elseif string.find(message, "connectfail", 1, true) then
 				accessError =
 					"No connection to Eclipse Video on port 49185. Open the companion, then retry."
