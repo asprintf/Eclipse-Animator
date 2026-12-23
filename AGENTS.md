@@ -18,7 +18,7 @@
   3. Run `rojo syncback --input "Eclipse Animator.rbxm" --non-interactive default.project.json`.
   4. Run `lune run tools/unpack.luau` to unpack `Core`, `Geometry`, and `Rigging` into `.luau` files.
   5. Verify build with `rojo build default.project.json -o "Eclipse Animator.rbxm"`.
-  6. Use upstream publish timestamp from `releases.json` for Git author/committer dates.
+  6. Update `releases.json` with `python3 tools/track_releases.py --update` and commit using the Roblox Creator Store publish timestamp (`lastUpdated`) for both `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`.
 
 - **Release Tracking & Automation:**
   - `releases.json`: Tracked ledger recording the latest verified upstream version and timestamp.
@@ -34,6 +34,7 @@
 - **Do not use Conventional Commits:** Never use `feat:`, `fix:`, `refactor:`, etc.
 - **Release Subjects:** Use plain `v<build>` tags (e.g. `v10959`, `v10961`).
 - **Tooling Subjects:** Use direct sentences (e.g. `Add check-version probe`).
+- **Release Commit Dates:** Always set both `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` to the Roblox Creator Store publish timestamp (`lastUpdated` in `releases.json`, UTC ISO-8601 format without fractional seconds, e.g. `GIT_AUTHOR_DATE="2026-12-21T01:32:23Z" GIT_COMMITTER_DATE="2026-12-21T01:32:23Z"`).
 - **Release Body Format:**
   - High-level architectural summary of upstream changes.
   - `Removed <N> modules (-<lines> lines):` with module bullet points.
